@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: teamdash-hub
+  annotations:
+    # The Tailscale Kubernetes operator puts this Service on your tailnet
+    # as its own device "teamdash", with its own 100.x address.
+    tailscale.com/expose: "true"
+    tailscale.com/hostname: "teamdash"
+spec:
+  selector:
+    app: teamdash-hub
+  ports:
+    - name: http
+      port: 8765
+      targetPort: http

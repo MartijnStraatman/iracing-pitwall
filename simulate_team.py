@@ -1,0 +1,312 @@
+"""Fake team race to test the hub, agents and dashboard without iRacing.
+
+    uv run simulate_team.py                      # fast: whole 3h race, prints a check against the truth
+    uv run simulate_team.py --live --speed 20    # runs a hub on :8765 and plays the race 20x real time;
+                                                 # open http://localhost:8765/?key=demo and watch
+
+One team car, two drivers (Jim, Bas) who swap at every stop. Each driver's "PC" only sees
+what iRacing would show it: the car's fuel only while that driver is in the car.
+A collision on lap 15 makes the car ~5% thirstier for the rest of the race.
+"""
+from __future__ import annotations
+
+import argparse
+import math
+import os
+import random
+import shutil
+import sys
+import threading
+import time
+
+from agent import HubClient, TeamAgent
+from hub import Hub, serve
+
+TRACK_M = 4226.0
+TEAM = 3
+DRIVERS = [(1001, "Jim"), (1002, "Bas")]
+TANK = 104.0
+FILL_RATE = 2.6
+RACE_S = 3 * 3600
+GREEN_T = 30.0
+CAUTION = (5400.0, 5700.0)
+PIT_IN, PIT_OUT, STALL = 0.955, 0.035, 0.985
+
+
+class Car:
+    def __init__(self, idx, lap_s, fpl, team=False):
+        self.idx, self.lap_s, self.fpl, self.team = idx, lap_s, fpl, team
+        self.progress = -0.003 * idx
+        self.fuel = TANK
+        self.state = "track"
+        self.stall_left = 0.0
+        self.target = TANK
+        self.plan_pit = False
+        self.last_lap = -1.0
+        self.best = -1.0
+        self.cross_t = None
+        self.done = False
+        self.noise = 1.0
+        self.fnoise = 1.0
+
+    @property
+    def lc(self):
+        return math.floor(self.progress)
+
+    @property
+    def pct(self):
+        return self.progress % 1.0
+
+
+class TeamRace:
+    def __init__(self, seed=3):
+        self.rng = random.Random(seed)
+        self.t = 0.0
+        self.state = 3
+        self.pace = {"Jim": 96.2, "Bas": 95.8}            # each driver's own pace
+        self.cars = [Car(1, 94.6, 2.7), Car(2, 95.4, 2.7), Car(TEAM, 96.0, 2.76, team=True),
+                     Car(4, 97.2, 2.7), Car(5, 98.5, 2.7)]
+        self.team = self.cars[2]
+        self.driver = 0                         # index into DRIVERS
+        self.team_inc = 0
+        self.repair_s = 0.0
+        self.checkered = False
+        self.finished = False
+        self.truth_laps = {}                    # lap -> (fuel used, lap time, driver)
+        self.truth_stops = []
+        self._lap_fuel0 = TANK
+        self._lap_refuel = False
+
+    @property
+    def caution(self):
+        return CAUTION[0] <= self.t - GREEN_T < CAUTION[1]
+
+    def time_left(self):
+        return RACE_S - (self.t - GREEN_T)
+
+    def leader(self):
+        return max(self.cars, key=lambda c: c.progress)
+
+    def step(self, dt):
+        self.t += dt
+        if self.state == 3 and self.t >= GREEN_T:
+            self.state = 4
+        if self.state < 4:
+            return
+        for c in self.cars:
+            if c.done:
+                continue
+            before = c.progress
+            if c.state == "track":
+                v = TRACK_M / (c.lap_s * c.noise) * (0.6 if self.caution else 1.0)
+            elif c.state == "stall":
+                v = 0.0
+                c.stall_left -= dt
+                if c.fuel < c.target:
+                    c.fuel = min(c.target, c.fuel + FILL_RATE * dt)
+                if c.stall_left <= 0:
+                    c.state = "lane_out"
+            else:
+                v = 22.0
+            c.progress += v * dt / TRACK_M
+            if c.state != "stall":
+                c.fuel -= c.fpl * c.fnoise * (v * dt / TRACK_M) * (0.6 if self.caution else 1.0)
+            p0, p1 = before % 1.0, c.progress % 1.0
+            crossed = lambda x: (p0 < x <= p1) or (p1 < p0 and (x > p0 or x <= p1))
+            if math.floor(c.progress) > math.floor(before):           # line
+                c.noise = 1.0 + self.rng.gauss(0, 0.0035)
+                c.fnoise = 1.0 + self.rng.gauss(0, 0.008)
+                if c.team:
+                    c.lap_s = self.pace[DRIVERS[self.driver][1]]
+                if c.cross_t is not None:
+                    c.last_lap = self.t - c.cross_t
+                    c.best = c.last_lap if c.best < 0 else min(c.best, c.last_lap)
+                c.cross_t = self.t
+                if c.team:
+                    lap = c.lc
+                    self.truth_laps[lap] = (self._lap_fuel0 - c.fuel if not self._lap_refuel else None,
+                                            c.last_lap, DRIVERS[self.driver][1])
+                    self._lap_fuel0, self._lap_refuel = c.fuel, False
+                    if lap == 15:                                     # collision: more drag
+                        c.fpl *= 1.05
+                        self.team_inc += 4
+                        self.repair_s = 12.0
+                if self.checkered or (self.time_left() <= 0 and c is self.leader()):
+                    self.checkered, self.state = True, 5
+                    c.done = True
+                    if c.team:
+                        self.finished = True
+                    continue
+            if c.team and c.state == "track" and crossed(0.80) and not self.checkered:
+                self._decide(c)
+            if c.state == "track" and c.plan_pit and crossed(PIT_IN):
+                c.state = "lane_in"
+            elif c.state == "lane_in" and crossed(STALL):
+                c.state, c.plan_pit = "stall", False
+                need = (self._laps_to_finish(c) + 1.0) * c.fpl
+                c.target = TANK if need > TANK else max(c.fuel, need)
+                fuel_in = c.fuel
+                self.driver = 1 - self.driver                         # driver swap
+                self.repair_s = 0.0
+                c.stall_left = max((c.target - c.fuel) / FILL_RATE, 22.0) + 6.0 + self.rng.uniform(0, 2)
+                self.truth_stops.append({"lap": c.lc + 1, "fuel_in": fuel_in, "target": c.target,
+                                         "driver_out": DRIVERS[self.driver][1]})
+                self._lap_refuel = True
+            elif c.state == "lane_out" and crossed(PIT_OUT):
+                c.state = "track"
+
+    def _laps_to_finish(self, c):
+        lead = self.leader()
+        laps_lead = math.ceil(lead.progress + self.time_left() / lead.lap_s) - lead.progress
+        return min(laps_lead * lead.lap_s / c.lap_s + 1, 10_000)
+
+    def _decide(self, c):
+        laps_fuel = c.fuel / c.fpl
+        if laps_fuel >= self._laps_to_finish(c) - (c.progress % 1) + 0.3:
+            return
+        if laps_fuel < 1.0 + 0.6:
+            c.plan_pit = True
+
+
+class View:
+    """What one teammate's PC sees through pyirsdk."""
+
+    def __init__(self, race: TeamRace, uid):
+        self.r, self.uid = race, uid
+
+    def __getitem__(self, key):
+        r, n = self.r, 64
+        team = r.team
+        driving = DRIVERS[r.driver][0] == self.uid
+        if key == "WeekendInfo":
+            return {"TrackDisplayName": "Misano World Circuit", "TrackConfigName": "GP",
+                    "TrackLength": "4.23 km", "SubSessionID": 777}
+        if key == "SessionInfo":
+            return {"Sessions": [{"SessionNum": 0, "SessionType": "Race"}]}
+        if key == "DriverInfo":
+            drivers = [{"CarIdx": 0, "UserName": "Pace Car", "CarIsPaceCar": 1}]
+            for c in r.cars:
+                uid, name = (DRIVERS[r.driver] if c.team else (5000 + c.idx, f"Opponent {c.idx}"))
+                drivers.append({"CarIdx": c.idx, "UserName": name, "UserID": uid,
+                                "TeamName": "BP-Racing" if c.team else f"Team {c.idx}",
+                                "CarNumber": "10" if c.team else str(20 + c.idx),
+                                "CarScreenName": "Ferrari 296 GT3", "CarClassShortName": "GT3"})
+            return {"DriverCarIdx": TEAM, "DriverUserID": self.uid, "DriverCarFuelMaxLtr": "104.000",
+                    "DriverCarMaxFuelPct": "1.000 %", "Drivers": drivers}
+        simple = {"SessionTime": r.t, "SessionNum": 0, "SessionState": r.state,
+                  "SessionFlags": 0x4000 if r.caution else 0,
+                  "SessionTimeRemain": max(0.0, r.time_left()) if r.t >= GREEN_T else float(RACE_S),
+                  "SessionLapsRemainEx": 32767,
+                  "FuelLevel": team.fuel if driving else 0.0,
+                  "IsOnTrack": driving, "PlayerCarInPitStall": driving and team.state == "stall",
+                  "PlayerCarTeamIncidentCount": r.team_inc if driving else 0,
+                  "PlayerCarMyIncidentCount": 0, "PitRepairLeft": r.repair_s if driving else 0.0,
+                  "PitOptRepairLeft": 0.0, "FastRepairUsed": 0, "PitSvFuel": 0.0,
+                  "Speed": (TRACK_M / team.lap_s) if driving and team.state == "track" else 0.0}
+        if key in simple:
+            return simple[key]
+        arr = [-1] * n
+        order = sorted(r.cars, key=lambda c: -c.progress)
+        for c in r.cars:
+            i = c.idx
+            if key == "CarIdxLapCompleted":
+                arr[i] = c.lc
+            elif key == "CarIdxLapDistPct":
+                arr[i] = c.pct
+            elif key == "CarIdxOnPitRoad":
+                arr[i] = c.state in ("lane_in", "stall", "lane_out")
+            elif key in ("CarIdxPosition", "CarIdxClassPosition"):
+                arr[i] = order.index(c) + 1
+            elif key == "CarIdxLastLapTime":
+                arr[i] = c.last_lap
+            elif key == "CarIdxBestLapTime":
+                arr[i] = c.best
+        if key.startswith("CarIdx"):
+            return arr
+        raise KeyError(key)
+
+
+def run(fast=True, speed=20.0, data_dir="sim_hub_data", port=8765, key="demo", http=False):
+    shutil.rmtree(data_dir, ignore_errors=True)
+    race = TeamRace()
+    hub = Hub(key, data_dir)
+    agents = [(TeamAgent(name), View(race, uid)) for uid, name in DRIVERS]
+    srv = None
+    if not fast or http:
+        srv = serve(hub, port=port)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+    clients = [HubClient(f"http://127.0.0.1:{port}", key) for _ in agents] if http else None
+    dt = 0.1
+    t0 = time.time()
+    end_t = None
+    while race.t < RACE_S + 900 and (end_t is None or race.t < end_t):
+        if race.finished and end_t is None:
+            end_t = race.t + 3.0                                   # let the last lap record go out
+        race.step(dt)
+        for i, (agent, view) in enumerate(agents):
+            msgs = agent.tick(view, race.t)
+            if clients:
+                clients[i].send(msgs)
+            else:
+                hub.push(msgs)
+        if not fast:
+            lag = race.t / speed - (time.time() - t0)
+            if lag > 0:
+                time.sleep(lag)
+    if clients:
+        time.sleep(3)
+    return race, hub, srv
+
+
+def check(race, hub):
+    st = hub.state()["cars"][0]
+    laps = {l["lap"]: l for l in st["laps"]}
+    errs, n = [], 0
+    for lap, (f, lt, drv) in race.truth_laps.items():
+        if lap < 1:
+            continue                                                # the start crossing is not a lap
+        rec = laps.get(lap)
+        if rec is None:
+            print("missing lap", lap)
+            continue
+        n += 1
+        if f is not None and rec.get("fuel_used") is not None and not rec.get("partial"):
+            errs.append(abs(rec["fuel_used"] - f))
+        if rec.get("driver") != drv:
+            print(f"lap {lap}: driver {rec.get('driver')} vs truth {drv}")
+    print(f"laps: {n} of {len([l for l in race.truth_laps if l >= 1])} recorded; fuel/lap error max {max(errs):.3f} L over {len(errs)} laps")
+    print("stops (hub vs truth):")
+    for s, tr in zip(st["stops"], race.truth_stops):
+        print(f"  lap {s['lap']} vs {tr['lap']}  {s['driver_in']} -> {s['driver_out']} (truth out {tr['driver_out']})"
+              f"  fuel in {s['fuel_in']} vs {tr['fuel_in']:.2f}  added {s['fuel_added']} vs {tr['target'] - tr['fuel_in']:.2f}"
+              f"  lane {s['lane_s']}s stall {s['stall_s']}s")
+    print("drivers:", [(d["driver"], d["laps"], round(d["fpl"] or 0, 3), round(d["lap_avg"] or 0, 2)) for d in st["stats"]["drivers"]])
+    print("stints:", [(s["stint"], s["driver"], s["laps"], round(s["fpl"] or 0, 3)) for s in st["stats"]["stints"]])
+    return st
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--live", action="store_true", help="run a hub on --port and play the race in real time x --speed")
+    ap.add_argument("--speed", type=float, default=20.0)
+    ap.add_argument("--port", type=int, default=8765)
+    ap.add_argument("--http", action="store_true", help="fast run, but agents talk to the hub over HTTP")
+    args = ap.parse_args()
+    if args.live:
+        print(f"open http://localhost:{args.port}/?key=demo  (race runs {args.speed:g}x real time, Ctrl+C to stop)")
+    try:
+        race, hub, srv = run(fast=not args.live, speed=args.speed, port=args.port, http=args.http)
+    except KeyboardInterrupt:
+        return
+    check(race, hub)
+    if args.live and srv:
+        print("race finished - dashboard stays up, Ctrl+C to stop")
+        try:
+            while True:
+                time.sleep(1)
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    sys.exit(main())

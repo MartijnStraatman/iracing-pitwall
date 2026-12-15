@@ -1,0 +1,11 @@
+# Saved laps and pit stops (hub_data), so a restarted hub carries on where it was.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: teamdash-data
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi            # a whole race is well under 1 MB
+  # storageClassName: longhorn   # leave out to use the cluster's default StorageClass

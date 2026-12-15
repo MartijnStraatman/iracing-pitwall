@@ -1,0 +1,76 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: teamdash-hub
+  labels:
+    app: teamdash-hub
+spec:
+  replicas: 1                 # the hub keeps the race in memory: run exactly one
+  strategy:
+    type: Recreate            # never two hubs on the same data
+  selector:
+    matchLabels:
+      app: teamdash-hub
+  template:
+    metadata:
+      labels:
+        app: teamdash-hub
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: hub
+          image: python:3.13-slim       # stock image; the code comes from the teamdash-app ConfigMap
+          # add hub settings here, e.g. "--pit-loss", "60"
+          command: ["python", "-u", "/app/hub.py", "--port", "8765", "--data", "/data"]
+          env:
+            - name: TEAMDASH_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: teamdash-key
+                  key: key
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+          ports:
+            - name: http
+              containerPort: 8765
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: app
+              mountPath: /app
+              readOnly: true
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: app
+          configMap:
+            name: teamdash-app
+        - name: data
+          persistentVolumeClaim:
+            claimName: teamdash-data

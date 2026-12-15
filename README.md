@@ -1,33 +1,210 @@
-# WIP: iRacing Telemetry to InfluxDB
+# iracing-pitwall – iRacing team dashboard
 
-This project is a Python script that captures live telemetry data from the iRacing simulator and streams it to an InfluxDB database. It's designed to provide a robust way to collect, store, and analyze your race data for performance insights.
+A live view of your team car for every teammate: who's driving, fuel, fuel per lap, when to
+box, how much to add, stints, pit stops and lap times per driver.
 
-## Features
+Built for driver swaps. iRacing only gives the car's fuel to the PC of the driver who is in
+the car, so whoever is driving feeds the fuel data. The moment you hand over, your teammate's
+PC takes over by itself, and everyone keeps seeing the same picture.
 
-* **Real-Time Data Streaming:** Captures telemetry variables from iRacing with a one-second interval.
+## How it works
 
-* **InfluxDB Integration:** Uses the official `influxdb_client_3` library for efficient batch writing to an InfluxDB database.
+```
+  Jim's PC                       Bas's PC
+  iRacing + agent.py             iRacing + agent.py
+         \                          /
+          \   laps, pit stops,     /
+           \  fuel (driver only)  /
+            v                    v
+       hub.py  (one PC that stays on for the race)
+                      |
+       dashboard in any browser: http://<hub address>:8765/?key=...
+       (second screen, tablet, phone - for everyone on the team)
+```
 
-* **Automatic Session Info:** Automatically fetches the track name, driver's name, and a unique session ID from iRacing.
+- **agent.py** runs on every teammate's PC next to iRacing. It works out from the session info
+  whether you are the one in the car; if so it also sends the fuel, incidents and damage.
+  Everything else (position, lap times, pit lane, race clock) every agent sends, so the
+  dashboard keeps going if one PC drops out.
+- **hub.py** runs on one PC. It merges what the agents send into one picture of the car,
+  works out the fuel plan, saves laps and stops to `hub_data/` (a restarted hub carries on
+  where it was) and serves the dashboard. Plain Python, no extra packages, almost no CPU.
+- The **dashboard** refreshes every second.
 
-* **Command-Line Configuration:** Allows easy setup of InfluxDB connection details without modifying the code.
+## Install (every teammate)
 
-* **Graceful Shutdown:** The script handles disconnections from iRacing and shuts down cleanly using `Ctrl+C`.
+With [uv](https://docs.astral.sh/uv/), in the repo folder:
+```
+uv sync
+```
+Without uv: `pip install pyirsdk` and use `python` instead of `uv run`.
 
-## Prerequisites
+## Connect your PCs
 
-Before running this script, you'll need the following:
+Agents and browsers need to reach the hub on port 8765. Your teammate is in another house,
+behind another router, and home routers don't let connections in from outside.
 
-1. **Python 3.x:** Installed on your system.
+### Tailscale (recommended)
 
-2. **iRacing:** The simulator must be running and connected.
+Tailscale gives your PCs an encrypted private network (WireGuard). Every PC gets a fixed
+address like `100.101.102.103` that works from anywhere, as if you were on the same home
+network. No router settings, and nothing is opened to the internet. It only carries traffic
+to those 100.x addresses, so iRacing's own connection isn't touched (don't turn on an
+"exit node"). The free Personal plan covers up to 6 users (non-commercial).
 
-3. **InfluxDB:** A running instance of InfluxDB (e.g., InfluxDB 3.0 via Docker).
+Two ways to let a teammate in:
+- **Share only the hub PC (recommended).** Each of you keeps your own Tailscale account; you
+  share the one PC that runs the hub. He sees only that PC, and the shared PC can't open
+  connections into his network. That's all the dashboard needs.
+- **Invite him into your tailnet.** He can then reach all your devices by default. Handy if
+  you take turns running the hub, but more access than the dashboard needs.
 
-## Installation
+**Hub owner (you)**
+1. Install Tailscale for Windows (tailscale.com/download) and sign in, e.g. with your
+   Google or Microsoft account.
+2. Find the PC's 100.x address in the Tailscale menu (system tray) or on the **Machines**
+   page of the admin console.
+3. Share it: admin console → **Machines** → the hub PC → **Share** → send the invite by
+   e-mail or copy the link (unused links expire after 30 days).
+4. Start the hub. When Windows Firewall asks whether Python may accept connections, allow it
+   on **private** networks (Tailscale puts its own network adapter in that category).
 
-Follow these steps to set up the project.
+**Teammate**
+1. Install Tailscale and sign in with his own account.
+2. Open your invite link and accept. Your PC shows up in his Tailscale with the same 100.x
+   address.
+3. Test in a browser: `http://100.x.y.z:8765/api/health` → `{"ok": true}`.
+4. Use that address for the agent and the dashboard (see *Race day*). For the dashboard on a
+   phone or tablet: install Tailscale there too and sign in with the same account.
 
-### 1. Clone the Repository
+**Test page doesn't load?**
+- Both PCs show *Connected* in Tailscale, and the hub is running.
+- On the hub PC, Tailscale's *Allow incoming connections* setting is ticked (unticked =
+  "shields up", which blocks your teammate).
+- Windows Firewall blocked Python: allow port 8765 from Tailscale addresses only
+  (PowerShell as administrator):
+  ```
+  New-NetFirewallRule -DisplayName "teamdash hub" -Direction Inbound -Protocol TCP -LocalPort 8765 -RemoteAddress 100.64.0.0/10 -Action Allow
+  ```
 
-First, clone this repository to your local machine.
+The team key still matters: Tailscale decides who can reach the hub, the key decides who can
+use it.
+
+### Other ways
+- Same house: the hub PC's local IP, e.g. `http://192.168.1.20:8765`.
+- Port forwarding: forward TCP 8765 on the hub owner's router to the hub PC and use the
+  public IP. Works, but then the hub is on the internet with only the team key in front of it,
+  over plain http.
+- Cloudflare quick tunnel: `cloudflared tunnel --url http://localhost:8765` on the hub PC
+  prints an `https://….trycloudflare.com` address; use that as the hub address (it changes
+  every time you start the tunnel).
+
+### Hub on a home server / Kubernetes
+
+The hub doesn't have to run on a racing PC: anything that stays on works. For a Kubernetes
+cluster (manifests for Talos + the Tailscale operator included) see
+[`k8s/README.md`](k8s/README.md).
+
+## Race day
+
+1. **Hub** - on one PC (yours is fine):
+   ```
+   uv run hub.py --key bp10-misano
+   ```
+   Pick any key and give it to your teammates; it keeps strangers out. Use the same key when
+   you restart the hub.
+2. **Agent** - on every teammate's PC, including the hub PC:
+   ```
+   uv run agent.py --hub http://100.101.102.103:8765 --key bp10-misano --name Jim
+   ```
+   It prints `you are DRIVING - sending the car's fuel data` or `you are crew ...` and
+   switches by itself at every driver swap. Starting late is fine.
+3. **Dashboard** - open `http://100.101.102.103:8765/?key=bp10-misano` in any browser
+   (on the hub PC: `http://localhost:8765/?key=bp10-misano`).
+
+Practice, qualifying and race are kept apart. The dashboard follows the newest session by
+itself; earlier sessions of the last 12 hours stay clickable at the top.
+
+## What you see
+
+- **Header**: time left, lap / estimated finish lap, position (and class position), live dot.
+- **Driver row**: who's driving now, this stint (laps, time), team incidents, damage
+  (repair time left), and which teammates' agents are online and who's driving.
+- **Fuel tiles**: fuel (% of the usable tank, BoP fuel limit included) · fuel per lap ·
+  laps of fuel · **Box at end of lap N** (turns red: *BOX THIS LAP*) or *Fuel to the
+  finish OK* · fuel to the finish with stops left and the pit window · next stop: *Fill*
+  or *+X L* (fuel to the finish + 1 lap) · *If you stop now* (caution, damage).
+- **Charts**: fuel per lap and lap time for every green lap, coloured by driver, pit stops dashed.
+- **Tables**: stints (driver, laps, average/best lap, L/lap, incidents), drivers, pit stops
+  (pit lane time, stationary time, fuel added, driver swap), last laps.
+
+How the numbers are made:
+- **Fuel per lap**: average of the last 5 green laps: no pit, caution or swap lap, no lap
+  more than 7% slower than a typical lap, no odd fuel reading. Damage that makes the car
+  thirstier shows up within 5 laps.
+- **Box lap**: the last lap you can complete with 0.3 lap of fuel spare (`--reserve`).
+- **Finish lap**: from the race clock and the leader's pace, minus the time your remaining
+  stops will cost (measured from your own stops; `--pit-loss` until the first one). A caution
+  can't be predicted; the finish lap moves when it happens.
+- **Last stop**: fuel to the finish + 1 lap (`--margin`).
+- **Driving PC goes quiet** (agent closed, crash, network): the plan carries on with an
+  estimate from the last fuel reading (shown as `~`) until the next pit stop, and a red banner
+  names whose agent to check.
+
+## Try it without iRacing
+
+```
+uv run simulate_team.py --live --speed 20
+```
+and open `http://localhost:8765/?key=demo`: a 3-hour race at Misano, two drivers who swap at
+every stop, and a collision on lap 15 that makes the car thirstier. Without `--live` it runs
+the whole race in a few seconds and checks the hub's laps, stops and fuel against the
+simulated truth; `--http` does the same with the agents talking to the hub over HTTP.
+
+## Settings (hub.py)
+
+| option | default | |
+|---|---|---|
+| `--key` | `$TEAMDASH_KEY`, else random (printed) | team key; agents and dashboard need it |
+| `--port` | 8765 | |
+| `--data` | `hub_data` | where laps and stops are saved |
+| `--reserve` | 0.3 | laps of fuel spare when boxing |
+| `--margin` | 1.0 | extra laps of fuel on the last stop |
+| `--pit-loss` | 55 | seconds a stop costs, until your first stop is measured |
+
+## Notes and limits
+
+- Not yet tested in a live iRacing team session. The driver check compares your iRacing user
+  ID with the car's current driver in the session info; "in the car with fuel" also counts as
+  driving. In your first team practice, check that the agent says `you are DRIVING` when you're
+  in the car and `you are crew` when your teammate is.
+- Everyone who drives must run the agent: iRacing gives the fuel only to the driver's PC.
+- Team car(s) only. For opponents' stops use pitpredict.
+- `hub_data/` keeps every session; delete old files whenever you like.
+
+## Development
+
+```
+uv sync
+uv run python -m unittest discover -s tests -v
+```
+The tests run a simulated 3-hour team race through the real agents and hub and check laps,
+fuel, pit stops, the fuel plan, the team key, restarts, a driver's PC dropping out and the
+HTTP path. `CLAUDE.md` has the design notes for working on the code with Claude Code.
+
+## Files
+
+| file | |
+|---|---|
+| `agent.py` | runs next to iRacing on every teammate's PC |
+| `hub.py` | collects, saves, serves the dashboard |
+| `teamcore.py` | merges the agents' data: laps, stints, stops, fuel plan |
+| `dashboard.html` | the dashboard page |
+| `simulate_team.py` | fake team race for testing |
+| `kustomization.yaml`, `k8s/` | run the hub on Kubernetes (`k8s/README.md`) |
+| `tests/` | simulation-based tests |
+| `CLAUDE.md` | design notes for Claude Code |
+
+## License
+
+GPL-3.0, see `LICENSE`.

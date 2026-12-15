@@ -1,0 +1,17 @@
+# Runs the team hub on Kubernetes:  kubectl apply -k .     (see k8s/README.md)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: teamdash
+resources:
+  - k8s/namespace.yaml
+  - k8s/pvc.yaml
+  - k8s/deployment.yaml
+  - k8s/service.yaml
+configMapGenerator:
+  # The hub's code goes into a ConfigMap, so no image needs to be built or pushed.
+  # Every change gets a new name suffix, which restarts the hub with the new code.
+  - name: teamdash-app
+    files:
+      - hub.py
+      - teamcore.py
+      - dashboard.html

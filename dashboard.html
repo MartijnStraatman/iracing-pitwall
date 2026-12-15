@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Team dashboard</title>
+<style>
+:root{color-scheme:light;--surface-0:#f4f3f0;--surface-1:#fcfcfb;--text-primary:#0b0b0b;--text-secondary:#52514e;
+--text-muted:#8a8984;--grid:#e6e5e1;--border:#dddcd7;--good:#008300;--warn:#b77d00;--bad:#d03b3a;
+--d1:#2a78d6;--d2:#eb6834;--d3:#1baf7a;--d4:#eda100;--box:#d03b3a;--box-ink:#fff}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--surface-0:#121211;--surface-1:#1a1a19;--text-primary:#f0efec;
+--text-secondary:#c3c2b7;--text-muted:#8f8e86;--grid:#2c2c2a;--border:#33332f;--good:#0ca30c;--warn:#c98500;--bad:#e66767;
+--d1:#3987e5;--d2:#d95926;--d3:#199e70;--d4:#c98500;--box:#c83030}}
+*{box-sizing:border-box}
+body{margin:0;padding:18px 22px 40px;background:var(--surface-0);color:var(--text-primary);
+font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+h2{font-size:14px;font-weight:600;margin:22px 0 8px;color:var(--text-secondary);text-transform:uppercase;letter-spacing:.04em}
+.top{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;margin-bottom:10px}
+.top .team{font-size:22px;font-weight:700}
+.top .sub{color:var(--text-secondary)}
+.top .right{margin-left:auto;display:flex;gap:16px;align-items:baseline;flex-wrap:wrap}
+.top .big{font-size:20px;font-weight:600}
+.live{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-secondary)}
+.live i{width:9px;height:9px;border-radius:50%;background:var(--good);display:inline-block}
+.live.stale i{background:var(--bad)}
+.card{background:var(--surface-1);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
+.banner{border-radius:10px;padding:10px 14px;margin:8px 0;border:1px solid var(--bad);color:var(--bad);background:var(--surface-1)}
+.banner.info{border-color:var(--border);color:var(--text-secondary)}
+.row{display:grid;gap:10px}
+.drv{display:flex;flex-wrap:wrap;gap:10px 28px;align-items:center}
+.drv .now{font-size:26px;font-weight:700}
+.drv .now small{font-size:13px;font-weight:500;color:var(--text-secondary);display:block}
+.chips{display:flex;gap:8px;flex-wrap:wrap}
+.chip{border:1px solid var(--border);border-radius:14px;padding:3px 10px;font-size:12px;color:var(--text-secondary);
+display:inline-flex;align-items:center;gap:6px}
+.chip i{width:8px;height:8px;border-radius:50%;display:inline-block}
+.chip.warn{border-color:var(--warn);color:var(--warn)}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:10px}
+.tile .k{font-size:12px;color:var(--text-secondary)}
+.tile .v{font-size:30px;font-weight:650;line-height:1.15;margin:2px 0}
+.tile .v small{font-size:15px;font-weight:500;color:var(--text-secondary)}
+.tile .s{font-size:12px;color:var(--text-secondary)}
+.tile.box{background:var(--box);border-color:var(--box);color:var(--box-ink)}
+.tile.box .k,.tile.box .s,.tile.box .v small{color:var(--box-ink)}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:10px}
+.chart h3{font-size:13px;margin:0 0 2px;font-weight:600}
+.chart .m{font-size:12px;color:var(--text-secondary);margin-bottom:4px}
+svg text{fill:var(--text-secondary);font-size:10px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--text-secondary);margin:2px 0 6px}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.legend i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.tables{display:grid;grid-template-columns:repeat(auto-fit,minmax(440px,1fr));gap:10px;margin-top:10px}
+table{border-collapse:collapse;width:100%}
+th,td{padding:4px 7px;border-bottom:1px solid var(--grid);text-align:right;white-space:nowrap}
+th{color:var(--text-secondary);font-weight:500;font-size:12px}
+td.l,th.l{text-align:left}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+.tag{font-size:11px;padding:0 6px;border-radius:8px;border:1px solid var(--border);color:var(--text-secondary)}
+.muted{color:var(--text-muted)}
+.tw{overflow-x:auto}
+.cars{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap}
+.cars button{border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);border-radius:8px;padding:4px 10px;cursor:pointer}
+.cars button.on{border-color:var(--d1);box-shadow:0 0 0 1px var(--d1) inset}
+.keyform{max-width:420px;margin:60px auto}
+.keyform input{width:100%;padding:8px;font-size:16px;border-radius:8px;border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary)}
+</style>
+</head>
+<body>
+<div id="app"><div class="banner info">Connecting to the hub…</div></div>
+<script>
+"use strict";
+const params = new URLSearchParams(location.search);
+let KEY = params.get("key");
+try { if (!KEY) KEY = sessionStorage.getItem("teamkey"); else sessionStorage.setItem("teamkey", KEY); } catch (e) {}
+let selected = null, pinned = false, lastOk = 0, lastErr = "";
+const app = document.getElementById("app");
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const f1 = (v, d=1) => v == null || isNaN(v) ? "–" : Number(v).toFixed(d);
+function lapTime(s){ if (!s || s <= 0) return "–"; const m = Math.floor(s/60); return `${m}:${(s - m*60).toFixed(3).padStart(6,"0")}`; }
+function clock(s){ if (s == null) return "–"; s = Math.max(0, Math.round(s)); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
+  return (h ? h + ":" + String(m).padStart(2,"0") : m) + ":" + String(x).padStart(2,"0"); }
+const lapOf = p => p == null ? null : Math.floor(p) + 1;
+
+function askKey(){
+  app.innerHTML = `<div class="keyform card"><h3>Team key</h3><p class="muted">Enter the key the hub was started with.</p>
+  <input id="k" placeholder="team key" autofocus><p><button id="go">Open dashboard</button></p></div>`;
+  const go = () => { const v = document.getElementById("k").value.trim(); if (v) { location.search = "?key=" + encodeURIComponent(v); } };
+  document.getElementById("go").onclick = go;
+  document.getElementById("k").onkeydown = e => { if (e.key === "Enter") go(); };
+}
+
+async function poll(){
+  try {
+    const r = await fetch("/api/state", {headers: {"X-Team-Key": KEY}, cache: "no-store"});
+    if (r.status === 401) { askKey(); return; }
+    const data = await r.json();
+    lastOk = Date.now(); lastErr = "";
+    render(data);
+  } catch (e) {
+    lastErr = "Can't reach the hub – is it running, and is this PC connected (Tailscale / tunnel)?";
+    const b = document.getElementById("conn");
+    if (b) { b.textContent = lastErr; b.style.display = "block"; }
+    else app.innerHTML = `<div class="banner">${esc(lastErr)}</div>`;
+  }
+  setTimeout(poll, 1000);
+}
+
+function driverColors(laps, extra){
+  const order = [];
+  for (const l of laps) if (l.driver && !order.includes(l.driver)) order.push(l.driver);
+  for (const d of extra) if (d && !order.includes(d)) order.push(d);
+  const map = {};
+  order.forEach((d, i) => map[d] = `var(--d${(i % 4) + 1})`);
+  return map;
+}
+
+function render(data){
+  const cars = data.cars || [];
+  if (!cars.length) {
+    app.innerHTML = `<div class="banner info">Hub is running. Waiting for agents – start <b>agent.py</b> on each teammate's PC and join the session.</div>`;
+    return;
+  }
+  // follow the most recently active session (practice -> quali -> race) unless one was picked
+  if (!pinned || !cars.find(c => c.key === selected)) selected = cars[0].key;
+  const c = cars.find(x => x.key === selected);
+  const m = c.meta || {}, r = c.race || {}, p = c.priv || {}, pl = c.plan || {};
+  const st = c.stats || {};
+  const colors = driverColors(c.laps || [], [m.current_driver, ...(c.agents || []).map(a => a.name)]);
+  const stale = c.race_age == null || c.race_age > 10;
+  let h = "";
+  h += `<div id="conn" class="banner" style="display:none"></div>`;
+  if (cars.length > 1) {
+    h += `<div class="cars">` + cars.map(x => `<button data-k="${esc(x.key)}" class="${x.key === selected ? "on" : ""}">#${esc(x.meta.car_number)} ${esc(x.meta.team || "")} · ${esc(x.meta.session_type || "")}</button>`).join("") + `</div>`;
+  }
+  // ---- header
+  const finishLap = pl.finish != null ? pl.finish : r.finish != null ? Math.round(r.finish) : null;
+  h += `<div class="top"><span class="team">${esc(m.team || "Team")} #${esc(m.car_number || "?")}</span>
+    <span class="sub">${esc(m.car_name || "")} · ${esc(m.track || "")} · ${esc(m.session_type || "")}</span>
+    <span class="right">
+      ${r.time_remain != null ? `<span><span class="sub">time left</span> <span class="big">${clock(r.time_remain)}</span></span>` : ""}
+      <span><span class="sub">lap</span> <span class="big">${r.our_prog != null ? lapOf(r.our_prog) : "–"}${finishLap ? ` <span class="sub">/ ~${finishLap}</span>` : ""}</span></span>
+      <span><span class="sub">pos</span> <span class="big">P${r.pos > 0 ? r.pos : "–"}</span>${r.class_pos > 0 && r.class_pos !== r.pos ? ` <span class="sub">class P${r.class_pos}</span>` : ""}${r.on_pit_road ? ` <span class="tag">in pit lane</span>` : ""}</span>
+      <span class="live ${stale ? "stale" : ""}"><i></i>${stale ? `no data ${c.race_age == null ? "" : Math.round(c.race_age) + " s"}` : "live"}</span>
+    </span></div>`;
+  if (r.caution) h += `<div class="banner" style="border-color:var(--warn);color:var(--warn)">Caution</div>`;
+  if (stale) h += c.race_age == null
+    ? `<div class="banner info">No live data for this session (saved laps only).</div>`
+    : `<div class="banner">No data from any teammate for ${clock(c.race_age)}. Are the agents running and is iRacing open?</div>`;
+  else if (c.priv_age == null || c.priv_age > 6) {
+    h += `<div class="banner">No fuel data from the car${c.priv_age != null ? ` for ${clock(c.priv_age)}` : ""}. Only the PC of the driver in the car can read it – is <b>${esc(m.current_driver || "the driver")}</b>'s agent running?${pl.estimated ? ` The plan carries on with an estimate from the last reading.` : ""}</div>`;
+  }
+  // ---- driver row
+  const sn = c.stint_now || {};
+  const stintStart = sn.since_t ?? r.green_t;
+  const curLaps = (c.laps || []).filter(l => l.stint === (c.stops || []).length);
+  const agents = (c.agents || []).map(a => {
+    const role = a.role === "driver" ? "driving" : "watching";
+    return `<span class="chip"><i style="background:${a.online ? (colors[a.name] || "var(--good)") : "var(--text-muted)"}"></i>${esc(a.name)} · ${a.online ? role : "offline"}</span>`;
+  }).join("");
+  const dmg = (p.repair_s || 0) > 0 || (p.opt_repair_s || 0) > 0;
+  h += `<div class="card drv">
+    <div class="now"><small>driving now</small><span class="dot" style="width:12px;height:12px;background:${colors[m.current_driver] || "var(--text-muted)"}"></span>${esc(m.current_driver || "–")}</div>
+    <div><div class="sub">this stint</div><b>${plural(curLaps.length, "lap")}</b>${sn.time_s != null ? ` · ${clock(sn.time_s)}` : ""}${curLaps.length ? ` · since lap ${curLaps[0].lap}` : ""}</div>
+    <div><div class="sub">incidents (team)</div><b>${p.incidents_team ?? "–"}</b></div>
+    ${dmg ? `<span class="chip warn">damage: ${f1(p.repair_s, 0)} s repair${(p.opt_repair_s || 0) > 0 ? ` + ${f1(p.opt_repair_s, 0)} s optional` : ""}</span>` : ""}
+    <div class="chips" style="margin-left:auto">${agents}</div></div>`;
+  // ---- tiles
+  const t = [];
+  const usable = pl.usable || p.usable;
+  t.push(tile("Fuel", pl.fuel != null ? `${pl.estimated ? "~" : ""}${f1(pl.fuel)} <small>L</small>` : "–",
+    pl.estimated ? `estimate · last reading ${f1(pl.est_laps, 1)} laps ago`
+      : usable && pl.fuel != null ? `${Math.round(100 * pl.fuel / usable)}% of ${f1(usable, 0)} L usable` : (pl.status === "no_fuel_data" ? "no data from the car" : "")));
+  t.push(tile("Fuel per lap", pl.fpl ? `${f1(pl.fpl, 2)} <small>L</small>` : "–",
+    pl.fpl ? `${esc(pl.fpl_source || "")}${st.fpl_race ? ` · race avg ${f1(st.fpl_race, 2)}` : ""}` : "after 2 green laps"));
+  t.push(tile("Laps of fuel", pl.laps_left != null ? f1(pl.laps_left, 1) : "–", pl.lap_time ? `at ${lapTime(pl.lap_time)} per lap` : ""));
+  if (pl.status === "to_finish") {
+    t.push(tile("Fuel to the finish", "OK", `${f1(pl.margin_laps, 1)} laps spare · finish after lap ${finishLap ?? "?"}`));
+  } else if (pl.box_lap != null) {
+    const boxNow = pl.status === "box";
+    t.push(tile(boxNow ? "BOX THIS LAP" : "Box at end of lap", `${pl.box_lap}`,
+      `${boxNow ? "last lap the fuel allows" : `in ${plural(Math.max(0, Math.floor(pl.box_in_laps)), "lap")}${pl.box_in_s ? ` · ~${clock(pl.box_in_s)}` : ""}`}`, boxNow ? "box" : ""));
+  }
+  if (pl.fuel_to_finish != null) t.push(tile("Fuel to finish", `${f1(pl.fuel_to_finish, 0)} <small>L</small>`,
+    `${pl.stops_needed ? `${pl.stops_needed} stop${pl.stops_needed > 1 ? "s" : ""} left` : "no stop needed"}${pl.window && pl.window[0] != null ? ` · window L${pl.window[0]}–L${pl.window[1]}` : ""}`));
+  if (pl.add_at_box != null) t.push(tile(`Next stop (lap ${pl.box_lap})`,
+    pl.add_at_box_kind === "fill up" ? `Fill <small>+${f1(pl.add_at_box, 0)} L</small>` : `+${f1(pl.add_at_box, 0)} <small>L</small>`,
+    pl.add_at_box_kind === "fill up" ? "full tank" : `fuel to the finish + ${plural(pl.margin_setting ?? 1, "lap")}`));
+  if (pl.add_now != null) t.push(tile("If you stop now", `+${f1(pl.add_now, 0)} <small>L</small>`,
+    pl.stops_after_now ? `then ${pl.stops_after_now} more stop${pl.stops_after_now > 1 ? "s" : ""}` : "enough to finish"));
+  h += `<div class="tiles">${t.join("")}</div>`;
+  // ---- charts
+  const valid = (c.laps || []).filter(l => l.valid), green = (c.laps || []).filter(l => l.green);
+  const legend = Object.keys(colors).filter(d => (c.laps || []).some(l => l.driver === d))
+    .map(d => `<span><i style="background:${colors[d]}"></i>${esc(d)}</span>`).join("");
+  h += `<h2>Laps</h2><div class="charts">
+    <div class="card chart"><h3>Fuel per lap</h3><div class="m">green laps only · pit stops dashed</div><div class="legend">${legend}</div>
+      ${dotChart(valid, "fuel_used", v => f1(v, 2) + " L", (v, d) => v.toFixed(d) + " L", colors, c.stops || [])}</div>
+    <div class="card chart"><h3>Lap time</h3><div class="m">green laps only · pit stops dashed</div><div class="legend">${legend}</div>
+      ${dotChart(green, "lap_time", lapTime, lapAxis, colors, c.stops || [])}</div></div>`;
+  // ---- tables
+  const dcell = d => `<td class="l"><span class="dot" style="background:${colors[d] || "var(--text-muted)"}"></span>${esc(d || "–")}</td>`;
+  const stints = (st.stints || []).map(s => `<tr><td>${s.stint}</td>${dcell(s.driver)}<td>L${s.first_lap}–L${s.last_lap}</td><td>${s.laps}</td>
+    <td>${lapTime(s.lap_avg)}</td><td>${lapTime(s.lap_best)}</td><td>${f1(s.fpl, 2)}</td><td>${s.incidents}</td></tr>`).join("");
+  const drivers = (st.drivers || []).map(d => `<tr>${dcell(d.driver)}<td>${d.laps}</td><td>${lapTime(d.lap_avg)}</td><td>${lapTime(d.lap_best)}</td>
+    <td>${f1(d.fpl, 2)}</td><td>${d.incidents}</td></tr>`).join("");
+  const stops = (c.stops || []).slice().reverse().map(s => `<tr><td>L${s.lap ?? "?"}</td><td class="l">${esc(s.driver_in || "?")}${s.swap ? ` → ${esc(s.driver_out)} <span class="tag">swap</span>` : ""}</td>
+    <td>${f1(s.lane_s, 0)} s</td><td>${s.stall_s ? f1(s.stall_s, 0) + " s" : "–"}</td>
+    <td title="${s.fuel_in != null ? `came in with ${f1(s.fuel_in, 1)} L` : ""}">${s.fuel_added != null ? "+" + f1(s.fuel_added, 1) + " L" : "–"}</td></tr>`).join("");
+  const recent = (c.laps || []).slice(-8).reverse().map(l => `<tr><td>${l.lap}</td>${dcell(l.driver)}<td>${lapTime(l.lap_time)}</td>
+    <td>${l.fuel_used != null && !l.partial ? f1(l.fuel_used, 2) : "–"}</td>
+    <td class="l">${l.pit ? '<span class="tag">pit</span> ' : ""}${l.caution ? '<span class="tag">caution</span> ' : ""}${l.partial ? '<span class="tag">swap</span> ' : ""}${!l.pit && !l.caution && !l.partial ? (l.fuel_used == null ? '<span class="muted">no fuel data</span>' : !l.valid ? '<span class="muted">not counted</span>' : "") : ""}</td></tr>`).join("");
+  h += `<div class="tables">
+    <div class="card tw"><h2 style="margin-top:0">Stints</h2><table><tr><th>#</th><th class="l">Driver</th><th>From–to</th><th>Laps</th><th>Avg lap</th><th>Best</th><th>L/lap</th><th>Inc</th></tr>${stints || '<tr><td class="l muted" colspan="8">no laps yet</td></tr>'}</table></div>
+    <div class="card tw"><h2 style="margin-top:0">Drivers</h2><table><tr><th class="l">Driver</th><th>Laps</th><th>Avg lap</th><th>Best</th><th>L/lap</th><th>Inc</th></tr>${drivers || '<tr><td class="l muted" colspan="6">no laps yet</td></tr>'}</table></div>
+    <div class="card tw"><h2 style="margin-top:0">Pit stops</h2><table><tr><th>Lap</th><th class="l">Driver</th><th>Pit lane</th><th>Stationary</th><th>Fuel added</th></tr>${stops || '<tr><td class="l muted" colspan="5">no stops yet</td></tr>'}</table></div>
+    <div class="card tw"><h2 style="margin-top:0">Last laps</h2><table><tr><th>Lap</th><th class="l">Driver</th><th>Time</th><th>Fuel</th><th class="l"></th></tr>${recent || '<tr><td class="l muted" colspan="5">no laps yet</td></tr>'}</table></div>
+  </div>`;
+  h += `<p class="muted" style="font-size:12px;margin-top:14px">Fuel data from ${esc(c.priv_from || "–")}'s PC${c.priv_age != null ? ` · ${f1(c.priv_age, 0)} s ago` : ""}. Fuel per lap = average of the last 5 green laps (no pit, caution, swap or slow laps).${pl.pit_loss_s ? ` Finish lap allows ~${f1(pl.pit_loss_s, 0)} s per stop still to come.` : ""}</p>`;
+  app.innerHTML = h;
+  app.querySelectorAll(".cars button").forEach(b => b.onclick = () => {
+    selected = b.dataset.k; pinned = b.dataset.k !== cars[0].key; render(data); });
+}
+
+function plural(n, w){ return `${n} ${w}${n === 1 ? "" : "s"}`; }
+function tile(k, v, s, cls=""){ return `<div class="card tile ${cls}"><div class="k">${esc(k)}</div><div class="v">${v}</div><div class="s">${s || ""}</div></div>`; }
+
+function lapAxis(v, d){ const m = Math.floor(v / 60); return `${m}:${(v - m * 60).toFixed(d).padStart(d ? 3 + d : 2, "0")}`; }
+function niceTicks(y0, y1, n){
+  const raw = (y1 - y0) / n, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map(k => k * mag).find(s => s >= raw * 0.999);
+  const dec = Math.max(0, -Math.floor(Math.log10(step) + 1e-9) + (Math.abs(step / mag - 2.5) < 1e-9 ? 1 : 0));
+  const ticks = [];
+  for (let v = Math.ceil(y0 / step - 1e-9) * step; v <= y1 + 1e-9; v += step) ticks.push(v);
+  return {ticks, dec};
+}
+function dotChart(laps, key, fmt, axisFmt, colors, stops){
+  const pts = laps.filter(l => l[key] != null && l[key] > 0);
+  if (pts.length < 2) return `<div class="muted" style="padding:30px 0">Needs a few green laps.</div>`;
+  const W = 560, H = 190, L = 52, R = 10, T = 8, B = 22;
+  const xs = pts.map(l => l.lap), ys = pts.map(l => l[key]);
+  let x0 = Math.min(...xs), x1 = Math.max(...xs); if (x1 === x0) x1 = x0 + 1;
+  let y0 = Math.min(...ys), y1 = Math.max(...ys); const pad = (y1 - y0) * 0.15 || y1 * 0.02; y0 -= pad; y1 += pad;
+  const sx = v => L + (v - x0) / (x1 - x0) * (W - L - R), sy = v => H - B - (v - y0) / (y1 - y0) * (H - T - B);
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">`;
+  const yt = niceTicks(y0, y1, 4);
+  for (const v of yt.ticks)
+    s += `<line x1="${L}" x2="${W - R}" y1="${sy(v)}" y2="${sy(v)}" stroke="var(--grid)"/><text x="${L - 6}" y="${sy(v) + 3}" text-anchor="end">${esc(axisFmt(v, yt.dec))}</text>`;
+  const step = Math.max(1, Math.ceil((x1 - x0) / 8 / 5) * 5);
+  for (let v = Math.ceil(x0 / step) * step; v <= x1; v += step) s += `<text x="${sx(v)}" y="${H - 6}" text-anchor="middle">${v}</text>`;
+  for (const st of stops) if (st.lap >= x0 && st.lap <= x1)
+    s += `<line x1="${sx(st.lap)}" x2="${sx(st.lap)}" y1="${T}" y2="${H - B}" stroke="var(--text-muted)" stroke-dasharray="3 3"><title>Pit stop lap ${st.lap}${st.swap ? `: ${st.driver_in} → ${st.driver_out}` : ""}</title></line>`;
+  for (const l of pts) s += `<circle cx="${sx(l.lap)}" cy="${sy(l[key])}" r="3.5" fill="${colors[l.driver] || "var(--text-muted)"}" stroke="var(--surface-1)" stroke-width="1"><title>Lap ${l.lap} · ${esc(l.driver || "")} · ${esc(fmt(l[key]))}</title></circle>`;
+  return s + `</svg>`;
+}
+
+if (!KEY) askKey(); else poll();
+</script>
+</body>
+</html>
