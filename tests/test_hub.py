@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -44,6 +45,26 @@ def status(url, key=None, data=None):
             return r.status
     except urllib.error.HTTPError as e:
         return e.code
+
+
+class ConfigMapFiles(unittest.TestCase):
+    """The hub's files go into a ConfigMap (kustomization.yaml): YAML refuses some characters, and
+    the build then fails in the cluster only (U+FFFF in dashboard.html did, 2026-12-16)."""
+
+    NOT_YAML = re.compile("[^\t\n\r\x20-\x7e\x85\xa0-퟿-�\U00010000-\U0010ffff]")
+
+    def test_files_are_valid_yaml_text(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "kustomization.yaml"), encoding="utf-8") as f:
+            text = f.read()
+        files = re.findall(r"^ +- (\S+\.(?:py|html))$", text.split("configMapGenerator:", 1)[1], re.M)
+        self.assertIn("hub.py", files)
+        self.assertIn("dashboard.html", files)
+        for name in files:
+            with open(os.path.join(root, name), encoding="utf-8") as f:
+                for n, line in enumerate(f, 1):
+                    bad = self.NOT_YAML.search(line)
+                    self.assertIsNone(bad, f"{name}:{n}: {bad and repr(bad.group())} is not allowed in YAML")
 
 
 class TeamKey(unittest.TestCase):

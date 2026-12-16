@@ -727,9 +727,9 @@ function fuelLayout(){
   const info = {};
   for (const m of known.models) info[low(m.name)] = m;
   for (const m of (sess && sess.models) || []) { info[low(m.name)] = {...m, now: true}; addM(m.name); }
-  const nowRows = rows.length, cls = n => (info[low(n)] || {}).class || "￿";
+  const nowRows = rows.length, cls = n => (info[low(n)] || {}).class || "";
   [...Object.keys(doc.models), ...Object.values(doc.tracks).flatMap(Object.keys), ...fuelAdd.models]
-    .filter(n => !seenM.has(low(n))).sort((a, b) => cls(a).localeCompare(cls(b)) || byName(a, b)).forEach(addM);
+    .filter(n => !seenM.has(low(n))).sort((a, b) => !cls(a) - !cls(b) || cls(a).localeCompare(cls(b)) || byName(a, b)).forEach(addM);
   return {cur, tracks, rows, nowRows, info};
 }
 function fuelGrid(L, val){
