@@ -80,6 +80,17 @@ tr.us td{font-weight:650}
 .note a,.banner a{color:inherit}
 input.num{width:84px;padding:3px 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface-0);color:var(--text-primary);text-align:right;font:inherit}
 input.num.bad{border-color:var(--bad)}
+input.num.need:placeholder-shown{border-color:var(--warn)}
+.fgrid{width:auto}
+.fgrid th.grp{text-align:center;color:var(--text-primary);border-bottom:1px solid var(--border)}
+.fgrid th.trk{white-space:normal;min-width:80px;max-width:140px;vertical-align:bottom}
+.fgrid th.now{color:var(--text-primary)}
+.fgrid td.now{background:var(--surface-0)}
+.fgrid .stick{position:sticky;left:0;z-index:1;background:var(--surface-1)}
+.fgrid input.num{width:66px}
+.fgrid tr.sep td{padding-top:12px;font-size:12px;color:var(--text-secondary)}
+.addrow{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:10px}
+.addrow input.txt{min-width:280px}
 input.txt,select{padding:4px 7px;border:1px solid var(--border);border-radius:6px;background:var(--surface-0);color:var(--text-primary);font:inherit}
 button.primary{background:var(--d1);color:#fff;border:0;border-radius:8px;padding:7px 16px;cursor:pointer;font:inherit;font-weight:600}
 button.primary:disabled{opacity:.5;cursor:default}
@@ -669,8 +680,8 @@ function fuelChart(pts){
   return s + `</svg>`;
 }
 
-// ---- Fuel data tab: what the agents predict with
-let fuel = null, fuelDirty = false, fuelTrack = "", fuelMsg = ["", ""];
+// ---- Fuel data tab: what the agents predict with. A grid: car models down, tracks across.
+let fuel = null, fuelDirty = false, fuelMsg = ["", ""], fuelAdd = {models: [], tracks: []};
 const FUEL_SETTINGS = [
   ["reserve_laps", "Reserve (laps)", "0.2", "fuel the teams still have when they pit; raise it when cars stop earlier than predicted"],
   ["fill_rate_lps", "Fill rate (L/s)", "learned", "refuel speed: every opponent's fuel depends on it. Empty = learned from our own stops (2.5 until then)"],
@@ -678,11 +689,20 @@ const FUEL_SETTINGS = [
   ["formation_fuel_laps", "Formation lap (laps of fuel)", "1.25", "fuel burned before the green flag"],
   ["tire_change_s", "Tyre change (s)", "25", "stops longer than this are refuel-limited, which lets the model measure a car's fuel/lap"],
 ];
+const low = s => String(s).toLowerCase();
+const byName = (a, b) => low(a).localeCompare(low(b));
+// names are matched without case, as the hub does (`_lookup`)
+function pick(o, k){
+  if (!o) return undefined;
+  if (Object.hasOwn(o, k)) return o[k];
+  const l = low(k), x = Object.keys(o).find(n => low(n) === l);
+  return x === undefined ? undefined : o[x];
+}
 async function loadFuel(){
   try {
     const d = await (await api("/api/fuel-config")).json();
     if (tab !== "fuel") return;
-    const was = fuel, sig = x => x ? JSON.stringify([x.version, x.session && x.session.track, x.session && x.session.models]) : "";
+    const was = fuel, sig = x => x ? JSON.stringify([x.version, x.session && x.session.track, x.session && x.session.models, x.known]) : "";
     fuel = d;
     if (!document.getElementById("fuelform") || (!fuelDirty && sig(was) !== sig(d))) renderFuel();
     else { const el = document.getElementById("agents"); if (el) el.innerHTML = agentsHtml(); }
@@ -695,56 +715,109 @@ function agentsHtml(){
   return s.agents.map(a => `${esc(a.name)} ${a.cfg_version === fuel.resolved_version ? '<span class="good">up to date</span>'
     : a.cfg_version ? '<span class="warn">older version, updates within 30 s</span>' : '<span class="warn">no fuel data yet</span>'}`).join(" · ");
 }
-function fuelRow(n, doc, perTrack, info){
-  const m = doc.models[n] || {}, i = info[n];
-  const inp = (k, v, ph) => `<td><input class="num" data-k="${k}" value="${esc(v ?? "")}" inputmode="decimal" placeholder="${esc(ph)}"></td>`;
-  return `<tr data-m="${esc(n)}"><td class="l">${i ? `<span class="dot" style="background:${esc(i.color || "var(--text-muted)")}"></span>` : ""}${esc(n)}${i && i.player ? " (us)" : ""}</td>
-    <td class="l">${esc(i ? i.class || "" : "")}</td><td>${i ? i.cars : "–"}</td>${inp("fpl", perTrack[n], "–")}${inp("tank_l", m.tank_l, i && i.player ? "from iRacing" : "–")}
-    ${inp("usable_l", m.usable_l, "optional")}${inp("fill_rate_lps", m.fill_rate_lps, "optional")}</tr>`;
+function fuelLayout(){
+  // The grid's rows and columns: everything in the fuel data, the current session's car models and
+  // track, and what was added on the page (until it is saved). The session's come first.
+  const doc = fuel.doc, sess = fuel.session, known = fuel.known || {tracks: [], models: []};
+  const cur = (sess && sess.track) || null, tracks = [], rows = [], seenT = new Set(), seenM = new Set();
+  const addT = t => { if (t && !seenT.has(low(t))) { seenT.add(low(t)); tracks.push(t); } };
+  const addM = n => { if (n && !seenM.has(low(n))) { seenM.add(low(n)); rows.push(n); } };
+  addT(cur);
+  [...Object.keys(doc.tracks), ...fuelAdd.tracks].sort(byName).forEach(addT);
+  const info = {};
+  for (const m of known.models) info[low(m.name)] = m;
+  for (const m of (sess && sess.models) || []) { info[low(m.name)] = {...m, now: true}; addM(m.name); }
+  const nowRows = rows.length, cls = n => (info[low(n)] || {}).class || "￿";
+  [...Object.keys(doc.models), ...Object.values(doc.tracks).flatMap(Object.keys), ...fuelAdd.models]
+    .filter(n => !seenM.has(low(n))).sort((a, b) => cls(a).localeCompare(cls(b)) || byName(a, b)).forEach(addM);
+  return {cur, tracks, rows, nowRows, info};
 }
-function renderFuel(){
-  const doc = fuel.doc, sess = fuel.session;
-  const track = (sess && sess.track) || fuelTrack;
-  const perTrack = doc.tracks[track] || {}, info = {}, names = [];
-  if (sess && sess.track === track) for (const m of sess.models) { info[m.name] = m; names.push(m.name); }
-  for (const n of Object.keys(perTrack)) if (!names.includes(n)) names.push(n);
-  const pick = sess && sess.track ? `<b>${esc(track)}</b> <span class="muted">(${esc(sess.session_type || "")}, the current session)</span>`
-    : `<input class="txt" id="trk" list="trks" value="${esc(track)}" placeholder="the track as iRacing names it" style="min-width:300px"><datalist id="trks">${Object.keys(doc.tracks).map(t => `<option value="${esc(t)}">`).join("")}</datalist> <span class="muted">no session yet: pick the track</span>`;
+function fuelGrid(L, val){
+  const doc = fuel.doc, sess = fuel.session, nT = L.tracks.length, cols = (sess ? 6 : 5) + nT;
+  const inp = (id, v, ph, cls) => `<input class="num${cls ? " " + cls : ""}" data-id="${esc(JSON.stringify(id))}" value="${esc(val(id, v ?? ""))}" inputmode="decimal" placeholder="${esc(ph)}">`;
+  let h = `<table id="grid" class="fgrid"><thead><tr><th class="l stick" rowspan="2">Car model</th><th class="l" rowspan="2">Class</th>${sess ? '<th rowspan="2" title="cars of this model in the latest session">Cars</th>' : ""}
+    <th colspan="3" class="grp">Every track</th>${nT ? `<th colspan="${nT}" class="grp">Fuel per lap (L)</th>` : ""}</tr>
+    <tr><th>Tank (L)</th><th>Usable (L)</th><th>Fill rate (L/s)</th>${L.tracks.map(t => `<th class="trk${t === L.cur ? " now" : ""}">${esc(t)}${t === L.cur ? '<br><span class="tag">latest session</span>' : ""}</th>`).join("")}</tr></thead><tbody>`;
+  if (!L.rows.length) h += `<tr><td class="l muted" colspan="${cols}">No car models yet: add one below, or start an agent in a session.</td></tr>`;
+  L.rows.forEach((n, r) => {
+    if (r === L.nowRows && r > 0) h += `<tr class="sep"><td class="l" colspan="${cols}">Other car models</td></tr>`;
+    const i = L.info[low(n)] || {}, m = pick(doc.models, n) || {};
+    h += `<tr><td class="l stick">${i.color ? `<span class="dot" style="background:${esc(i.color)}"></span>` : ""}${esc(n)}${i.now && i.player ? " (us)" : ""}</td>
+      <td class="l">${esc(i.class || "")}</td>${sess ? `<td>${i.now ? i.cars : ""}</td>` : ""}
+      <td>${inp(["m", n, "tank_l"], m.tank_l, i.now && i.player ? "from iRacing" : "–")}</td><td>${inp(["m", n, "usable_l"], m.usable_l, "optional")}</td><td>${inp(["m", n, "fill_rate_lps"], m.fill_rate_lps, "optional")}</td>`
+      + L.tracks.map(t => `<td${t === L.cur ? ' class="now"' : ""}>${inp(["t", t, n], pick(pick(doc.tracks, t), n), "–", t === L.cur && i.now ? "need" : "")}</td>`).join("") + `</tr>`;
+  });
+  return h + `</tbody></table>`;
+}
+function renderFuel(focusId){
+  // Redraws keep what was typed: the add fields always, the values while they aren't saved.
+  const keep = {}, idOf = el => el.dataset.id || el.id;
+  let focus = focusId || null, caret = null;
+  if (document.getElementById("fuelform")) {
+    document.querySelectorAll("#fuelform input, #fuelform select").forEach(el => {
+      const k = idOf(el);
+      if (k && (fuelDirty || !el.dataset.id)) keep[k] = el.type === "checkbox" ? el.checked : el.value;
+    });
+    const a = document.activeElement;
+    if (!focus && a && a.closest && a.closest("#fuelform") && idOf(a)) { focus = idOf(a); caret = a.selectionStart; }
+  }
+  const val = (id, v) => { const k = JSON.stringify(id); return k in keep ? keep[k] : v; };
+  const doc = fuel.doc, sess = fuel.session, known = fuel.known || {tracks: [], models: []}, L = fuelLayout();
   let h = `<div id="conn" class="banner" style="display:none"></div><div id="fuelform">`;
   h += `<div class="top"><span class="team">Fuel data</span><span class="sub">what the agents predict the opponents' stops with</span></div>`;
-  h += `<p class="note" style="margin:0 0 10px">Fuel per lap is per track: the VRS number of each car at this track. Tank sizes belong to the car model and stay for every track; the event's fuel limit (BoP) from iRacing is applied on top, and <b>usable</b> overrides that (e.g. from the series' BoP table). Cars without fuel per lap get their stops recorded, but no prediction. Saved here, every agent picks it up within 30 s, also during a race.</p>`;
-  h += `<div class="card"><div style="margin-bottom:8px">Track: ${pick}</div>`;
-  if (track) h += `<div class="tw"><table id="models"><tr><th class="l">Car model</th><th class="l">Class</th><th>Cars</th><th>Fuel per lap (L)</th><th>Tank (L)</th><th>Usable (L)</th><th>Fill rate (L/s)</th></tr>${names.map(n => fuelRow(n, doc, perTrack, info)).join("")}</table></div>
-    <div style="margin-top:8px"><input class="txt" id="addm" placeholder="add a car model (its exact iRacing name)" style="min-width:300px"> <button class="btn" id="addb">Add</button></div>`;
-  h += `</div><h2>Settings</h2><div class="card tw"><table>` + FUEL_SETTINGS.map(([k, label, def, help]) =>
-    `<tr><td class="l">${esc(label)}</td><td><input class="num" data-d="${k}" value="${esc(doc.defaults[k] ?? "")}" inputmode="decimal" placeholder="${esc(def)}"></td><td class="l muted">${esc(help)}</td></tr>`).join("")
-    + `<tr><td class="l">Last stop of the race</td><td><select data-d="final_stop_guess">${["middle", "latest"].map(v => `<option value="${v}"${(doc.defaults.final_stop_guess || "middle") === v ? " selected" : ""}>${v}</option>`).join("")}</select></td><td class="l muted">predict it in the middle of the window (best in real races) or as late as possible</td></tr>`
-    + `<tr><td class="l">Track practice</td><td><input type="checkbox" data-d="practice"${doc.defaults.practice ? " checked" : ""}></td><td class="l muted">predict in practice and warm-up too (each car's fuel is known after its first stop)</td></tr>`
+  h += `<p class="note" style="margin:0 0 10px">One row per car model, one column per track. Fuel per lap is the car's VRS number at that track. Tank sizes belong to the car model and count at every track; the event's fuel limit (BoP) from iRacing is applied on top, and <b>usable</b> overrides that (e.g. from the series' BoP table). Cars without fuel per lap at the track get their stops recorded, but no prediction. Saved here, every agent picks it up within 30 s, also during a race.</p>`;
+  h += `<div class="card">`;
+  if (sess) h += `<div style="margin-bottom:8px">Latest session: <b>${esc(sess.track || "?")}</b> <span class="muted">(${esc(sess.session_type || "")}): its car models are at the top, its track is the first column${L.rows.length ? "; an orange box still needs a number" : ""}.</span></div>`;
+  h += `<div class="tw">${fuelGrid(L, val)}</div>`;
+  const rowSet = new Set(L.rows.map(low)), colSet = new Set(L.tracks.map(low));
+  h += `<div class="addrow"><span><input class="txt" id="addm" list="kmodels" value="${esc(keep.addm || "")}" placeholder="car model, its exact iRacing name"> <button class="btn" id="addmb">Add car</button></span>
+    <span><input class="txt" id="addt" list="ktracks" value="${esc(keep.addt || "")}" placeholder="track, as iRacing names it"> <button class="btn" id="addtb">Add track</button></span></div>
+    <datalist id="kmodels">${known.models.filter(m => !rowSet.has(low(m.name))).map(m => `<option value="${esc(m.name)}">${esc(m.class || "")}</option>`).join("")}</datalist>
+    <datalist id="ktracks">${known.tracks.filter(t => !colSet.has(low(t))).map(t => `<option value="${esc(t)}">`).join("")}</datalist>
+    <p class="note">The lists offer every car model and track the agents have seen. To remove a car model or a track, empty its row or column and save.</p></div>`;
+  h += `<h2>Settings</h2><div class="card tw"><table>` + FUEL_SETTINGS.map(([k, label, def, help]) =>
+    `<tr><td class="l">${esc(label)}</td><td><input class="num" data-id="${esc(JSON.stringify(["d", k]))}" value="${esc(val(["d", k], doc.defaults[k] ?? ""))}" inputmode="decimal" placeholder="${esc(def)}"></td><td class="l muted">${esc(help)}</td></tr>`).join("");
+  const guess = val(["d", "final_stop_guess"], doc.defaults.final_stop_guess || "middle"), practice = val(["d", "practice"], !!doc.defaults.practice);
+  h += `<tr><td class="l">Last stop of the race</td><td><select data-id="${esc(JSON.stringify(["d", "final_stop_guess"]))}">${["middle", "latest"].map(v => `<option value="${v}"${guess === v ? " selected" : ""}>${v}</option>`).join("")}</select></td><td class="l muted">predict it in the middle of the window (best in real races) or as late as possible</td></tr>`
+    + `<tr><td class="l">Track practice</td><td><input type="checkbox" data-id="${esc(JSON.stringify(["d", "practice"]))}"${practice ? " checked" : ""}></td><td class="l muted">predict in practice and warm-up too (each car's fuel is known after its first stop)</td></tr>`
     + `</table><p class="note">Empty = the default (in grey).</p></div>`;
-  h += `<p style="margin-top:14px"><button class="primary" id="save"${track ? "" : " disabled"}>Save</button> <span id="fmsg" class="${fuelMsg[1]}">${esc(fuelMsg[0])}</span></p>`;
+  h += `<p style="margin-top:14px"><button class="primary" id="save">Save</button> <span id="fmsg" class="${fuelMsg[1]}">${esc(fuelMsg[0])}</span></p>`;
   h += `<p class="note">Agents: <span id="agents">${agentsHtml()}</span> · version ${esc(fuel.version)}</p></div>`;
   app.innerHTML = h;
   const form = document.getElementById("fuelform");
-  form.addEventListener("input", e => { if (e.target.id === "trk" || e.target.id === "addm") return; fuelDirty = true; fuelNote("Not saved yet.", "warn"); });
-  const trk = document.getElementById("trk");
-  if (trk) trk.onchange = () => { fuelTrack = trk.value.trim(); renderFuel(); };
-  const add = () => {
-    const el = document.getElementById("addm"), n = el.value.trim();
-    if (!n || form.querySelector(`tr[data-m="${CSS.escape(n)}"]`)) return;
-    document.getElementById("models").tBodies[0].insertAdjacentHTML("beforeend", fuelRow(n, doc, perTrack, info));
-    el.value = ""; fuelDirty = true; fuelNote("Not saved yet.", "warn");
+  form.addEventListener("input", e => { if (e.target.dataset.id) { fuelDirty = true; fuelNote("Not saved yet.", "warn"); } });
+  form.addEventListener("change", e => { if (e.target.dataset.id) { fuelDirty = true; fuelNote("Not saved yet.", "warn"); } });
+  const adder = (inputId, list, names, cell) => () => {
+    const el = document.getElementById(inputId), typed = el.value.trim();
+    if (!typed) return;
+    const n = names.find(x => low(x) === low(typed)) || typed;        // a known name keeps iRacing's spelling
+    if (!list.some(x => low(x) === low(n))) list.push(n);
+    el.value = "";
+    renderFuel(JSON.stringify(cell(n)));
   };
-  const addb = document.getElementById("addb");
-  if (addb) { addb.onclick = add; document.getElementById("addm").onkeydown = e => { if (e.key === "Enter") add(); }; }
-  document.getElementById("save").onclick = () => saveFuel(track);
+  const lay = fuelLayout();
+  const addCar = adder("addm", fuelAdd.models, [...known.models.map(m => m.name), ...lay.rows],
+                       n => ["m", lay.rows.find(x => low(x) === low(n)) || n, "tank_l"]);
+  const addTrack = adder("addt", fuelAdd.tracks, [...known.tracks, ...lay.tracks],
+                         t => ["t", lay.tracks.find(x => low(x) === low(t)) || t, fuelLayout().rows[0]]);
+  document.getElementById("addmb").onclick = addCar;
+  document.getElementById("addtb").onclick = addTrack;
+  document.getElementById("addm").onkeydown = e => { if (e.key === "Enter") addCar(); };
+  document.getElementById("addt").onkeydown = e => { if (e.key === "Enter") addTrack(); };
+  document.getElementById("save").onclick = saveFuel;
+  if (focus) {
+    const el = [...form.querySelectorAll("input, select")].find(x => idOf(x) === focus);
+    if (el) { el.focus(); if (caret != null && el.setSelectionRange) try { el.setSelectionRange(caret, caret); } catch (e) {} }
+  }
 }
 function fuelNote(text, cls){
   fuelMsg = [text, cls];
   const el = document.getElementById("fmsg");
   if (el) { el.textContent = text; el.className = cls; }
 }
-async function saveFuel(track){
-  const doc = JSON.parse(JSON.stringify(fuel.doc));
+async function saveFuel(){
+  // The grid shows all of the fuel data, so it is rebuilt from the grid (empty boxes drop out).
+  const doc = {defaults: {}, models: {}, tracks: {}};
   let bad = false;
   const num = el => {
     const t = el.value.trim().replace(",", ".");
@@ -753,28 +826,25 @@ async function saveFuel(track){
     if (v != null && !isFinite(v)) bad = true;
     return v;
   };
-  const per = doc.tracks[track] = doc.tracks[track] || {};
-  document.querySelectorAll("#fuelform tr[data-m]").forEach(tr => {
-    const n = tr.dataset.m, m = {...(doc.models[n] || {})};
-    tr.querySelectorAll("input[data-k]").forEach(el => {
-      const v = num(el), k = el.dataset.k;
-      if (k === "fpl") { if (v == null) delete per[n]; else per[n] = v; }
-      else if (v == null) delete m[k]; else m[k] = v;
-    });
-    if (Object.keys(m).length) doc.models[n] = m; else delete doc.models[n];
-  });
-  if (!Object.keys(per).length) delete doc.tracks[track];
-  document.querySelectorAll("#fuelform [data-d]").forEach(el => {
-    const k = el.dataset.d;
-    const v = el.type === "checkbox" ? (el.checked || null) : el.tagName === "SELECT" ? (el.value === "middle" ? null : el.value) : num(el);
-    if (v == null) delete doc.defaults[k]; else doc.defaults[k] = v;
+  document.querySelectorAll("#fuelform [data-id]").forEach(el => {
+    const [kind, a, b] = JSON.parse(el.dataset.id);
+    if (kind === "d") {
+      const v = el.type === "checkbox" ? (el.checked || null) : el.tagName === "SELECT" ? (el.value === "middle" ? null : el.value) : num(el);
+      if (v != null) doc.defaults[a] = v;
+      return;
+    }
+    const v = num(el);
+    if (v == null) return;
+    if (kind === "m") (doc.models[a] = doc.models[a] || {})[b] = v;
+    else (doc.tracks[a] = doc.tracks[a] || {})[b] = v;
   });
   if (bad) { fuelNote("Some values aren't numbers (marked red): not saved.", "bad"); return; }
+  const reload = async msg => { fuelDirty = false; fuelAdd = {models: [], tracks: []}; fuelMsg = msg; fuel = null; app.innerHTML = ""; await loadFuel(); };
   try {
     const r = await api("/api/fuel-config", {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify({doc, base: fuel.version})}, 10000);
     const res = await r.json();
-    if (r.ok) { fuelDirty = false; fuelMsg = ["Saved: the agents pick it up within 30 s.", "good"]; fuel = null; app.innerHTML = ""; await loadFuel(); }
-    else if (r.status === 409) { fuelDirty = false; fuelMsg = [`${res.error}. Your changes were not saved.`, "bad"]; fuel = null; app.innerHTML = ""; await loadFuel(); }
+    if (r.ok) await reload(["Saved: the agents pick it up within 30 s.", "good"]);
+    else if (r.status === 409) await reload([`${res.error}. Your changes were not saved.`, "bad"]);
     else fuelNote(`Not saved: ${res.error || r.status}`, "bad");
   } catch (e) { if (e.message !== "key") fuelNote("Not saved: can't reach the hub.", "bad"); }
 }

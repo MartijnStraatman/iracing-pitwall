@@ -173,6 +173,8 @@ class Hub:
         now = time.time() if now is None else now
         with self.lock:
             fs = self.field.get(None, RECENT_S, now)
+            if fs is not None and now - fs.updated >= RECENT_S:
+                fs = None                                  # an old race is no current session
             lu = self.field.lineup(now, RECENT_S)
             session = None
             if lu and (fs is None or lu["at"] > fs.updated):      # e.g. practice before the race
@@ -186,7 +188,8 @@ class Hub:
                                       for s in fs.sources.values() if s.field_wall]}
             track = session["track"] if session else None
             return {"version": self.fuel.version, "doc": self.fuel.doc,
-                    "resolved_version": self.fuel.resolve(track)[0] if track else None, "session": session}
+                    "resolved_version": self.fuel.resolve(track)[0] if track else None, "session": session,
+                    "known": self.field.known()}
 
     def set_fuel(self, doc, base=None):
         with self.lock:

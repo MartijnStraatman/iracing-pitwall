@@ -126,10 +126,14 @@ cluster (manifests for Talos + the Tailscale operator included) see
    switches by itself at every driver swap. Starting late is fine.
 3. **Dashboard** - open `http://100.101.102.103:8765/?key=bp10-misano` in any browser
    (on the hub PC: `http://localhost:8765/?key=bp10-misano`).
-4. **Fuel data** - once the agents are in the session, open the *Fuel data* tab: it lists the
-   car models in the session. Fill in each one's fuel per lap at this track (the VRS number)
-   and its tank, and save. The agents pick it up within 30 seconds, also during the race.
-   Tanks are kept for every track, so after a few races only the fuel per lap is new.
+4. **Fuel data** - open the *Fuel data* tab: a grid with one row per car model and one column
+   per track. Once the agents are in the session, its car models are at the top and its track
+   is the first column; an orange box still needs a number. Fill in each car's fuel per lap at
+   this track (the VRS number) and its tank, and save. The agents pick it up within 30
+   seconds, also during the race. Tanks are kept for every track, so after a few races only
+   the fuel per lap is new. It works without a session too, e.g. the week before: *Add car*
+   and *Add track* offer every car model and track the agents have seen, by iRacing's exact
+   name.
 
 Practice, qualifying and race are kept apart. The dashboard follows the newest session by
 itself; earlier sessions of the last 12 hours stay clickable at the top. The tab you are on is
@@ -184,7 +188,8 @@ picture (one that saw the green flag); when that PC goes quiet, it switches to a
   grows during the race; after the flag it is the final report. *download the events* gives
   the raw events for pitpredict's `analyze.py`.
 - **Team car** tab: *Rivals in our class*, two positions ahead and two behind, with their next stop.
-- **Fuel data** tab: fuel per lap per track and tank per car model (see *Race day*), plus the
+- **Fuel data** tab: car models down, tracks across: tank, usable and fill rate per car model,
+  fuel per lap per car per track (see *Race day*); empty a row or column and save to remove it. Plus the
   model's settings (reserve, fill rate, caution burn, formation lap, last stop: middle or
   latest of the window, and *Track practice* to predict in practice and warm-up too;
   qualifying never). Car models without fuel data get their stops recorded but not

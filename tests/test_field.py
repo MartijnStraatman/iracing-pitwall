@@ -160,6 +160,30 @@ class FieldRace(unittest.TestCase):
         after = self.hub.fuel_doc()["session"]                   # the race, once it is predicted
         self.assertEqual((after["key"], after["session_type"]), ("12345_2", "Race"))
 
+    def test_fuel_data_editor_offers_every_model_and_track_seen(self):
+        meta = self.sess.meta()
+        known = self.hub.fuel_doc()["known"]
+        self.assertEqual(known["tracks"], [meta["track"]])
+        self.assertEqual({m["name"] for m in known["models"]}, {c["car_name"] for c in meta["cars"]})
+        merc = next(m for m in known["models"] if m["name"] == MERCEDES)
+        car = next(c for c in meta["cars"] if c["car_name"] == MERCEDES)
+        self.assertEqual((merc["class"], merc["color"]), (car["class"], car["class_color"]))
+        self.assertEqual([m["class"] for m in known["models"]], sorted(m["class"] for m in known["models"]))
+        later = self.hub.fuel_doc(now=time.time() + 13 * 3600)          # the race is no current session
+        self.assertIsNone(later["session"])
+        self.assertEqual(later["known"], known)                           # its cars are still offered
+        with contextlib.redirect_stdout(io.StringIO()):          # from the saved race, after a restart
+            again = Hub("k", self.tmp.name)
+        try:
+            self.assertEqual(again.fuel_doc()["known"], known)
+            again.field.ingest_cars({"type": "cars", "agent_id": "a9", "sub": 99, "session_num": 0, "track": "spa - gp",
+                                     "session_type": "Practice", "cars": [{"car_name": "Ford Mustang GT3", "class": "GT3"}]}, time.time())
+            known2 = again.fuel_doc()["known"]
+            self.assertEqual(known2["tracks"], sorted([meta["track"], "spa - gp"], key=str.lower))
+            self.assertIn({"name": "Ford Mustang GT3", "class": "GT3", "color": None}, known2["models"])
+        finally:
+            again.close()
+
     def test_restarted_hub_reloads_the_field(self):
         with contextlib.redirect_stdout(io.StringIO()):
             again = Hub("k", self.tmp.name)

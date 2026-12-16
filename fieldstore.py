@@ -63,6 +63,7 @@ class FieldSession:
         self.updated = 0.0
         self.files = {}
         self._summary = (None, 0.0, None)          # (cache key, computed at, summary)
+        self.first_meta = None                      # any source's: its track and cars, for known()
 
     # ---- input --------------------------------------------------------------
     def _source(self, aid, name=None):
@@ -86,10 +87,15 @@ class FieldSession:
             if not isinstance(seq, int) or not isinstance(ev, dict) or seq <= src.last_seq:
                 return                                  # resent after a lost answer: already stored
             src.last_seq = seq
-            src.add(ev)
+            self._add(src, ev)
             self._write(src, {"seq": seq, "from": src.name, "car": src.team_car, "ev": ev})
         elif isinstance(m.get("view"), dict):
             src.field, src.field_wall, src.cfg_version = m["view"], now, m.get("cfg_version")
+
+    def _add(self, src, ev):
+        src.add(ev)
+        if self.first_meta is None and ev.get("type") == "meta":
+            self.first_meta = ev
 
     def _write(self, src, rec):
         f = self.files.get(src.agent_id)
@@ -115,7 +121,7 @@ class FieldSession:
                 src.name = rec.get("from") or src.name
                 if rec.get("car") is not None:
                     src.team_car = rec["car"]
-                src.add(ev)
+                self._add(src, ev)
         self.updated = max(self.updated, os.path.getmtime(path))
 
     def close(self):
@@ -236,6 +242,21 @@ class FieldStore:
                   for t, x in live if (x.get("sub"), x.get("session_num")) == same and now - t < fresh_s]
         return {"at": at, "key": f"{same[0]}_{same[1]}", "track": m.get("track"),
                 "session_type": m.get("session_type"), "cars": m["cars"], "agents": agents}
+
+    def known(self):
+        """Every track and car model the agents have reported, in any session the hub has (the
+        saved ones and the line-ups in memory): the fuel data editor offers them by exact name."""
+        tracks, models = {}, {}
+        metas = [s.first_meta for s in self.sessions.values() if s.first_meta]
+        for m in metas + [m for _, m in sorted(self.lineups.values(), key=lambda x: x[0])]:
+            if m.get("track"):
+                tracks.setdefault(m["track"].lower(), m["track"])
+            for c in m.get("cars") or []:
+                n = c.get("car_name")
+                if n:
+                    models[n.lower()] = {"name": n, "class": c.get("class"), "color": c.get("class_color")}
+        return {"tracks": sorted(tracks.values(), key=str.lower),
+                "models": sorted(models.values(), key=lambda m: (str(m["class"]), m["name"].lower()))}
 
     def get(self, key=None, recent_s=None, now=None):
         """A session by key, else the most recently active one."""

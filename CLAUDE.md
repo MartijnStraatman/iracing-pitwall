@@ -18,7 +18,7 @@ The hub is meant to run on a home-lab Kubernetes cluster (3× NUC, Talos Linux) 
 | `fieldwatch.py` | `FieldWatcher`: pitpredict's `App` without files, in the agent. One `Tracker` per race session (practice/warm-up when `defaults.practice`), `fev` per logged event (`seq` per agent), `field` table every 2 s, `cars` (track + car models) every 10 s while a session is not tracked. |
 | `fieldstore.py` | Hub side, stdlib: `FieldStore` (per session one `Source` per agent, events deduplicated by `seq`, the primary source, accuracy summary), `FuelConfig` (validate, atomic write, `resolve(track)` to pitcore's config format, version = content hash). |
 | `fieldreport.py` | `report_data(events, team_fuel)`: pitpredict's report as JSON (summaries, per kind/horizon/car, every stop, prediction history arrays, own-car fuel check). |
-| `dashboard.html` | Single-file vanilla JS page, no build step. Tabs (hash routing, only the visible tab polls): Team car 1 s, Field 2 s, Report 10 s (ETag), Fuel data 5 s (editor). Requests time out (4 s; report 15 s); when the hub doesn't answer, Team car and Field redraw their last data, older. |
+| `dashboard.html` | Single-file vanilla JS page, no build step. Tabs (hash routing, only the visible tab polls): Team car 1 s, Field 2 s, Report 10 s (ETag), Fuel data 5 s (editor: a car model × track grid, saved whole). Requests time out (4 s; report 15 s); when the hub doesn't answer, Team car and Field redraw their last data, older. |
 | `simulate_team.py` | Deterministic fake 3 h Misano race (seed 3): two drivers swapping at every stop, collision on lap 15 (+5 % fuel), a caution. Drives real `TeamAgent`s through a fake irsdk view per teammate. `--live` serves the dashboard (with the field), `--http` goes through `HubClient`, `--field` adds four opponents that make fuel stops (one car model without fuel data) and `FieldWatcher`s. |
 | `simulate_field.py` | pitpredict's `simulate.py` FakeIR (110-min multiclass race, seed 7, practice and qualifying first) through `FieldWatcher` and the hub. |
 | `tests/` | `unittest` suite on top of the simulators (full race vs truth, fuel plan, key, restart, PC drop-out, pit-event gating, HTTP path; `test_field.py`: parity with a plain pitcore loop, report, two agents, primary failover, fuel data during the race, endpoints). |
@@ -100,7 +100,13 @@ kubectl apply -k .                                  # cluster, see k8s/README.md
   goes through `Tracker.update_config` (event `config_change`); a car that gets data after the
   green flag assumes a full tank at the start (`_assume_start_fuel`), unless the tracker joined late.
 - `cars` messages (untracked sessions) are kept in memory only and never create a field session:
-  the Fuel data tab uses whichever is newer, the line-up or the predicted session's `meta` event.
+  the Fuel data tab uses whichever is newer, the line-up or the predicted session's `meta` event
+  (only if active in the last 12 h: an old race is no current session).
+- Fuel data tab = one grid, car models down, tracks across (chosen 2026-12-16 over a per-track
+  table): it shows *all* of the fuel data, so a save rebuilds the doc from the grid (an emptied
+  row or column drops out). Names match without case, as `_lookup` does. Add car / Add track
+  offer `FieldStore.known()`: every track and car model in a saved session's first `meta` or a
+  line-up in memory, so names come from iRacing instead of being typed.
 - No HTML files: Field and Report are JSON drawn by the dashboard, refreshing during the race.
 
 ## Conventions
