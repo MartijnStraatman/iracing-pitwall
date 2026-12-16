@@ -111,6 +111,11 @@ kubectl apply -k .                                  # cluster, see k8s/README.md
   are matched by name. `resolve` lists each car under its path and iRacing's name, so pitcore's
   unchanged lookup (CarScreenName, CarPath, short name) finds it; the track by the agent's
   `path`, else by name without accents or case (agents from before the catalog send no path).
+- A car is shown under the name the sim reported last, not iRacing's list's: the list lags behind
+  (seen at Monza 2026-12-16: list "BMW M4 GT3", sim "BMW M4 GT3 EVO", same path; the Lamborghini
+  Temerario GT3 is newer than the list). The hub's `Catalog.learn` adds the agents' names, so
+  such a name is turned into the path too (a key saved before an agent reported it moves then).
+  The list's name and older ones stay searchable; a car the list lacks gets its class mates' group.
 - Fuel data tab (redesigned 2026-12-16; a car × track grid with typed names was rejected):
   two searchable picklists (track grouped by venue, car grouped by `make_catalog.GROUPS`; the
   latest session's first) from the catalog + `FieldStore.known()` (tracks and cars seen in

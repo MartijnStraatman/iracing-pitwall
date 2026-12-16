@@ -428,6 +428,42 @@ class FuelData(unittest.TestCase):
             self.assertEqual(set(cars), {"ferrari296gt3", "Ferrari 296 GT3"})              # path, and iRacing's name
             self.assertEqual(Config({"cars": cars}).lookup("Ferrari 296 GT3", "ferrari296gt3")[0]["fuel_per_lap"], 3.4)
 
+    def test_the_sims_car_names_win_over_iracings_list(self):
+        # seen at Monza (2026-12-16): iRacing's list (May 2026) says "BMW M4 GT3", the sim since its EVO
+        # update "BMW M4 GT3 EVO" (same path); the Lamborghini Temerario GT3 is newer than the list
+        bmw_old = {"car_name": "BMW M4 GT3", "car_path": "bmwm4gt3", "class": "GT3 Class"}
+        bmw = {"car_name": "BMW M4 GT3 EVO", "car_path": "bmwm4gt3", "class": "GT3 Class"}
+        lambo = {"car_name": "Lamborghini Temerario GT3", "car_path": "lamborghinitemerariogt3", "class": "GT3 Class"}
+        self.assertEqual(Catalog(CATALOG).car_name("bmwm4gt3"), "BMW M4 GT3")
+        self.assertIsNone(Catalog(CATALOG).car_name("lamborghinitemerariogt3"))
+        with tempfile.TemporaryDirectory() as tmp:
+            with contextlib.redirect_stdout(io.StringIO()):
+                hub = Hub("k", tmp)
+            try:
+                hub.set_fuel({"defaults": {}, "models": {}, "tracks": {"monza full": {"BMW M4 GT3 EVO": 3.3}}})
+                self.assertEqual(hub.fuel.doc["tracks"], {"monza full": {"BMW M4 GT3 EVO": 3.3}})  # no agent said it yet
+
+                def lineup(aid, at, cars):
+                    hub.field.ingest_cars({"type": "cars", "agent_id": aid, "sub": 1, "session_num": 0, "cars": cars,
+                                           "track": "Autodromo Nazionale Monza", "track_path": "monza full",
+                                           "session_type": "Practice"}, at)
+                lineup("a1", time.time() - 60, [bmw_old])                 # a PC still in a session from before
+                lineup("a2", time.time(), [bmw, lambo])
+                d = hub.fuel_doc()
+                models = {m["path"]: m for m in d["known"]["models"]}
+                self.assertEqual(set(models), {"bmwm4gt3", "lamborghinitemerariogt3"})   # one entry per car
+                self.assertEqual((models["bmwm4gt3"]["name"], models["bmwm4gt3"]["aka"]), ("BMW M4 GT3 EVO", ["BMW M4 GT3"]))
+                self.assertEqual(models["lamborghinitemerariogt3"]["key"], "lamborghinitemerariogt3")
+                self.assertEqual(d["doc"]["tracks"], {"monza full": {"bmwm4gt3": 3.3}})  # moved to the car's path
+                with open(os.path.join(tmp, "fuel_config.json"), encoding="utf-8") as f:
+                    self.assertEqual(json.load(f)["tracks"], {"monza full": {"bmwm4gt3": 3.3}})
+                doc = json.loads(json.dumps(d["doc"]))
+                doc["tracks"]["monza full"]["Lamborghini Temerario GT3"] = 3.5        # e.g. --import-fuel
+                hub.set_fuel(doc, d["version"])
+                self.assertEqual(hub.fuel.doc["tracks"], {"monza full": {"bmwm4gt3": 3.3, "lamborghinitemerariogt3": 3.5}})
+            finally:
+                hub.close()
+
 
 class OverHttp(unittest.TestCase):
     def test_agents_hubclient_and_endpoints(self):

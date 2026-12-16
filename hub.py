@@ -44,6 +44,7 @@ class Hub:
         self._load()
         self.field = FieldStore(data_dir)
         self.catalog = Catalog(os.path.join(HERE, "iracing_catalog.json"))
+        self.catalog.learn(self.field.known()["models"])     # before the fuel data's names become keys
         self.fuel = FuelConfig(data_dir, self.catalog)
 
     # ---- persistence -------------------------------------------------------
@@ -192,7 +193,7 @@ class Hub:
                 session["models"] = car_models(session["models"], self.catalog)
                 session["track_key"] = self._track_key(session["track"], session["track_path"])
                 resolved = self.fuel.resolve(session["track"], session["track_path"])[0] if session["track"] else None
-            known = self.field.known()
+            known = self._learn()
             for m in known["models"]:
                 m["key"] = self.catalog.car_key(m.get("path") or m["name"])
             for t in known["tracks"]:
@@ -204,8 +205,17 @@ class Hub:
         """The key a session's track has (or gets) in the fuel data."""
         return self.fuel.track_entry(name, path) or path or (self.catalog.track_key(name) if name else None)
 
+    def _learn(self):
+        """Teach the catalog the sim's car names the agents reported (with the lock held); fuel data
+        saved under such a name before an agent reported it moves to the car's path."""
+        known = self.field.known()
+        if self.catalog.learn(known["models"]) and self.fuel.canonical(self.fuel.doc) != self.fuel.doc:
+            self.fuel.set(self.fuel.doc)
+        return known
+
     def set_fuel(self, doc, base=None):
         with self.lock:
+            self._learn()
             return self.fuel.set(doc, base)
 
     def fuel_for(self, track, path=None):

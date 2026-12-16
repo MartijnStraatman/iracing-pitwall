@@ -248,19 +248,24 @@ class FieldStore:
         """Every track and car model the agents have reported, in any session the hub has (the
         saved ones and the line-ups in memory): the fuel data editor offers them by exact name."""
         tracks, models = {}, {}
-        metas = [s.first_meta for s in self.sessions.values() if s.first_meta]
-        for m in metas + [m for _, m in sorted(self.lineups.values(), key=lambda x: x[0])]:
+        metas = [s.first_meta for s in sorted(self.sessions.values(), key=lambda s: s.updated) if s.first_meta]
+        for m in metas + [m for _, m in sorted(self.lineups.values(), key=lambda x: x[0])]:   # oldest first
             if m.get("track"):
                 t = tracks.setdefault(m["track"].lower(), {"name": m["track"], "path": None})
                 t["path"] = m.get("track_path") or t["path"]          # sent by agents since the catalog
             for c in m.get("cars") or []:
                 n = c.get("car_name")
                 if n:
-                    old = models.get(n.lower(), {})
+                    old = models.pop(n.lower(), {})                   # re-inserted: the newest last
                     models[n.lower()] = {"name": n, "path": c.get("car_path") or old.get("path"),
                                          "class": c.get("class"), "color": c.get("class_color")}
+        newest = {}                    # one car model per path, under the name the sim used last
+        for m in models.values():
+            if m["path"] in newest:
+                m["aka"] = newest[m["path"]].get("aka", []) + [newest[m["path"]]["name"]]
+            newest[m["path"] or m["name"].lower()] = m
         return {"tracks": sorted(tracks.values(), key=lambda t: t["name"].lower()),
-                "models": sorted(models.values(), key=lambda m: (str(m["class"]), m["name"].lower()))}
+                "models": sorted(newest.values(), key=lambda m: (str(m["class"]), m["name"].lower()))}
 
     def get(self, key=None, recent_s=None, now=None):
         """A session by key, else the most recently active one."""
@@ -403,8 +408,21 @@ class Catalog:
         for t in sorted(data["tracks"], key=lambda t: not t["legacy"]):
             self._track_names[fold(t["name"])] = t["path"]
 
+    def learn(self, models):
+        """The sim's names of the car models the agents reported ([{name, path, aka}]): iRacing's
+        list lags behind the sim (it says 'BMW M4 GT3' for the sim's 'BMW M4 GT3 EVO', same path,
+        and lacks cars released since). True when a name was new."""
+        new = False
+        for m in models:
+            for name in [m.get("name")] + list(m.get("aka") or []):
+                if name and m.get("path") and fold(name) not in self._car_names:   # iRacing's names win
+                    self._car_names[fold(name)] = m["path"]
+                    new = True
+        return new
+
     def car_key(self, name):
-        """A car's key: its path when the name (or path) is iRacing's, else the name as given."""
+        """A car's key: its path when the name (or path) is iRacing's or the sim's, else the name
+        as given."""
         if name in self.cars:
             return name
         return self._car_names.get(fold(name)) or self._path_of(name, self.cars) or name
