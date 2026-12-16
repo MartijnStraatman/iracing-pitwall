@@ -319,7 +319,9 @@ class TeamAgent:
                          "incidents_me": _get(ir, "PlayerCarMyIncidentCount"),
                          "repair_s": _get(ir, "PitRepairLeft"), "opt_repair_s": _get(ir, "PitOptRepairLeft"),
                          "fast_repairs_used": _get(ir, "FastRepairUsed"),
-                         "pit_sv_fuel": _get(ir, "PitSvFuel"), "speed": _get(ir, "Speed")}
+                         # the pit menu (set by the crew chief or the driver): fuel to add, ticks
+                         "pit_sv_fuel": _get(ir, "PitSvFuel"), "pit_sv_flags": _get(ir, "PitSvFlags"),
+                         "speed": _get(ir, "Speed")}
         return self._stamp(m, role, int(wi.get("SubSessionID") or 0), int(_get(ir, "SessionNum", 0)), car, wall)
 
 

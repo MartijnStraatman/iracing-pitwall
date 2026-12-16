@@ -20,6 +20,31 @@ LIVE_S = 10.0             # no snapshot from any agent for this long: the sessio
 QUIET_END_S = 15 * 60     # frozen this long (and no race clock says it's still on): ended
 FLAG_MARGIN_S = 10 * 60   # after the leader's flag by the race clock: our last lap and the cool-down
 CHECKERED, COOL_DOWN = 5, 6                     # irsdk SessionState
+PIT_FUEL_TICK = 0x10      # irsdk PitSvFlags.fuel_fill: fuel is ticked in iRacing's pit menu
+
+
+def pit_menu(p, add, fills, slack=3.0):
+    """The fuel set in iRacing's pit menu (by the crew chief or the driver; only the driving PC can
+    read it) against the plan's next stop. ok; low: less than planned; high: more than `slack`
+    litres over what the finish needs (the plan has its spare lap already), a longer stop (not
+    when the plan fills the tank: what doesn't fit doesn't go in); off: fuel isn't ticked, the
+    stop adds nothing."""
+    menu = p.get("pit_sv_fuel") if p else None
+    if menu is None or add is None:
+        return None
+    flags = p.get("pit_sv_flags")
+    fuel_on = None if flags is None else bool(int(flags) & PIT_FUEL_TICK)   # None: agent from before
+    if fuel_on is False:
+        check = "off"
+    elif menu < add - 1:
+        check = "low"
+    elif not fills and menu > add + slack:
+        check = "high"
+    else:
+        check = "ok"
+    return {"l": round(menu, 1), "fuel_on": fuel_on, "check": check}
+
+
 LAP_FIELDS = ("lap", "driver", "lap_time", "fuel_start", "fuel_end", "fuel_used", "pit", "caution",
               "partial", "incidents", "t")
 
@@ -62,7 +87,7 @@ class TeamCar:
         elif m["type"] == "lap":
             self._lap(m)
         elif m["type"] == "pit":
-            self._pit(m)
+            self._pit(m, wall)
         self._save_race()
 
     def _save_race(self):
@@ -87,7 +112,7 @@ class TeamCar:
             self.priv_prog = (r or {}).get("our_prog")
 
     # ------------------------------------------------------------------ stops
-    def _pit(self, m):
+    def _pit(self, m, wall):
         """Pit road in/out, reported by every agent. Reports of the same moment are merged:
         fuel going in comes from the outgoing driver's PC, fuel coming out from the incoming one."""
         t = float(m["t"])
@@ -103,6 +128,11 @@ class TeamCar:
             if driving and m.get("fuel") is not None:
                 st["fuel_in"] = m["fuel"]
                 st["driver_in"] = m.get("driver") or st["driver_in"]
+            if driving and st.get("advice") is None:
+                # what the dashboard said as the car came in, and what the pit menu was set to
+                pl = self.plan(self.stats(), wall)
+                st["advice"] = {k: pl.get(k) for k in ("box_lap", "add_at_box", "add_at_box_kind", "add_now")}
+                st["pit_menu"] = pl.get("pit_menu")
         else:
             cands = [x for x in self.stops if (x.get("t_in") is None or x["t_in"] <= t + 1)
                      and (x.get("t_out") is None or abs(x["t_out"] - t) < 20)]
@@ -135,7 +165,8 @@ class TeamCar:
     @staticmethod
     def _stop_rec(st):
         return {k: st.get(k) for k in ("id", "t_in", "t_out", "lap", "progress", "progress_out", "lane_s", "stall_s", "stall",
-                                       "driver_in", "driver_out", "swap", "fuel_in", "fuel_out", "fuel_added")}
+                                       "driver_in", "driver_out", "swap", "fuel_in", "fuel_out", "fuel_added",
+                                       "advice", "pit_menu")}
 
     # ------------------------------------------------------------------ laps
     def _lap(self, m):
@@ -336,6 +367,9 @@ class TeamCar:
         else:
             out["add_at_box"] = round(cap, 1) if cap is not None else None
             out["add_at_box_kind"] = "fill up"
+        if fresh and out["add_at_box"] is not None:
+            fills = cap is not None and out["add_at_box"] >= round(cap, 1)
+            out["pit_menu"] = pit_menu(p, out["add_at_box"], fills, max(3.0, fpl))   # a lap more is fine
         # what if we stop right now (caution, damage, driver swap)
         now_need = to_finish + margin * fpl - fuel
         if usable:

@@ -57,6 +57,10 @@ kubectl apply -k .                                  # cluster, see k8s/README.md
 - `SessionState` 4 = racing. Pit events are only emitted while racing (no "stops" on the way to
   the grid or after the flag).
 - `CarIdxLastLapTime` updates a moment after the line, so lap records are finalized 1 s later.
+- The pit menu: `PitSvFuel` ("Pit service fuel add amount", l) and `PitSvFlags` (fuel ticked =
+  0x10), private (driving PC). In a real .ibt iRacing set it back to 100 L, everything ticked, as
+  the car left the pit lane. In a team race the crew chief (a spotter who clicked *Become Crew
+  Chief*) sets it; that it shows on the driver's PC is **not yet verified**.
 
 ## Design decisions
 
@@ -133,6 +137,11 @@ kubectl apply -k .                                  # cluster, see k8s/README.md
   one PUT on top of the version it was made on; a 409 reloads and applies it again (up to 3x).
   Polls don't redraw while an input has focus.
 - No HTML files: Field and Report are JSON drawn by the dashboard, refreshing during the race.
+- Pit menu check (2026-12-16): the app only reads the pit menu, never sets it (the crew chief
+  does; setting it from the agent comes after the first live race). `plan()["pit_menu"]` compares
+  it with the next stop: *low* under the advice − 1 L, *high* over it + one lap of fuel (≥ 3 L,
+  not when the stop fills the tank), *off* fuel not ticked. Every stop keeps what the dashboard
+  advised as the car came in (`advice`) and the menu (`pit_menu`), to check the advice afterwards.
 
 ## Conventions
 

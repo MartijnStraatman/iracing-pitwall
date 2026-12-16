@@ -46,6 +46,7 @@ display:inline-flex;align-items:center;gap:6px}
 .tile .s{font-size:12px;color:var(--text-secondary)}
 .tile.box{background:var(--box);border-color:var(--box);color:var(--box-ink)}
 .tile.box .k,.tile.box .s,.tile.box .v small{color:var(--box-ink)}
+.tile .pm{display:block;margin-top:2px}.tile .pm.warn{color:var(--warn);font-weight:600}.tile.pmwarn{border-color:var(--warn)}
 .charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr));gap:10px}
 .chart h3{font-size:13px;margin:0 0 2px;font-weight:600}
 .chart .m{font-size:12px;color:var(--text-secondary);margin-bottom:4px}
@@ -379,9 +380,16 @@ function livePart(c, f, colors, want){
   }
   if (pl.fuel_to_finish != null) t.push(tile("Fuel to finish", `${f1(pl.fuel_to_finish, 0)} <small>L</small>`,
     `${pl.stops_needed ? `${pl.stops_needed} stop${pl.stops_needed > 1 ? "s" : ""} left` : "no stop needed"}${pl.window && pl.window[0] != null ? ` · window L${pl.window[0]}–L${pl.window[1]}` : ""}`));
-  if (pl.add_at_box != null) t.push(tile(`Next stop (lap ${pl.box_lap})`,
-    pl.add_at_box_kind === "fill up" ? `Fill <small>+${f1(pl.add_at_box, 0)} L</small>` : `+${f1(pl.add_at_box, 0)} <small>L</small>`,
-    pl.add_at_box_kind === "fill up" ? "full tank" : `fuel to the finish + ${plural(pl.margin_setting ?? 1, "lap")}`));
+  if (pl.add_at_box != null) {
+    // what's set in iRacing's pit menu now (the crew chief or the driver sets it; read on the driving PC)
+    const pm = !frozen && pl.pit_menu, bad = pm && pm.check !== "ok";
+    const pmText = !pm ? "" : pm.check === "off" ? "pit menu: fuel not ticked"
+      : `pit menu: ${f1(pm.l, 0)} L${pm.check === "low" ? ", too little" : pm.check === "high" ? ", more than needed" : ""}`;
+    t.push(tile(`Next stop (lap ${pl.box_lap})`,
+      pl.add_at_box_kind === "fill up" ? `Fill <small>+${f1(pl.add_at_box, 0)} L</small>` : `+${f1(pl.add_at_box, 0)} <small>L</small>`,
+      (pl.add_at_box_kind === "fill up" ? "full tank" : `fuel to the finish + ${plural(pl.margin_setting ?? 1, "lap")}`)
+        + (pm ? `<span class="pm${bad ? " warn" : ""}">${pmText}</span>` : ""), bad ? "pmwarn" : ""));
+  }
   if (pl.add_now != null) t.push(tile("If you stop now", `+${f1(pl.add_now, 0)} <small>L</small>`,
     pl.stops_after_now ? `then ${pl.stops_after_now} more stop${pl.stops_after_now > 1 ? "s" : ""}` : "enough to finish"));
   h += `<div class="tiles t2">${t.join("")}</div>`;

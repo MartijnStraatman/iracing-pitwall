@@ -102,6 +102,9 @@ class TeamRace:
         self.truth_stops = []
         self._lap_fuel0 = TANK
         self._lap_refuel = False
+        # iRacing's pit menu: fuel to add. As the car leaves the pit lane iRacing sets it back to a
+        # full tank, fuel ticked (seen in a real .ibt); the crew chief sets the stop as it's decided.
+        self.pit_menu_l = float(TANK)
 
     @property
     def caution(self):
@@ -183,6 +186,8 @@ class TeamRace:
                 self._lap_refuel = True
             elif c.state == "lane_out" and crossed(PIT_OUT):
                 c.state = "track"
+                if c.team:
+                    self.pit_menu_l = float(c.tank)
 
     def _laps_to_finish(self, c):
         lead = self.leader()
@@ -195,6 +200,9 @@ class TeamRace:
             return
         if laps_fuel < 1.0 + 0.6:
             c.plan_pit = True
+            if c.team:                          # the crew chief, from the dashboard: whole litres
+                need = self._laps_to_finish(c) * c.fpl
+                self.pit_menu_l = float(math.ceil(max(0.0, min(c.tank, need) - c.fuel + 0.2 * c.fpl)))
 
 
 class View:
@@ -233,7 +241,8 @@ class View:
                   "IsOnTrack": driving, "PlayerCarInPitStall": driving and team.state == "stall",
                   "PlayerCarTeamIncidentCount": r.team_inc if driving else 0,
                   "PlayerCarMyIncidentCount": 0, "PitRepairLeft": r.repair_s if driving else 0.0,
-                  "PitOptRepairLeft": 0.0, "FastRepairUsed": 0, "PitSvFuel": 0.0,
+                  "PitOptRepairLeft": 0.0, "FastRepairUsed": 0,
+                  "PitSvFuel": r.pit_menu_l if driving else 0.0, "PitSvFlags": 0x3F if driving else 0,
                   "Speed": (TRACK_M / team.lap_s) if driving and team.state == "track" else 0.0}
         if key in simple:
             return simple[key]

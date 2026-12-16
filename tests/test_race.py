@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import simulate_team as S          # noqa: E402
 from agent import TeamAgent        # noqa: E402
 from hub import Hub                # noqa: E402
+from teamcore import pit_menu      # noqa: E402
 
 
 class FullRace(unittest.TestCase):
@@ -79,6 +80,7 @@ class FuelPlan(unittest.TestCase):
             if marks and race.team.progress >= marks[0]:
                 cls.plans[marks.pop(0)] = hub.state()["cars"][0]["plan"]
         cls.race, cls.hub = race, hub
+        cls.stops = hub.state()["cars"][0]["stops"]
 
     @classmethod
     def tearDownClass(cls):
@@ -103,6 +105,34 @@ class FuelPlan(unittest.TestCase):
 
     def test_no_stop_needed_at_the_end(self):
         self.assertEqual(self.plans[108.5]["status"], "to_finish")
+
+    def test_pit_menu_against_the_plan(self):
+        # last stint before the crew chief sets the stop: iRacing's full tank is far more than needed
+        pm = self.plans[90.5]["pit_menu"]
+        self.assertEqual((pm["l"], pm["fuel_on"], pm["check"]), (float(S.TANK), True, "high"))
+        # every stop keeps what the dashboard advised as the car came in and what the menu said
+        self.assertEqual([s["advice"]["box_lap"] for s in self.stops], [t["lap"] for t in self.race.truth_stops])
+        self.assertEqual([s["advice"]["add_at_box_kind"] for s in self.stops], ["fill up", "fill up", "to finish"])
+        self.assertEqual([s["pit_menu"]["check"] for s in self.stops], ["ok"] * 3)
+        last = self.stops[-1]
+        self.assertGreaterEqual(last["pit_menu"]["l"], last["advice"]["add_at_box"])
+
+
+class PitMenu(unittest.TestCase):
+    def test_checks(self):
+        tick = {"pit_sv_flags": 0x3F}
+        self.assertIsNone(pit_menu({}, 42.0, False))                       # agent that doesn't send it
+        self.assertIsNone(pit_menu({"pit_sv_fuel": 42.0}, None, False))    # nothing planned
+        self.assertEqual(pit_menu({**tick, "pit_sv_fuel": 42.0}, 42.3, False)["check"], "ok")
+        self.assertEqual(pit_menu({**tick, "pit_sv_fuel": 38.0}, 42.3, False)["check"], "low")
+        self.assertEqual(pit_menu({**tick, "pit_sv_fuel": 60.0}, 42.3, False)["check"], "high")
+        self.assertEqual(pit_menu({**tick, "pit_sv_fuel": 44.0}, 42.3, False, slack=3.0)["check"], "ok")
+        self.assertEqual(pit_menu({**tick, "pit_sv_fuel": 104.0}, 87.0, True)["check"], "ok")   # fills anyway
+        self.assertEqual(pit_menu({**tick, "pit_sv_fuel": 60.0}, 87.0, True)["check"], "low")
+        off = pit_menu({"pit_sv_flags": 0x2F, "pit_sv_fuel": 42.0}, 42.0, False)   # tyres, no fuel tick
+        self.assertEqual((off["fuel_on"], off["check"]), (False, "off"))
+        old = pit_menu({"pit_sv_fuel": 42.0}, 42.0, False)                  # agent from before the flags
+        self.assertEqual((old["fuel_on"], old["check"]), (None, "ok"))
 
 
 if __name__ == "__main__":
