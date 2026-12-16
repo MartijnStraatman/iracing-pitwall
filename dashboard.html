@@ -46,14 +46,14 @@ display:inline-flex;align-items:center;gap:6px}
 .tile .s{font-size:12px;color:var(--text-secondary)}
 .tile.box{background:var(--box);border-color:var(--box);color:var(--box-ink)}
 .tile.box .k,.tile.box .s,.tile.box .v small{color:var(--box-ink)}
-.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:10px}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr));gap:10px}
 .chart h3{font-size:13px;margin:0 0 2px;font-weight:600}
 .chart .m{font-size:12px;color:var(--text-secondary);margin-bottom:4px}
 svg text{fill:var(--text-secondary);font-size:10px}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--text-secondary);margin:2px 0 6px}
 .legend span{display:inline-flex;align-items:center;gap:5px}
 .legend i{width:9px;height:9px;border-radius:50%;display:inline-block}
-.tables{display:grid;grid-template-columns:repeat(auto-fit,minmax(440px,1fr));gap:10px;margin-top:10px}
+.tables{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(440px,100%),1fr));gap:10px;margin-top:10px}
 table{border-collapse:collapse;width:100%}
 th,td{padding:4px 7px;border-bottom:1px solid var(--grid);text-align:right;white-space:nowrap}
 th{color:var(--text-secondary);font-weight:500;font-size:12px}
@@ -123,7 +123,7 @@ table.tight th{white-space:normal;vertical-align:bottom}
 tr.us .sub{font-weight:400}
 @media (max-width:560px){.np{display:none}.po{display:block}
   table.tight td,table.tight th{padding-left:4px;padding-right:4px}
-  .tiles.t2{grid-template-columns:1fr 1fr}.tiles.t2 .v{font-size:24px}
+  .tiles.t2{grid-template-columns:1fr 1fr}.tiles.t2 .v{font-size:24px}.tiles.t2 .tile.box{grid-column:1/-1}
   table.ov input.num.cell{width:56px}}
 table.ov .sub{font-size:11px;color:var(--text-muted);white-space:normal}
 table.sets{max-width:720px}
@@ -312,11 +312,11 @@ function landing(cars){
   if (!cars.length) return h;
   const rows = cars.map(x => {
     const f = freshOf(x), m = x.meta || {}, laps = x.laps || [];
-    return `<tr><td class="l"><button class="linkbtn" data-k="${esc(x.key)}">${esc(m.session_type || "Session")}</button></td>
-      <td class="l">${esc(m.team || "")} #${esc(m.car_number || "?")}</td><td class="l">${esc(m.car_name || "")}</td><td class="l">${esc(m.track || "")}</td>
-      <td>${laps.length ? laps[laps.length - 1].lap : "–"}</td><td>${(x.stops || []).length}</td><td class="l">${atText(f.since)} <span class="muted">· ${agoText(f.age)}</span></td></tr>`;
+    return `<tr><td class="l"><button class="linkbtn" data-k="${esc(x.key)}">${esc(m.session_type || "Session")}</button>
+      <div class="sub">${esc([`${m.team || ""} #${m.car_number || "?"}`, m.car_name, m.track].filter(Boolean).join(" · "))}</div></td>
+      <td>${laps.length ? laps[laps.length - 1].lap : "–"}</td><td>${(x.stops || []).length}</td><td class="l"><span class="nw">${atText(f.since)}</span><div class="sub">${agoText(f.age)}</div></td></tr>`;
   }).join("");
-  return h + `<h2>Recent sessions</h2><div class="card tw"><table><tr><th class="l">Session</th><th class="l">Team</th><th class="l">Car</th><th class="l">Track</th><th>Laps</th><th>Stops</th><th class="l">Last data</th></tr>${rows}</table>
+  return h + `<h2>Recent sessions</h2><div class="card tw"><table class="ov tight"><tr><th class="l">Session</th><th>Laps</th><th>Stops</th><th class="l">Last data</th></tr>${rows}</table>
     <p class="note">Sessions of the last 12 hours. Their laps and stops stay saved on the hub.</p></div>`;
 }
 
@@ -380,7 +380,7 @@ function livePart(c, f, colors){
     pl.add_at_box_kind === "fill up" ? "full tank" : `fuel to the finish + ${plural(pl.margin_setting ?? 1, "lap")}`));
   if (pl.add_now != null) t.push(tile("If you stop now", `+${f1(pl.add_now, 0)} <small>L</small>`,
     pl.stops_after_now ? `then ${pl.stops_after_now} more stop${pl.stops_after_now > 1 ? "s" : ""}` : "enough to finish"));
-  h += `<div class="tiles">${t.join("")}</div>`;
+  h += `<div class="tiles t2">${t.join("")}</div>`;
   if (c.rivals && c.rivals.length > 1) h += rivalsTable(c.rivals, pl);
   return h + `</div>`;
 }
@@ -412,7 +412,7 @@ function reviewPart(c, f, cars){
     tile("Fuel per lap", st.fpl_race ? `${f1(st.fpl_race, 2)} <small>L</small>` : "–", st.fpl_race ? `average of ${plural(valid.length, "green lap")}` : "no fuel readings"),
     tile("Incidents", drivers.reduce((s, d) => s + (d.incidents || 0), 0), "whole team"),
   ];
-  return h + `<div class="tiles">${t.join("")}</div>`;
+  return h + `<div class="tiles t2">${t.join("")}</div>`;
 }
 
 function lapsPart(c, colors){
@@ -427,22 +427,22 @@ function lapsPart(c, colors){
     <div class="card chart"><h3>Lap time</h3><div class="m">green laps only · pit stops dashed</div><div class="legend">${legend}</div>
       ${dotChart(green, "lap_time", lapTime, lapAxis, colors, c.stops || [])}</div></div>`;
   // ---- tables
-  const dcell = d => `<td class="l"><span class="dot" style="background:${colors[d] || "var(--text-muted)"}"></span>${esc(d || "–")}</td>`;
-  const stints = (st.stints || []).map(s => `<tr><td>${s.stint}</td>${dcell(s.driver)}<td>L${s.first_lap}–L${s.last_lap}</td><td>${s.laps}</td>
-    <td>${lapTime(s.lap_avg)}</td><td>${lapTime(s.lap_best)}</td><td>${f1(s.fpl, 2)}</td><td>${s.incidents}</td></tr>`).join("");
+  const dcell = (d, sub) => `<td class="l">${carLabel(colors[d], d || "–")}${sub ? `<div class="sub">${sub}</div>` : ""}</td>`;
+  const stints = (st.stints || []).map(s => `<tr><td>${s.stint}</td>${dcell(s.driver, `<span class="nw">L${s.first_lap}–L${s.last_lap}</span>`)}<td>${s.laps}</td>
+    <td>${lapTime(s.lap_avg)}</td><td class="np">${lapTime(s.lap_best)}</td><td>${f1(s.fpl, 2)}</td><td class="np">${s.incidents}</td></tr>`).join("");
   const drivers = (st.drivers || []).map(d => `<tr>${dcell(d.driver)}<td>${d.laps}</td><td>${lapTime(d.lap_avg)}</td><td>${lapTime(d.lap_best)}</td>
-    <td>${f1(d.fpl, 2)}</td><td>${d.incidents}</td></tr>`).join("");
-  const stops = (c.stops || []).slice().reverse().map(s => `<tr><td>L${s.lap ?? "?"}</td><td class="l">${esc(s.driver_in || "?")}${s.swap ? ` → ${esc(s.driver_out)} <span class="tag">swap</span>` : ""}</td>
+    <td>${f1(d.fpl, 2)}</td><td class="np">${d.incidents}</td></tr>`).join("");
+  const stops = (c.stops || []).slice().reverse().map(s => `<tr><td>L${s.lap ?? "?"}</td><td class="l">${esc(s.driver_in || "?")}${s.swap ? ` → ${esc(s.driver_out)}<div class="sub">driver swap</div>` : ""}</td>
     <td>${f1(s.lane_s, 0)} s</td><td>${s.stall_s ? f1(s.stall_s, 0) + " s" : "–"}</td>
     <td title="${s.fuel_in != null ? `came in with ${f1(s.fuel_in, 1)} L` : ""}">${s.fuel_added != null ? "+" + f1(s.fuel_added, 1) + " L" : "–"}</td></tr>`).join("");
-  const recent = (c.laps || []).slice(-8).reverse().map(l => `<tr><td>${l.lap}</td>${dcell(l.driver)}<td>${lapTime(l.lap_time)}</td>
-    <td>${l.fuel_used != null && !l.partial ? f1(l.fuel_used, 2) : "–"}</td>
-    <td class="l">${l.pit ? '<span class="tag">pit</span> ' : ""}${l.caution ? '<span class="tag">caution</span> ' : ""}${l.partial ? '<span class="tag">swap</span> ' : ""}${!l.pit && !l.caution && !l.partial ? (l.fuel_used == null ? '<span class="muted">no fuel data</span>' : !l.valid ? '<span class="muted">not counted</span>' : "") : ""}</td></tr>`).join("");
+  const lapTags = l => `${l.pit ? '<span class="tag">pit</span> ' : ""}${l.caution ? '<span class="tag">caution</span> ' : ""}${l.partial ? '<span class="tag">swap</span> ' : ""}${!l.pit && !l.caution && !l.partial ? (l.fuel_used == null ? "no fuel data" : !l.valid ? "not counted" : "") : ""}`;
+  const recent = (c.laps || []).slice(-8).reverse().map(l => `<tr><td>${l.lap}</td>${dcell(l.driver, lapTags(l))}<td>${lapTime(l.lap_time)}</td>
+    <td>${l.fuel_used != null && !l.partial ? f1(l.fuel_used, 2) : "–"}</td></tr>`).join("");
   h += `<div class="tables">
-    <div class="card tw"><h2 style="margin-top:0">Stints</h2><table><tr><th>#</th><th class="l">Driver</th><th>From–to</th><th>Laps</th><th>Avg lap</th><th>Best</th><th>L/lap</th><th>Inc</th></tr>${stints || '<tr><td class="l muted" colspan="8">no laps yet</td></tr>'}</table></div>
-    <div class="card tw"><h2 style="margin-top:0">Drivers</h2><table><tr><th class="l">Driver</th><th>Laps</th><th>Avg lap</th><th>Best</th><th>L/lap</th><th>Inc</th></tr>${drivers || '<tr><td class="l muted" colspan="6">no laps yet</td></tr>'}</table></div>
-    <div class="card tw"><h2 style="margin-top:0">Pit stops</h2><table><tr><th>Lap</th><th class="l">Driver</th><th>Pit lane</th><th>Stationary</th><th>Fuel added</th></tr>${stops || '<tr><td class="l muted" colspan="5">no stops yet</td></tr>'}</table></div>
-    <div class="card tw"><h2 style="margin-top:0">Last laps</h2><table><tr><th>Lap</th><th class="l">Driver</th><th>Time</th><th>Fuel</th><th class="l"></th></tr>${recent || '<tr><td class="l muted" colspan="5">no laps yet</td></tr>'}</table></div>
+    <div class="card tw"><h2 style="margin-top:0">Stints</h2><table class="ov tight"><tr><th>#</th><th class="l">Driver</th><th>Laps</th><th>Avg lap</th><th class="np">Best</th><th>L/lap</th><th class="np">Inc</th></tr>${stints || '<tr><td class="l muted" colspan="7">no laps yet</td></tr>'}</table></div>
+    <div class="card tw"><h2 style="margin-top:0">Drivers</h2><table class="ov tight"><tr><th class="l">Driver</th><th>Laps</th><th>Avg lap</th><th>Best</th><th>L/lap</th><th class="np">Inc</th></tr>${drivers || '<tr><td class="l muted" colspan="6">no laps yet</td></tr>'}</table></div>
+    <div class="card tw"><h2 style="margin-top:0">Pit stops</h2><table class="ov tight"><tr><th>Lap</th><th class="l">Driver</th><th>Pit lane</th><th>Stationary</th><th>Fuel added</th></tr>${stops || '<tr><td class="l muted" colspan="5">no stops yet</td></tr>'}</table></div>
+    <div class="card tw"><h2 style="margin-top:0">Last laps</h2><table class="ov tight"><tr><th>Lap</th><th class="l">Driver</th><th>Time</th><th>Fuel</th></tr>${recent || '<tr><td class="l muted" colspan="4">no laps yet</td></tr>'}</table></div>
   </div>`;
   return h;
 }
@@ -462,7 +462,7 @@ function niceTicks(y0, y1, n){
 function dotChart(laps, key, fmt, axisFmt, colors, stops){
   const pts = laps.filter(l => l[key] != null && l[key] > 0);
   if (pts.length < 2) return `<div class="muted" style="padding:30px 0">Needs a few green laps.</div>`;
-  const W = 560, H = 190, L = 52, R = 10, T = 8, B = 22;
+  const W = chartW(560), H = 190, L = 52, R = 10, T = 8, B = 22;
   const xs = pts.map(l => l.lap), ys = pts.map(l => l[key]);
   let x0 = Math.min(...xs), x1 = Math.max(...xs); if (x1 === x0) x1 = x0 + 1;
   let y0 = Math.min(...ys), y1 = Math.max(...ys); const pad = (y1 - y0) * 0.15 || y1 * 0.02; y0 -= pad; y1 += pad;
@@ -471,7 +471,7 @@ function dotChart(laps, key, fmt, axisFmt, colors, stops){
   const yt = niceTicks(y0, y1, 4);
   for (const v of yt.ticks)
     s += `<line x1="${L}" x2="${W - R}" y1="${sy(v)}" y2="${sy(v)}" stroke="var(--grid)"/><text x="${L - 6}" y="${sy(v) + 3}" text-anchor="end">${esc(axisFmt(v, yt.dec))}</text>`;
-  const step = Math.max(1, Math.ceil((x1 - x0) / 8 / 5) * 5);
+  const step = Math.max(1, Math.ceil((x1 - x0) / Math.max(3, Math.round(W / 70)) / 5) * 5);
   for (let v = Math.ceil(x0 / step) * step; v <= x1; v += step) s += `<text x="${sx(v)}" y="${H - 6}" text-anchor="middle">${v}</text>`;
   for (const st of stops) if (st.lap >= x0 && st.lap <= x1)
     s += `<line x1="${sx(st.lap)}" x2="${sx(st.lap)}" y1="${T}" y2="${H - B}" stroke="var(--text-muted)" stroke-dasharray="3 3"><title>Pit stop lap ${st.lap}${st.swap ? `: ${st.driver_in} → ${st.driver_out}` : ""}</title></line>`;
@@ -524,11 +524,11 @@ const windowOf = r => r.state === "stop" && r.earliest != null ? `L${lapOf(r.ear
 const lapsTo = r => r.state === "stop" && r.point != null && r.progress != null ? f1(r.point - r.progress, 1) : "";
 
 function rivalsTable(rows, pl){
-  const ours = pl.status === "to_finish" ? "to finish" : pl.box_lap != null ? `L${pl.box_lap} <span class="tag">our plan</span>` : "–";
-  const tr = rows.map(r => `<tr class="${r.player ? "us" : ""}"><td>P${r.class_pos}</td><td class="l">${esc(r.label)}${r.player ? " (us)" : ""}</td>
-    <td class="l muted">${esc(r.model || "")}</td><td>${r.player ? ours : nextStop(r)}</td><td>${r.player ? "" : windowOf(r)}</td>
-    <td>${r.player ? "" : lapsTo(r)}</td><td>${r.stops}</td></tr>`).join("");
-  return `<h2>Rivals in our class</h2><div class="card tw"><table><tr><th>Class</th><th class="l">Car</th><th class="l">Model</th><th>Next stop</th><th>Window</th><th>Laps to stop</th><th>Stops</th></tr>${tr}</table>
+  const ours = pl.status === "to_finish" ? "to finish" : pl.box_lap != null ? `L${pl.box_lap}<div class="sub">our plan</div>` : "–";
+  const tr = rows.map(r => `<tr class="${r.player ? "us" : ""}"><td>P${r.class_pos}</td><td class="l">${esc(r.label)}${r.player ? " (us)" : ""}<div class="sub">${esc(r.model || "")}</div></td>
+    <td>${r.player ? ours : nextStop(r) + (windowOf(r) ? `<div class="sub po"><span class="nw">${windowOf(r)}</span></div>` : "")}</td><td class="np">${r.player ? "" : windowOf(r)}</td>
+    <td>${r.player ? "" : lapsTo(r)}</td><td class="np">${r.stops}</td></tr>`).join("");
+  return `<h2>Rivals in our class</h2><div class="card tw"><table class="ov tight"><tr><th>Class</th><th class="l">Car</th><th>Next stop</th><th class="np">Window</th><th>Laps to stop</th><th class="np">Stops</th></tr>${tr}</table>
     <p class="note">Their stops are estimated from each car's fuel (VRS fuel/lap, its stints and stops) · <a href="#field">whole field</a></p></div>`;
 }
 
