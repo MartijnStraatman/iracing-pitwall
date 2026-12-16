@@ -110,15 +110,16 @@ class Hub:
 
     def state(self, now=None):
         """The dashboard's sessions, newest first: active in the last RECENT_S, at most MAX_CARS,
-        without the ones that ended without a lap (a test drive that never left the pits). Older
-        sessions are not shown: an empty list means the dashboard waits for the agents."""
+        without the ones that ended without a lap (a test drive, also one that only drove into
+        the pits: a stop alone is nothing to review). Older sessions are not shown: an empty
+        list means the dashboard waits for the agents."""
         now = time.time() if now is None else now
         with self.lock:
             show = []
             for c in sorted(self.cars.values(), key=lambda c: -c.updated):
                 if now - c.updated >= RECENT_S or len(show) == MAX_CARS:
                     break
-                if c.laps or c.stops or c.freshness(now)["state"] != "ended":
+                if c.laps or c.freshness(now)["state"] != "ended":
                     show.append(c)
             views = [c.view(now) for c in show]
             for v in views:

@@ -153,7 +153,8 @@ class SessionList(unittest.TestCase):
             hub = Hub("k", tmp)
             now = time.time()
             test_drive = dict(snap(10.0, session_type="Offline Testing"), sub=7)
-            hub.push([test_drive])                                    # never completed a lap
+            pit_in = {**test_drive, "type": "pit", "phase": "in", "t": 99.6, "progress": 0.9, "driver": "Jim"}
+            hub.push([test_drive, pit_in])                            # drove into the pits, never a lap
             race = snap(10.0, {"finish_in_s": 3000.0})
             hub.push([race, {**race, "type": "lap", "lap": 1, "driver": "Jim", "lap_time": 96.0, "t": 106.0}])
             keys = lambda at: [c["key"] for c in hub.state(at)["cars"]]
