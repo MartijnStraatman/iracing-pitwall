@@ -110,11 +110,14 @@ letter-spacing:.04em;color:var(--text-muted);padding:7px 10px 3px}
 .tcard.now{border-color:var(--d1);box-shadow:0 0 0 1px var(--d1) inset}
 .tag.nowtag{border-color:var(--d1);color:var(--d1)}
 table.ov td{vertical-align:middle}
-.tcard table.ov td.l{white-space:normal}
-@media (max-width:560px){.tcard .tk{display:none}}
-table.tanks{width:auto;min-width:min(100%,760px)}
+table.ov td.l{white-space:normal}
+table.tanks{width:auto;min-width:min(100%,640px)}
 table.tanks td,table.tanks th{padding-left:14px}
+@media (max-width:560px){table.ov .tk{display:none}table.tanks td,table.tanks th{padding-left:4px;padding-right:4px}table.tanks th{white-space:normal}table.ov input.num.cell{width:56px}}
 table.ov .sub{font-size:11px;color:var(--text-muted);white-space:normal}
+table.sets{max-width:720px}
+table.sets .sub{font-size:12px;margin-top:1px}
+table.sets td{padding-top:6px;padding-bottom:6px}
 table.ov tr.miss td{background:var(--surface-0)}
 input.num.cell{width:70px;border-color:var(--grid);background:transparent}
 input.num.cell:hover,input.num.cell:focus{border-color:var(--border);background:var(--surface-0)}
@@ -985,20 +988,23 @@ function tanksHtml(){
   if (!keys.size) return "";
   const tracksOf = k => Object.keys(doc.tracks).filter(t => doc.tracks[t][k] != null).length;
   const rows = [...keys].sort((a, b) => (I.rank(carOf(a)) - I.rank(carOf(b))) || byText(carOf(a).name, carOf(b).name)).map(k => {
-    const c = carOf(k), m = doc.models[k] || {}, inp = (f, ph) => `<input class="num cell" data-model="${esc(JSON.stringify([k, f]))}" value="${m[f] != null ? esc(m[f]) : ""}" inputmode="decimal" placeholder="${esc(ph)}">`;
-    return `<tr><td class="l">${esc(c.name)}${c.player ? ' <span class="tag">us</span>' : ""}</td><td class="l muted">${esc(carGroup(c))}</td>
-      <td>${inp("tank_l", c.player ? "from iRacing" : "–")}</td><td>${inp("usable_l", "optional")}</td><td>${inp("fill_rate_lps", "optional")}</td><td>${tracksOf(k) || '<span class="muted">0</span>'}</td></tr>`;
+    const c = carOf(k), m = doc.models[k] || {}, inp = (f, ph, tip) => `<input class="num cell" data-model="${esc(JSON.stringify([k, f]))}" value="${m[f] != null ? esc(m[f]) : ""}" inputmode="decimal" placeholder="${esc(ph)}"${tip ? ` title="${esc(tip)}"` : ""}>`;
+    return `<tr><td class="l">${esc(c.name)}${c.player ? ' <span class="tag">us</span>' : ""}<div class="sub">${esc(carGroup(c))}</div></td>
+      <td>${inp("tank_l", c.player ? "auto" : "–", c.player ? "empty: the driving PC reads our tank from iRacing" : "")}</td><td>${inp("usable_l", "–")}</td><td>${inp("fill_rate_lps", "–")}</td><td class="tk">${tracksOf(k) || '<span class="muted">0</span>'}</td></tr>`;
   }).join("");
   return `<h2>Tanks <span class="h2sub">per car model, the same at every track</span></h2><div class="card tw"><table class="ov tanks">
-    <tr><th class="l">Car</th><th class="l">Group</th><th>Tank (L)</th><th>Usable (L)</th><th>Fill rate (L/s)</th><th>Tracks</th></tr>${rows}</table>
+    <tr><th class="l">Car</th><th>Tank (L)</th><th>Usable (L)</th><th>Fill rate (L/s)</th><th class="tk">Tracks</th></tr>${rows}</table>
     <p class="note">The event's fuel limit (BoP) from iRacing is applied on top of the tank; <b>usable</b> overrides that (e.g. from the series' BoP table). Fill rate: only for a car that refuels at another speed than the rest.</p></div>`;
 }
 function settingsHtml(){
   const d = fuel.doc.defaults, id = k => esc(JSON.stringify(["d", k]));
-  return `<h2>Settings</h2><div class="card tw"><table>` + FUEL_SETTINGS.map(([k, label, def, help]) =>
-    `<tr><td class="l">${esc(label)}</td><td><input class="num" data-id="${id(k)}" value="${esc(d[k] ?? "")}" inputmode="decimal" placeholder="${esc(def)}"></td><td class="l muted">${esc(help)}</td></tr>`).join("")
-    + `<tr><td class="l">Last stop of the race</td><td><select data-id="${id("final_stop_guess")}">${["middle", "latest"].map(v => `<option value="${v}"${(d.final_stop_guess || "middle") === v ? " selected" : ""}>${v}</option>`).join("")}</select></td><td class="l muted">predict it in the middle of the window (best in real races) or as late as possible</td></tr>`
-    + `<tr><td class="l">Track practice</td><td><input type="checkbox" data-id="${id("practice")}"${d.practice ? " checked" : ""}></td><td class="l muted">predict in practice and warm-up too (each car's fuel is known after its first stop)</td></tr>`
+  const row = (label, help, input) => `<tr><td class="l">${esc(label)}<div class="sub">${esc(help)}</div></td><td>${input}</td></tr>`;
+  return `<h2>Settings</h2><div class="card"><table class="ov sets">` + FUEL_SETTINGS.map(([k, label, def, help]) =>
+    row(label, help, `<input class="num" data-id="${id(k)}" value="${esc(d[k] ?? "")}" inputmode="decimal" placeholder="${esc(def)}">`)).join("")
+    + row("Last stop of the race", "predict it in the middle of the window (best in real races) or as late as possible",
+      `<select data-id="${id("final_stop_guess")}">${["middle", "latest"].map(v => `<option value="${v}"${(d.final_stop_guess || "middle") === v ? " selected" : ""}>${v}</option>`).join("")}</select>`)
+    + row("Track practice", "predict in practice and warm-up too (each car's fuel is known after its first stop)",
+      `<input type="checkbox" data-id="${id("practice")}"${d.practice ? " checked" : ""}>`)
     + `</table><p class="note">Empty = the default (in grey).</p><p><button class="primary" id="save">Save settings</button> <span id="fmsg"></span></p></div>`;
 }
 
