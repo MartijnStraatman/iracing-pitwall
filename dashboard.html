@@ -111,12 +111,10 @@ letter-spacing:.04em;color:var(--text-muted);padding:7px 10px 3px}
 .tag.nowtag{border-color:var(--d1);color:var(--d1)}
 table.ov td{vertical-align:middle}
 .tcard table.ov td.l{white-space:normal}
-.carc{display:flex;align-items:flex-start}
-.carc .dot{flex:none;margin-top:5px}
 @media (max-width:560px){.tcard .tk{display:none}}
 table.tanks{width:auto;min-width:min(100%,760px)}
 table.tanks td,table.tanks th{padding-left:14px}
-table.ov .sub{font-size:11px;color:var(--text-muted);margin-left:14px;white-space:normal}
+table.ov .sub{font-size:11px;color:var(--text-muted);white-space:normal}
 table.ov tr.miss td{background:var(--surface-0)}
 input.num.cell{width:70px;border-color:var(--grid);background:transparent}
 input.num.cell:hover,input.num.cell:focus{border-color:var(--border);background:var(--surface-0)}
@@ -790,7 +788,7 @@ function fuelIndex(){
     const [venue, layout] = split(name || key);
     tracks.set(key, {key, name: name || key, venue, layout, seen: true});
   };
-  for (const m of known.models) addCar(m.key, m.name, {cls: m.class, color: m.color, aka: m.aka});
+  for (const m of known.models) addCar(m.key, m.name, {cls: m.class, aka: m.aka});
   for (const t of known.tracks) addTrack(t.key, t.name);
   for (const k of Object.keys(doc.models)) addCar(k);
   for (const [t, cs] of Object.entries(doc.tracks)) { addTrack(t); for (const k of Object.keys(cs)) addCar(k); }
@@ -798,7 +796,7 @@ function fuelIndex(){
     addTrack(sess.track_key, sess.track);
     now.track = sess.track_key;
     for (const m of sess.models) {
-      addCar(m.key, m.name, {cls: m.class, color: m.color, count: m.cars, player: m.player});
+      addCar(m.key, m.name, {cls: m.class, count: m.cars, player: m.player});
       if (!now.cars.includes(m.key)) now.cars.push(m.key);
     }
   }
@@ -816,7 +814,9 @@ function fuelIndex(){
 }
 const carOf = k => fuelIdx.cars.get(k) || {key: k, name: k, group: SEEN, aka: []};
 const trackOf = k => fuelIdx.tracks.get(k) || {key: k, name: k, venue: k, layout: ""};
-const carDot = c => c.color ? `<span class="dot" style="background:${esc(c.color)}"></span>` : "";
+// what a car is shown with, whether a session or only iRacing's list knows it: our group (GT3), the
+// same at every track; a session's class name ("GT3 Class", "GTD") only for a car no group knows
+const carGroup = c => c.group !== SEEN ? c.group : (c.cls || "");
 const trackHtml = t => t.layout ? `${esc(t.venue)} <span class="muted">· ${esc(t.layout)}</span>` : esc(t.venue);
 const fmtL = v => v == null ? "" : Math.abs(v * 100 - Math.round(v * 100)) < 1e-9 ? v.toFixed(2) : String(v);   // 2.8 -> 2.80
 const lapsPerTank = (m, fpl) => { const v = (m && (m.usable_l || m.tank_l)) || null; return v && fpl ? v / fpl : null; };
@@ -836,7 +836,7 @@ function trackItems(){
 function carItems(){
   const I = fuelIdx, doc = fuel.doc, t = fuelPick.track, per = (t && doc.tracks[t]) || {}, out = [], done = new Set();
   const item = (c, group) => { done.add(c.key); out.push({key: c.key, label: c.name, group,
-    html: `${carDot(c)}${esc(c.name)}${c.player ? ' <span class="tag">us</span>' : ""}`,
+    html: `${esc(c.name)}${c.player ? ' <span class="tag">us</span>' : ""}`,
     right: per[c.key] != null ? `${fmtL(per[c.key])} L` : "", search: fold(`${c.name} ${c.aka.join(" ")} ${c.key} ${c.cls || ""}`)}); };
   I.now.cars.map(carOf).forEach(c => item(c, "In the latest session"));
   [...I.cars.values()].filter(c => !done.has(c.key)).sort((a, b) => (I.rank(a) - I.rank(b)) || byText(a.name, b.name))
@@ -969,7 +969,7 @@ function trackCard(t){
   const row = (k, miss) => {
     const c = carOf(k), m = doc.models[k] || {}, fpl = per[k], lpt = lapsPerTank(m, fpl), id = esc(JSON.stringify([t, k]));
     const tank = m.usable_l ? `${f1(m.usable_l, 0)} L <span class="muted">usable</span>` : m.tank_l ? `${f1(m.tank_l, 0)} L` : '<span class="muted">–</span>';
-    return `<tr${miss ? ' class="miss"' : ""}><td class="l"><div class="carc">${carDot(c)}<span>${esc(c.name)}${c.player ? ' <span class="tag">us</span>' : ""}</span></div><div class="sub">${esc(c.cls || c.group || "")}${miss ? " · no fuel per lap yet" : ""}</div></td>
+    return `<tr${miss ? ' class="miss"' : ""}><td class="l">${esc(c.name)}${c.player ? ' <span class="tag">us</span>' : ""}<div class="sub">${esc(carGroup(c))}${miss ? " · no fuel per lap yet" : ""}</div></td>
       <td><input class="num cell${miss ? " need" : ""}" data-fpl="${id}" value="${esc(fmtL(fpl))}" inputmode="decimal" placeholder="add" title="fuel per lap (L): change it here, empty it to remove"> <span class="muted">L</span></td>
       <td class="tk">${tank}</td><td>${lpt ? f1(lpt, 1) : '<span class="muted">–</span>'}</td>
       <td>${miss ? "" : `<button class="x" data-del="${id}" title="Remove ${esc(c.name)} from this track">×</button>`}</td></tr>`;
@@ -986,7 +986,7 @@ function tanksHtml(){
   const tracksOf = k => Object.keys(doc.tracks).filter(t => doc.tracks[t][k] != null).length;
   const rows = [...keys].sort((a, b) => (I.rank(carOf(a)) - I.rank(carOf(b))) || byText(carOf(a).name, carOf(b).name)).map(k => {
     const c = carOf(k), m = doc.models[k] || {}, inp = (f, ph) => `<input class="num cell" data-model="${esc(JSON.stringify([k, f]))}" value="${m[f] != null ? esc(m[f]) : ""}" inputmode="decimal" placeholder="${esc(ph)}">`;
-    return `<tr><td class="l">${carDot(c)}${esc(c.name)}${c.player ? ' <span class="tag">us</span>' : ""}</td><td class="l muted">${esc(c.group || "")}</td>
+    return `<tr><td class="l">${esc(c.name)}${c.player ? ' <span class="tag">us</span>' : ""}</td><td class="l muted">${esc(carGroup(c))}</td>
       <td>${inp("tank_l", c.player ? "from iRacing" : "–")}</td><td>${inp("usable_l", "optional")}</td><td>${inp("fill_rate_lps", "optional")}</td><td>${tracksOf(k) || '<span class="muted">0</span>'}</td></tr>`;
   }).join("");
   return `<h2>Tanks <span class="h2sub">per car model, the same at every track</span></h2><div class="card tw"><table class="ov tanks">
