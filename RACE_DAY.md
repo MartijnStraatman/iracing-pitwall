@@ -30,8 +30,9 @@ Join a team practice session together, everyone with the agent running.
 - [ ] After 3 clean laps: *Fuel per lap* has a number and *Fuel* counts down every lap.
 - [ ] Crew chief: a teammate who isn't driving joins as spotter and clicks *Become Crew Chief*
       in the black box. They set the fuel for the next stop, and the driver checks that
-      their own pit menu shows the same amount. The *Next stop* tile shows it too
-      (*pit menu: X L*), on every PC's dashboard.
+      their own pit menu shows the same amount. Every PC's dashboard shows it too, within a
+      second or two: in a practice session as the *Pit menu* tile, in a race under *Next stop*
+      (*pit menu: X L*). Change it once more and see the dashboard follow.
 - [ ] Pit with fuel and a driver swap. Then: the chips change roles, *Pit stops* shows the stop
       with "driver swap" and about the fuel you added, and the line at the bottom says the fuel
       data now comes from the new driver's PC.

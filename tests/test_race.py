@@ -122,7 +122,9 @@ class PitMenu(unittest.TestCase):
     def test_checks(self):
         tick = {"pit_sv_flags": 0x3F}
         self.assertIsNone(pit_menu({}, 42.0, False))                       # agent that doesn't send it
-        self.assertIsNone(pit_menu({"pit_sv_fuel": 42.0}, None, False))    # nothing planned
+        self.assertEqual(pit_menu({**tick, "pit_sv_fuel": 42.0}, None, False),
+                         {"l": 42.0, "fuel_on": True, "check": None})        # no stop planned (practice)
+        self.assertEqual(pit_menu({"pit_sv_flags": 0x2F, "pit_sv_fuel": 42.0}, None, False)["check"], "off")
         self.assertEqual(pit_menu({**tick, "pit_sv_fuel": 42.0}, 42.3, False)["check"], "ok")
         self.assertEqual(pit_menu({**tick, "pit_sv_fuel": 38.0}, 42.3, False)["check"], "low")
         self.assertEqual(pit_menu({**tick, "pit_sv_fuel": 60.0}, 42.3, False)["check"], "high")

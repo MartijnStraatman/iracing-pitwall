@@ -140,8 +140,11 @@ kubectl apply -k .                                  # cluster, see k8s/README.md
 - Pit menu check (2026-12-16): the app only reads the pit menu, never sets it (the crew chief
   does; setting it from the agent comes after the first live race). `plan()["pit_menu"]` compares
   it with the next stop: *low* under the advice − 1 L, *high* over it + one lap of fuel (≥ 3 L,
-  not when the stop fills the tank), *off* fuel not ticked. Every stop keeps what the dashboard
-  advised as the car came in (`advice`) and the menu (`pit_menu`), to check the advice afterwards.
+  not when the stop fills the tank), *off* fuel not ticked. Without a planned stop (practice, no
+  stop needed) it's the reading alone (`check` None) in a *Pit menu* tile, so a practice session
+  can show that the crew chief's setting reaches the driver's PC. Every stop keeps what the
+  dashboard advised as the car came in (`advice`) and the menu (`pit_menu`), to check the advice
+  afterwards.
 
 ## Conventions
 

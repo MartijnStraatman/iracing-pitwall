@@ -256,6 +256,17 @@ class AgentVersion(unittest.TestCase):
                 hub.close()
 
 
+class PitMenuInPractice(unittest.TestCase):
+    def test_the_reading_without_a_planned_stop(self):
+        car = TeamCar("1_0_10")
+        priv = {"fuel": 50.0, "usable": 104.0, "pit_sv_fuel": 30.0, "pit_sv_flags": 0x3F}
+        car.ingest(snap(100.0, priv=priv, session_type="Practice"), 1000.0)
+        pl = car.view(1001.0)["plan"]
+        self.assertNotIn("add_at_box", pl)
+        self.assertEqual(pl["pit_menu"], {"l": 30.0, "fuel_on": True, "check": None})
+        self.assertNotIn("pit_menu", car.view(1020.0)["plan"])           # the driving PC went quiet
+
+
 class OverHttp(unittest.TestCase):
     def test_agents_through_hubclient(self):
         with tempfile.TemporaryDirectory() as tmp:

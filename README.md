@@ -159,8 +159,8 @@ in the address (`#field`, `#report`), so a second screen can stay on the field.
   laps of fuel · **Box at end of lap N** (turns red: *BOX THIS LAP*) or *Fuel to the
   finish OK* · fuel to the finish with stops left and the pit window · next stop: *Fill*
   or *+X L* (fuel to the finish + 1 lap), with what iRacing's pit menu is set to now
-  (orange when it's too little, more than needed or fuel isn't ticked) · *If you stop now*
-  (caution, damage).
+  (orange when it's too little, more than needed or fuel isn't ticked; without a planned stop,
+  e.g. in practice, a *Pit menu* tile of its own) · *If you stop now* (caution, damage).
 - **Charts**: fuel per lap and lap time for every green lap, coloured by driver, pit stops dashed.
 - **Tables**: stints (driver, laps, average/best lap, L/lap, incidents), drivers, pit stops
   (pit lane time, stationary time, fuel added, driver swap), last laps.

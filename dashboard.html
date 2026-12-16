@@ -389,6 +389,11 @@ function livePart(c, f, colors, want){
       pl.add_at_box_kind === "fill up" ? `Fill <small>+${f1(pl.add_at_box, 0)} L</small>` : `+${f1(pl.add_at_box, 0)} <small>L</small>`,
       (pl.add_at_box_kind === "fill up" ? "full tank" : `fuel to the finish + ${plural(pl.margin_setting ?? 1, "lap")}`)
         + (pm ? `<span class="pm${bad ? " warn" : ""}">${pmText}</span>` : ""), bad ? "pmwarn" : ""));
+  } else if (pl.pit_menu && !frozen) {
+    // no stop planned (practice, or no stop needed): what a stop would add as the menu is set now
+    const pm = pl.pit_menu;
+    t.push(tile("Pit menu", pm.check === "off" ? "No fuel" : `+${f1(pm.l, 0)} <small>L</small>`,
+      pm.check === "off" ? "fuel isn't ticked in iRacing's pit menu" : "what a stop adds, as set in iRacing"));
   }
   if (pl.add_now != null) t.push(tile("If you stop now", `+${f1(pl.add_now, 0)} <small>L</small>`,
     pl.stops_after_now ? `then ${pl.stops_after_now} more stop${pl.stops_after_now > 1 ? "s" : ""}` : "enough to finish"));

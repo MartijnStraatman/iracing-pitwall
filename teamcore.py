@@ -28,14 +28,16 @@ def pit_menu(p, add, fills, slack=3.0):
     read it) against the plan's next stop. ok; low: less than planned; high: more than `slack`
     litres over what the finish needs (the plan has its spare lap already), a longer stop (not
     when the plan fills the tank: what doesn't fit doesn't go in); off: fuel isn't ticked, the
-    stop adds nothing."""
+    stop adds nothing; None: no stop planned (practice), just the reading."""
     menu = p.get("pit_sv_fuel") if p else None
-    if menu is None or add is None:
+    if menu is None:
         return None
     flags = p.get("pit_sv_flags")
     fuel_on = None if flags is None else bool(int(flags) & PIT_FUEL_TICK)   # None: agent from before
     if fuel_on is False:
         check = "off"
+    elif add is None:
+        check = None
     elif menu < add - 1:
         check = "low"
     elif not fills and menu > add + slack:
@@ -310,6 +312,8 @@ class TeamCar:
                 return out
         out.update(fuel=round(fuel, 2) if fuel is not None else None, usable=usable,
                    margin_setting=s["finish_margin_laps"])
+        if fresh:                       # the reading on its own; compared with the next stop below
+            out["pit_menu"] = pit_menu(p, None, False)
         if not fpl or prog is None or fuel is None:
             out["status"] = "need_laps"
             return out
