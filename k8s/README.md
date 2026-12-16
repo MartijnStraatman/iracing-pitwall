@@ -19,9 +19,9 @@ What's here:
 
 | file | |
 |---|---|
-| `../kustomization.yaml` | puts it together; turns `hub.py`, `teamcore.py`, `dashboard.html` into a ConfigMap (no image to build) |
+| `../kustomization.yaml` | puts it together; turns the hub's files (`hub.py`, `teamcore.py`, `fieldstore.py`, `fieldreport.py`, `pitcore.py`, `dashboard.html`) into a ConfigMap (no image to build) |
 | `namespace.yaml` | namespace `teamdash`, Pod Security `restricted` |
-| `pvc.yaml` | 1 Gi volume for the saved laps and stops (default StorageClass) |
+| `pvc.yaml` | 1 Gi volume for the saved laps, stops, predictions and fuel data (default StorageClass) |
 | `deployment.yaml` | one hub pod, stock `python:3.13-slim`, non-root, read-only root filesystem |
 | `service.yaml` | Service on port 8765 with the annotations that put it on your tailnet |
 

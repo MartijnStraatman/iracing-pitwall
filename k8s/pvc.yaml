@@ -1,4 +1,5 @@
-# Saved laps and pit stops (hub_data), so a restarted hub carries on where it was.
+# Saved laps, pit stops, the opponents' predictions and the fuel data (hub_data), so a restarted
+# hub carries on where it was.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -7,5 +8,5 @@ spec:
   accessModes: ["ReadWriteOnce"]
   resources:
     requests:
-      storage: 1Gi            # a whole race is well under 1 MB
+      storage: 1Gi            # a race is a few MB (the predictions: ~2 MB per agent)
   # storageClassName: longhorn   # leave out to use the cluster's default StorageClass

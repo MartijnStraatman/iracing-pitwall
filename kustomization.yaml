@@ -14,4 +14,7 @@ configMapGenerator:
     files:
       - hub.py
       - teamcore.py
+      - fieldstore.py
+      - fieldreport.py
+      - pitcore.py
       - dashboard.html

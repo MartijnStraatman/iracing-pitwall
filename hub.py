@@ -6,8 +6,9 @@ One teammate runs this (any PC that stays on during the race; the hub uses almos
 Everyone's agent sends to it, and everyone opens the dashboard:
     http://<hub address>:8765/?key=OURSECRET
 
-Laps and stops are also written to hub_data/ so a restarted hub picks up where it was.
-Only the standard library is used.
+Laps and stops are also written to hub_data/ so a restarted hub picks up where it was, and so
+are the opponents' pit-stop predictions the agents send (hub_data/field/) and the fuel data
+edited on the dashboard (hub_data/fuel_config.json). Only the standard library is used.
 """
 from __future__ import annotations
 
@@ -21,6 +22,8 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+from fieldreport import report_data
+from fieldstore import FieldStore, FuelConfig
 from teamcore import TeamCar, car_key
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -39,6 +42,8 @@ class Hub:
         self.files = {}
         os.makedirs(data_dir, exist_ok=True)
         self._load()
+        self.field = FieldStore(data_dir)
+        self.fuel = FuelConfig(data_dir)
 
     # ---- persistence -------------------------------------------------------
     def _path(self, key):
@@ -81,7 +86,15 @@ class Hub:
         now = time.time()
         with self.lock:
             for m in messages:
-                if not isinstance(m, dict) or m.get("type") not in ("snap", "lap", "pit"):
+                if not isinstance(m, dict):
+                    continue
+                if m.get("type") in ("fev", "field"):      # opponents' pit stops (fieldwatch.py)
+                    self.field.ingest(m, now)
+                    continue
+                if m.get("type") == "cars":                # a session the agents don't predict
+                    self.field.ingest_cars(m, now)
+                    continue
+                if m.get("type") not in ("snap", "lap", "pit"):
                     continue
                 if m.get("sub") is None or m.get("car") is None:
                     continue
@@ -93,6 +106,7 @@ class Hub:
             for f in self.files.values():
                 f.close()
             self.files.clear()
+            self.field.close()
 
     def state(self):
         now = time.time()
@@ -100,7 +114,90 @@ class Hub:
             cars = sorted(self.cars.values(), key=lambda c: -c.updated)
             show = [c for c in cars if now - c.updated < RECENT_S][:MAX_CARS] or cars[:1]
             views = [c.view(now) for c in show]
+            for v in views:
+                sub, num, _ = v["key"].split("_")
+                fs = self.field.get(f"{sub}_{num}")
+                v["rivals"] = fs.rivals(now) if fs else None
         return {"server_time": now, "cars": views}
+
+    # ---- opponents' pit stops ----------------------------------------------
+    def field_state(self, session=None, now=None):
+        now = time.time() if now is None else now
+        with self.lock:
+            sessions = self.field.recent(RECENT_S, now)
+            sel = self.field.get(session) if session else (sessions[0] if sessions else None)
+            listed = []
+            for fs in sessions:
+                meta = fs.meta(now)
+                listed.append({"key": fs.key, "track": meta.get("track"), "session_type": meta.get("session_type"),
+                               "updated": fs.updated})
+            return {"server_time": now, "sessions": listed, "view": sel.view(now) if sel else None}
+
+    def team_fuel(self, fs, now=None):
+        """{lap: the team car's real fuel at the line} for a field session, from the team laps."""
+        car = fs.team_car(now)
+        tc = self.cars.get(f"{fs.sub}_{fs.session_num}_{car}") if car is not None else None
+        if tc is None:
+            return {}
+        return {int(n): rec["fuel_end"] for n, rec in tc.laps.items()
+                if rec.get("fuel_end") is not None and not rec.get("partial")}
+
+    def field_report(self, session=None, now=None):
+        """(etag, report data) of a session, or (None, None)."""
+        now = time.time() if now is None else now
+        with self.lock:
+            fs = self.field.get(session, RECENT_S, now)
+            if fs is None:
+                return None, None
+            src = fs.primary(now)
+            events = list(src.events) if src else []
+            team = self.team_fuel(fs, now)
+        etag = f'"{fs.key}-{src.agent_id if src else "-"}-{len(events)}-{len(team)}"'
+        return etag, lambda: {"session": fs.key, "source": src.name if src else None, **report_data(events, team)}
+
+    def field_events(self, session=None, now=None):
+        with self.lock:
+            fs = self.field.get(session, RECENT_S, now)
+            return (fs.key, list(fs.events(now))) if fs else (None, None)
+
+    def fuel_doc(self, now=None):
+        """The whole fuel data for the dashboard's editor, with the current session's car models."""
+        now = time.time() if now is None else now
+        with self.lock:
+            fs = self.field.get(None, RECENT_S, now)
+            lu = self.field.lineup(now, RECENT_S)
+            session = None
+            if lu and (fs is None or lu["at"] > fs.updated):      # e.g. practice before the race
+                session = {"key": lu["key"], "track": lu["track"], "session_type": lu["session_type"],
+                           "models": car_models(lu["cars"]), "agents": lu["agents"]}
+            elif fs:
+                meta = fs.meta(now)
+                session = {"key": fs.key, "track": meta.get("track"), "session_type": meta.get("session_type"),
+                           "models": car_models(meta.get("cars", [])),
+                           "agents": [{"name": s.name, "cfg_version": s.cfg_version, "age": s.age(now)}
+                                      for s in fs.sources.values() if s.field_wall]}
+            track = session["track"] if session else None
+            return {"version": self.fuel.version, "doc": self.fuel.doc,
+                    "resolved_version": self.fuel.resolve(track)[0] if track else None, "session": session}
+
+    def set_fuel(self, doc, base=None):
+        with self.lock:
+            return self.fuel.set(doc, base)
+
+    def fuel_for(self, track):
+        with self.lock:
+            return self.fuel.resolve(track)
+
+
+def car_models(cars):
+    """A session's cars ([{car_name, class, class_color, player}]) per car model, for the fuel data editor."""
+    models = {}
+    for c in cars:
+        m = models.setdefault(c.get("car_name") or "?", {"name": c.get("car_name") or "?", "class": c.get("class"),
+                                                         "color": c.get("class_color"), "cars": 0, "player": False})
+        m["cars"] += 1
+        m["player"] = m["player"] or bool(c.get("player"))
+    return sorted(models.values(), key=lambda m: (str(m["class"]), m["name"]))
 
 
 def make_handler(hub: Hub):
@@ -117,26 +214,69 @@ def make_handler(hub: Hub):
             got = self.headers.get("X-Team-Key") or (q.get("key") or [None])[0]
             return got is not None and secrets.compare_digest(str(got), hub.key)
 
-        def _send(self, code, body, ctype="application/json"):
+        def _send(self, code, body, ctype="application/json", headers=None):
             data = body if isinstance(body, bytes) else body.encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
+            for k, v in (headers or {}).items():
+                self.send_header(k, v)
             self.end_headers()
             self.wfile.write(data)
 
+        def _json(self, code, obj, etag=None):
+            return self._send(code, json.dumps(obj), headers={"ETag": etag} if etag else None)
+
+        def _cached(self, etag, make):
+            """304 when the client already has this version, else the JSON that make() returns."""
+            if self.headers.get("If-None-Match") == etag:
+                self.send_response(304)
+                self.send_header("ETag", etag)
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                return None
+            return self._json(200, make(), etag)
+
+        def _body(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            if n <= 0 or n > MAX_BODY:
+                raise ValueError("bad size")
+            return json.loads(self.rfile.read(n))
+
         def do_GET(self):
-            path = urlparse(self.path).path
+            url = urlparse(self.path)
+            path, q = url.path, {k: v[0] for k, v in parse_qs(url.query).items()}
             if path in ("/", "/index.html"):
                 with open(dashboard, "rb") as f:
                     return self._send(200, f.read(), "text/html; charset=utf-8")
             if path == "/api/health":
                 return self._send(200, '{"ok": true}')
+            if not path.startswith("/api/"):
+                return self._send(404, '{"error": "not found"}')
+            if not self._authorized():
+                return self._send(401, '{"error": "wrong or missing team key"}')
             if path == "/api/state":
-                if not self._authorized():
-                    return self._send(401, '{"error": "wrong or missing team key"}')
-                return self._send(200, json.dumps(hub.state()))
+                return self._json(200, hub.state())
+            if path == "/api/field":
+                return self._json(200, hub.field_state(q.get("session")))
+            if path == "/api/field/report":
+                etag, make = hub.field_report(q.get("session"))
+                if etag is None:
+                    return self._send(404, '{"error": "no field data for this session"}')
+                return self._cached(etag, make)
+            if path == "/api/field/events":
+                key, events = hub.field_events(q.get("session"))
+                if key is None:
+                    return self._send(404, '{"error": "no field data for this session"}')
+                body = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in events)
+                return self._send(200, body, "application/x-ndjson; charset=utf-8",
+                                  {"Content-Disposition": f'attachment; filename="events_{key}.jsonl"'})
+            if path == "/api/fuel-config":
+                if "track" in q:                    # an agent: pitcore's config for its track
+                    version, cfg = hub.fuel_for(q["track"])
+                    return self._cached(f'"{version}"', lambda: {"version": version, "config": cfg})
+                return self._json(200, hub.fuel_doc())
             return self._send(404, '{"error": "not found"}')
 
         def do_POST(self):
@@ -144,15 +284,31 @@ def make_handler(hub: Hub):
                 return self._send(404, '{"error": "not found"}')
             if not self._authorized():
                 return self._send(401, '{"error": "wrong or missing team key"}')
-            n = int(self.headers.get("Content-Length") or 0)
-            if n <= 0 or n > MAX_BODY:
-                return self._send(400, '{"error": "bad size"}')
             try:
-                body = json.loads(self.rfile.read(n))
-            except ValueError:
-                return self._send(400, '{"error": "bad json"}')
+                body = self._body()
+            except ValueError as e:
+                return self._json(400, {"error": str(e) if str(e) == "bad size" else "bad json"})
             hub.push(body.get("messages", []) if isinstance(body, dict) else [])
             return self._send(200, '{"ok": true}')
+
+        def do_PUT(self):
+            if urlparse(self.path).path != "/api/fuel-config":
+                return self._send(404, '{"error": "not found"}')
+            if not self._authorized():
+                return self._send(401, '{"error": "wrong or missing team key"}')
+            try:
+                body = self._body()
+            except ValueError as e:
+                return self._json(400, {"error": str(e) if str(e) == "bad size" else "bad json"})
+            if not isinstance(body, dict) or "doc" not in body:
+                return self._json(400, {"error": "send {\"doc\": {...}, \"base\": <version>}"})
+            try:
+                version = hub.set_fuel(body["doc"], body.get("base"))
+            except LookupError as e:
+                return self._json(409, {"error": str(e)})
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
+            return self._json(200, {"version": version})
 
     return Handler
 

@@ -61,27 +61,51 @@ td.l,th.l{text-align:left}
 .cars{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap}
 .cars button{border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);border-radius:8px;padding:4px 10px;cursor:pointer}
 .cars button.on{border-color:var(--d1);box-shadow:0 0 0 1px var(--d1) inset}
+.tabs{display:flex;gap:2px;margin:-6px 0 14px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.tabs a{padding:8px 13px;color:var(--text-secondary);text-decoration:none;border-bottom:2px solid transparent;margin-bottom:-1px;font-weight:500}
+.tabs a.on{color:var(--text-primary);border-bottom-color:var(--d1)}
+.seg{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.seg button{border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);border-radius:8px;padding:3px 10px;cursor:pointer;font:inherit;font-size:12px}
+.seg button.on{border-color:var(--d1);box-shadow:0 0 0 1px var(--d1) inset}
+.good{color:var(--good)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.tag.c{border-color:var(--warn);color:var(--warn)}
+.banner.warn{border-color:var(--warn);color:var(--warn)}
+tr.us td{font-weight:650}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:10px}
+.note{color:var(--text-secondary);font-size:12px;margin:6px 0 0}
+.note a,.banner a{color:inherit}
+input.num{width:84px;padding:3px 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface-0);color:var(--text-primary);text-align:right;font:inherit}
+input.num.bad{border-color:var(--bad)}
+input.txt,select{padding:4px 7px;border:1px solid var(--border);border-radius:6px;background:var(--surface-0);color:var(--text-primary);font:inherit}
+button.primary{background:var(--d1);color:#fff;border:0;border-radius:8px;padding:7px 16px;cursor:pointer;font:inherit;font-weight:600}
+button.primary:disabled{opacity:.5;cursor:default}
+.btn{border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);border-radius:8px;padding:4px 12px;cursor:pointer;font:inherit}
 .keyform{max-width:420px;margin:60px auto}
 .keyform input{width:100%;padding:8px;font-size:16px;border-radius:8px;border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary)}
 </style>
 </head>
 <body>
+<nav id="tabs" class="tabs" style="display:none">
+  <a href="#team" data-tab="team">Team car</a><a href="#field" data-tab="field">Field</a><a href="#report" data-tab="report">Report</a><a href="#fuel" data-tab="fuel">Fuel data</a>
+</nav>
 <div id="app"><div class="banner info">Connecting to the hub…</div></div>
 <script>
 "use strict";
 const params = new URLSearchParams(location.search);
 let KEY = params.get("key");
 try { if (!KEY) KEY = sessionStorage.getItem("teamkey"); else sessionStorage.setItem("teamkey", KEY); } catch (e) {}
-let selected = null, pinned = false, lastOk = 0, lastErr = "";
+let selected = null, pinned = false, lastOk = 0, lastErr = "", keyAsked = false;
 const app = document.getElementById("app");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-const f1 = (v, d=1) => v == null || isNaN(v) ? "–" : Number(v).toFixed(d);
+const f1 = (v, d=1) => { if (v == null || isNaN(v)) return "–"; const s = Number(v).toFixed(d); return /^-0(\.0*)?$/.test(s) ? s.slice(1) : s; };
 function lapTime(s){ if (!s || s <= 0) return "–"; const m = Math.floor(s/60); return `${m}:${(s - m*60).toFixed(3).padStart(6,"0")}`; }
 function clock(s){ if (s == null) return "–"; s = Math.max(0, Math.round(s)); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
   return (h ? h + ":" + String(m).padStart(2,"0") : m) + ":" + String(x).padStart(2,"0"); }
 const lapOf = p => p == null ? null : Math.floor(p) + 1;
 
 function askKey(){
+  keyAsked = true;
+  document.getElementById("tabs").style.display = "none";
   app.innerHTML = `<div class="keyform card"><h3>Team key</h3><p class="muted">Enter the key the hub was started with.</p>
   <input id="k" placeholder="team key" autofocus><p><button id="go">Open dashboard</button></p></div>`;
   const go = () => { const v = document.getElementById("k").value.trim(); if (v) { location.search = "?key=" + encodeURIComponent(v); } };
@@ -89,20 +113,44 @@ function askKey(){
   document.getElementById("k").onkeydown = e => { if (e.key === "Enter") go(); };
 }
 
-async function poll(){
+// ---- tabs: each one polls its own endpoint, only while it is shown (and the page is visible)
+const TABS = {team: {every: 1000, load: loadTeam}, field: {every: 2000, load: loadField},
+              report: {every: 10000, load: loadReport}, fuel: {every: 5000, load: loadFuel}};
+let tab = "team", gen = 0, timer = null;
+function start(){
+  tab = TABS[location.hash.slice(1)] ? location.hash.slice(1) : "team";
+  const nav = document.getElementById("tabs");
+  nav.style.display = "flex";
+  nav.querySelectorAll("a").forEach(a => a.classList.toggle("on", a.dataset.tab === tab));
+  app.innerHTML = `<div class="banner info">Loading…</div>`;
+  restart();
+}
+function restart(){ gen++; clearTimeout(timer); loop(gen); }
+async function loop(g){
+  if (document.visibilityState !== "hidden") await TABS[tab].load();
+  if (g === gen && !keyAsked) timer = setTimeout(() => loop(g), TABS[tab].every);
+}
+window.addEventListener("hashchange", start);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !keyAsked) restart(); });
+
+async function api(path, opts = {}){
+  const r = await fetch(path, {...opts, headers: {"X-Team-Key": KEY, ...(opts.headers || {})}, cache: "no-store"});
+  if (r.status === 401) { askKey(); throw new Error("key"); }
+  return r;
+}
+function offline(e){
+  if (e && e.message === "key") return;
+  lastErr = "Can't reach the hub – is it running, and is this PC connected (Tailscale / tunnel)?";
+  const b = document.getElementById("conn");
+  if (b) { b.textContent = lastErr; b.style.display = "block"; }
+  else app.innerHTML = `<div class="banner">${esc(lastErr)}</div>`;
+}
+async function loadTeam(){
   try {
-    const r = await fetch("/api/state", {headers: {"X-Team-Key": KEY}, cache: "no-store"});
-    if (r.status === 401) { askKey(); return; }
-    const data = await r.json();
+    const data = await (await api("/api/state")).json();
     lastOk = Date.now(); lastErr = "";
     render(data);
-  } catch (e) {
-    lastErr = "Can't reach the hub – is it running, and is this PC connected (Tailscale / tunnel)?";
-    const b = document.getElementById("conn");
-    if (b) { b.textContent = lastErr; b.style.display = "block"; }
-    else app.innerHTML = `<div class="banner">${esc(lastErr)}</div>`;
-  }
-  setTimeout(poll, 1000);
+  } catch (e) { offline(e); }
 }
 
 function driverColors(laps, extra){
@@ -188,6 +236,7 @@ function render(data){
   if (pl.add_now != null) t.push(tile("If you stop now", `+${f1(pl.add_now, 0)} <small>L</small>`,
     pl.stops_after_now ? `then ${pl.stops_after_now} more stop${pl.stops_after_now > 1 ? "s" : ""}` : "enough to finish"));
   h += `<div class="tiles">${t.join("")}</div>`;
+  if (c.rivals && c.rivals.length > 1) h += rivalsTable(c.rivals, pl);
   // ---- charts
   const valid = (c.laps || []).filter(l => l.valid), green = (c.laps || []).filter(l => l.green);
   const legend = Object.keys(colors).filter(d => (c.laps || []).some(l => l.driver === d))
@@ -253,7 +302,356 @@ function dotChart(laps, key, fmt, axisFmt, colors, stops){
   return s + `</svg>`;
 }
 
-if (!KEY) askKey(); else poll();
+// ---------------------------------------------------------------------------- opponents
+const pct = x => x == null ? "–" : Math.round(x * 100) + "%";
+const sgn = (v, d = 2) => v == null ? "–" : (v > 0 ? "+" : "") + f1(v, d);
+const KINDS = {fuel: "fuel stop", final: "final stop", early: "early stop", short: "short stop", incident: "incident / repair"};
+const kindTag = k => k ? `<span class="tag${["short", "incident", "early"].includes(k) ? " c" : ""}">${esc(KINDS[k] || k)}</span>` : "";
+function errText(e){
+  if (e == null) return "–";
+  const a = Math.abs(e);
+  if (a < 0.5) return "exact";
+  const n = a < 1.5 ? Math.sign(e) : Math.round(e);
+  return `${n > 0 ? "+" : ""}${n} lap${Math.abs(n) === 1 ? "" : "s"}`;
+}
+const errClass = e => e == null ? "" : Math.abs(e) < 0.5 ? "good" : Math.abs(e) < 1.5 ? "warn" : "bad";
+function errCell(d){
+  if (!d) return "<td>–</td>";
+  if (d.err == null) return `<td class="warn">${esc(d.note || "–")}</td>`;
+  return `<td class="${errClass(d.err)}" title="predicted ${f1(d.horizon, 1)} laps before">${errText(d.err)}</td>`;
+}
+function tankCell(usable, p, source){
+  if (!usable) return "–";
+  const origin = {iracing: "tank size iRacing reports for our car", override: "usable tank from the fuel data",
+                  config: "tank from the fuel data × fuel limit sent by iRacing"}[source] || "";
+  return `<span title="${esc(origin)}">${f1(usable, 0)} L${p != null && p < 0.995 && source !== "override" ? ` (${Math.round(p * 100)}%)` : ""}</span>`;
+}
+const fillSource = s => ({config: "from the fuel data", learned: "learned from our stops",
+                          placeholder: "placeholder: set it under Fuel data"}[s] || "");
+function nextStop(r){
+  switch (r.state) {
+    case "out": return `<span class="tag">out</span>`;
+    case "pit": return `<b>in pits</b>`;
+    case "fuel_unknown": return `<span class="tag">known after a stop</span>`;
+    case "no_fuel_data": return `<span class="warn">no fuel data</span>`;
+    case "waiting": return `<span class="muted">after a lap</span>`;
+    case "no_stop": return "to finish";
+    case "stop": return r.point != null ? `L${lapOf(r.point)}` : "–";
+    default: return "–";
+  }
+}
+const windowOf = r => r.state === "stop" && r.earliest != null ? `L${lapOf(r.earliest)}–L${lapOf(r.latest)}` : "";
+const lapsTo = r => r.state === "stop" && r.point != null && r.progress != null ? f1(r.point - r.progress, 1) : "";
+
+function rivalsTable(rows, pl){
+  const ours = pl.status === "to_finish" ? "to finish" : pl.box_lap != null ? `L${pl.box_lap} <span class="tag">our plan</span>` : "–";
+  const tr = rows.map(r => `<tr class="${r.player ? "us" : ""}"><td>P${r.class_pos}</td><td class="l">${esc(r.label)}${r.player ? " (us)" : ""}</td>
+    <td class="l muted">${esc(r.model || "")}</td><td>${r.player ? ours : nextStop(r)}</td><td>${r.player ? "" : windowOf(r)}</td>
+    <td>${r.player ? "" : lapsTo(r)}</td><td>${r.stops}</td></tr>`).join("");
+  return `<h2>Rivals in our class</h2><div class="card tw"><table><tr><th>Class</th><th class="l">Car</th><th class="l">Model</th><th>Next stop</th><th>Window</th><th>Laps to stop</th><th>Stops</th></tr>${tr}</table>
+    <p class="note">Their stops are estimated from each car's fuel (VRS fuel/lap, its stints and stops) · <a href="#field">whole field</a></p></div>`;
+}
+
+// ---- Field tab
+let fieldSel = null, fieldClass = null;
+try { fieldClass = sessionStorage.getItem("teamdash.class"); } catch (e) {}
+async function loadField(){
+  try {
+    renderField(await (await api("/api/field" + (fieldSel ? "?session=" + encodeURIComponent(fieldSel) : ""))).json());
+  } catch (e) { offline(e); }
+}
+function sessionButtons(sessions, current){
+  if (!sessions || sessions.length < 2) return "";
+  return `<div class="cars">` + sessions.map(x => `<button data-s="${esc(x.key)}" class="${x.key === current ? "on" : ""}">${esc(x.track || x.key)} · ${esc(x.session_type || "")}</button>`).join("") + `</div>`;
+}
+function bindSessions(sessions){
+  app.querySelectorAll(".cars button[data-s]").forEach(b => b.onclick = () => {
+    fieldSel = b.dataset.s === sessions[0].key ? null : b.dataset.s;
+    reportEtag = null;
+    restart();
+  });
+}
+function renderField(data){
+  const v = data.view;
+  let h = `<div id="conn" class="banner" style="display:none"></div>`;
+  if (!v) {
+    app.innerHTML = h + `<div class="banner info">No predictions yet. The agents predict the opponents' pit stops once a race session starts (practice too when <b>Track practice</b> is on under <a href="#fuel">Fuel data</a>).</div>`;
+    return;
+  }
+  h += sessionButtons(data.sessions, v.session);
+  const f = v.field || {}, src = v.source || {}, sm = v.summary || {};
+  h += `<div class="top"><span class="team">Field</span><span class="sub">${esc(v.track || "")} · ${esc(v.session_type || "")}</span>
+    <span class="right">
+      ${f.time_remain != null ? `<span><span class="sub">time left</span> <span class="big">${clock(f.time_remain)}</span></span>` : ""}
+      ${f.leader_finish ? `<span><span class="sub">leader finishes after lap</span> <span class="big">${f.leader_finish}</span></span>` : ""}
+      ${f.fill_rate != null ? `<span title="${esc(fillSource(f.fill_source))}"><span class="sub">fill rate</span> <span class="big">${f1(f.fill_rate, 2)}</span> <span class="sub">L/s</span></span>` : ""}
+      <span class="live ${src.live ? "" : "stale"}"><i></i>${src.live ? "live" : `no data${src.age != null ? " " + clock(src.age) : ""}`}</span>
+    </span></div>`;
+  if (f.caution) h += `<div class="banner warn">Caution</div>`;
+  if (!v.field) h += `<div class="banner info">No live table for this session (saved predictions only): see the <a href="#report">report</a>.</div>`;
+  else if (!src.live) h += `<div class="banner info">No live data from the agents: this is the last table ${esc(src.name || "")}'s PC sent.</div>`;
+  if ((f.unknown_cars || []).length) h += `<div class="banner warn">No fuel data for <b>${f.unknown_cars.map(esc).join(", ")}</b>: their stops are recorded, but not predicted. Fill it in under <a href="#fuel">Fuel data</a>.</div>`;
+  if (f.fill_source === "placeholder") h += `<div class="banner warn">Fill rate is a placeholder (${f1(f.fill_rate, 1)} L/s) until one of our stops is measured: set it under <a href="#fuel">Fuel data</a>. Every opponent's fuel depends on it.</div>`;
+  if (src.joined_late && !f.practice) h += `<div class="banner info">${esc(src.name || "This")}'s agent started after the green flag: each car's fuel is known after its first stop.</div>`;
+  if (f.practice) h += `<div class="banner info">Practice: resets and garage exits start a new run; each car's fuel is known after a stop.</div>`;
+  for (const w of f.warnings || []) h += `<div class="banner warn">${esc(w)}</div>`;
+  h += `<div class="tiles">${tile("Predictions scored", sm.n ?? 0, "fuel stops under green")}${tile("Mean error", sm.mae != null ? `${f1(sm.mae, 2)} <small>laps</small>` : "–", "predicted − actual stop lap")}${tile("Exact lap", pct(sm.exact_lap), "")}${tile("Within ±1 lap", pct(sm.within_1), "")}</div>`;
+  const rows = f.rows || [];
+  const classes = [...new Set(rows.map(r => r.class).filter(Boolean))];
+  const mine = (rows.find(r => r.player) || {}).class;
+  const cls = fieldClass === "all" || classes.length < 2 ? null : classes.includes(fieldClass) ? fieldClass : mine || null;
+  if (classes.length > 1) h += `<div class="seg">` + ["all", ...classes].map(c => `<button data-c="${esc(c)}" class="${(c === "all" && !cls) || c === cls ? "on" : ""}">${c === "all" ? "All classes" : esc(c)}</button>`).join("") + `</div>`;
+  const tr = rows.filter(r => !cls || r.class === cls).map(r => {
+    const p = cls ? r.class_pos : r.pos, ev = r.eval || {};
+    return `<tr class="${r.player ? "us" : ""}"><td>${p > 0 ? p : "–"}</td>
+      <td class="l"><span class="dot" style="background:${esc(r.color || "var(--text-muted)")}"></span>${esc(r.label)}${r.player ? " (us)" : ""}</td>
+      <td class="l">${esc(r.model || "")}</td><td>${tankCell(r.tank, r.tank_pct, r.tank_source)}</td><td>${r.progress != null ? "L" + lapOf(r.progress) : "–"}</td>
+      <td>${r.fuel != null ? f1(r.fuel, 1) : "?"}${r.fuel_real != null ? ` <span class="tag">real ${f1(r.fuel_real, 1)}</span>` : ""}</td>
+      <td>${nextStop(r)}</td><td>${windowOf(r)}</td><td>${lapsTo(r)}</td><td>${r.stops}</td>
+      ${errCell(ev["10_laps"])}${errCell(ev["5_laps"])}${errCell(ev["1_laps"])}</tr>`;
+  }).join("");
+  h += `<div class="card tw" style="margin-top:10px"><table><tr><th>${cls ? "Class P" : "P"}</th><th class="l">Car</th><th class="l">Model</th><th>Usable tank</th><th>Lap</th><th>Fuel est. (L)</th>
+    <th>Next stop</th><th>Window</th><th>Laps to stop</th><th>Stops</th><th>Last stop: 10 laps out</th><th>5 laps out</th><th>1 lap out</th></tr>${tr || '<tr><td class="l muted" colspan="13">no cars yet</td></tr>'}</table>
+    <p class="note">Window: from the earliest stop that still reaches the finish with the fewest stops, to the latest the fuel allows. Last stop: how far off the prediction for the car's last stop was, made 10, 5 and 1 laps before it.</p></div>`;
+  const st = (f.stops || []).map(x => `<tr><td class="l">${esc(x.label)}</td><td>L${x.lap}</td><td>${f1(x.stall_s, 1)} s</td>
+    <td>${x.fuel_added != null ? f1(x.fuel_added, 0) + " L" + (x.full ? " (full)" : "") : "?"}</td><td class="l">${kindTag(x.kind)}${x.caution ? ' <span class="tag c">caution</span>' : ""}</td>
+    ${errCell((x.eval || {}).stint_start)}${errCell((x.eval || {})["10_laps"])}${errCell((x.eval || {})["5_laps"])}${errCell((x.eval || {})["1_laps"])}</tr>`).join("");
+  h += `<h2>Recent stops – how good was the prediction?</h2><div class="card tw"><table><tr><th class="l">Car</th><th>Lap</th><th>Stationary</th><th>Fuel added (est.)</th><th class="l">Type</th><th>At stint start</th><th>10 laps out</th><th>5 laps out</th><th>1 lap out</th></tr>${st || '<tr><td class="l muted" colspan="9">no stops yet</td></tr>'}</table>
+    <p class="note">Error = predicted − actual lap: positive means the car stopped earlier than predicted.</p></div>`;
+  const others = (v.sources || []).filter(x => !x.primary).map(x => esc(x.name));
+  h += `<p class="note">Predictions from ${esc(src.name || "–")}'s PC${others.length ? ` (also predicting: ${others.join(", ")})` : ""} · ${v.events} events · <a href="#report">report</a> · <a href="/api/field/events?session=${encodeURIComponent(v.session)}&key=${encodeURIComponent(KEY)}">download the events</a> (for pitpredict's analyze.py)</p>`;
+  app.innerHTML = h;
+  bindSessions(data.sessions);
+  app.querySelectorAll(".seg button[data-c]").forEach(b => b.onclick = () => {
+    fieldClass = b.dataset.c;
+    try { sessionStorage.setItem("teamdash.class", fieldClass); } catch (e) {}
+    renderField(data);
+  });
+}
+
+// ---- Report tab: pitpredict's post-race report, live
+let reportEtag = null, reportData = null;
+async function loadReport(){
+  try {
+    const r = await api("/api/field/report" + (fieldSel ? "?session=" + encodeURIComponent(fieldSel) : ""),
+                        {headers: reportEtag ? {"If-None-Match": reportEtag} : {}});
+    if (r.status === 304) { if (!document.getElementById("report")) renderReport(reportData); return; }
+    if (r.status === 404) {
+      reportEtag = null;
+      app.innerHTML = `<div class="banner info">No predictions yet: the report fills in during the race.</div>`;
+      return;
+    }
+    reportData = await r.json();
+    reportEtag = r.headers.get("ETag");
+    renderReport(reportData);
+  } catch (e) { offline(e); }
+}
+function renderReport(d){
+  if (!d) return;
+  const s = d.summary || {}, fin = d.final || {};
+  let h = `<div id="conn" class="banner" style="display:none"></div><div id="report">`;
+  h += `<div class="top"><span class="team">Pit prediction report</span><span class="sub">${esc(d.track || "")} · ${esc(d.session_type || "")} · ${d.counts.cars} cars · ${d.counts.stops} stops · ${d.counts.preds} predictions · from ${esc(d.source || "–")}'s PC</span>
+    <span class="right"><span class="sub">${d.race_over ? "final" : "race running: updates every 10 s"}</span></span></div>`;
+  h += `<div class="tiles">${tile("Fuel stops: mean error", s.mae != null ? `${f1(s.mae, 2)} <small>laps</small>` : "–", `${s.n || 0} predictions scored`)}${tile("Bias", s.bias != null ? `${sgn(s.bias)} <small>laps</small>` : "–", "+ = cars stop earlier than predicted")}${tile("Exact lap", pct(s.exact_lap), "")}${tile("Within ±1 lap", pct(s.within_1), "")}${tile("Final stops in the window", pct(fin.in_window), `${fin.n || 0} predictions`)}</div>`;
+  h += `<p class="note">Every prediction (one per lap per car) is scored against that car's next real stop. The headline numbers are for <b>fuel stops</b>, what the fuel model predicts. Final stops (fuel to the finish) are a strategy choice, so they're judged by the window; short stops (penalties, splashes) and incidents can't be predicted from fuel; stops under caution are left out too. ${s.unexpected_stops || 0} predictions said "no stop" but the car stopped; ${s.missed || 0} predicted a stop the car never made.</p>`;
+  for (const w of d.warnings || []) h += `<div class="banner warn">${esc(w)}</div>`;
+  const kr = d.kinds.map(k => `<tr><td class="l">${kindTag(k.kind)}</td><td>${k.stops}</td><td>${k.n}</td><td>${f1(k.mae, 2)}</td><td>${sgn(k.bias)}</td><td>${pct(k.exact_lap)}</td><td>${pct(k.within_1)}</td><td>${pct(k.in_window)}</td><td class="l muted">${esc(k.note)}</td></tr>`).join("");
+  h += `<h2>Accuracy per type of stop</h2><div class="card tw"><table><tr><th class="l">Stop type</th><th>Stops</th><th>Predictions</th><th>Mean abs error</th><th>Bias</th><th>Exact lap</th><th>Within ±1</th><th>In window</th><th class="l"></th></tr>${kr}</table></div>`;
+  if (d.learning) {
+    const L = d.learning;
+    h += `<h2>Per-car fuel learning vs. plain VRS</h2><div class="card tw"><table><tr><th class="l">Fuel stops</th><th>Mean abs error</th><th>Bias</th><th>Within ±1</th></tr>
+      <tr><td class="l">with per-car learning (used)</td><td>${f1(L.used.mae, 2)}</td><td>${sgn(L.used.bias)}</td><td>${pct(L.used.within_1)}</td></tr>
+      <tr><td class="l">plain VRS numbers</td><td>${f1(L.vrs.mae, 2)}</td><td>${sgn(L.vrs.bias)}</td><td>${pct(L.vrs.within_1)}</td></tr></table>
+      <p class="note">${L.changed} of ${L.n} predictions differed (cars whose own stints were more than learn_threshold off VRS). If plain VRS wins over a few races, set learn_threshold to 9 to switch the learning off.</p></div>`;
+  }
+  const hr = d.horizon.map(b => `<tr><td class="l">${esc(b.name)}</td><td>${b.n}</td><td>${f1(b.mae, 2)}</td><td>${sgn(b.bias)}</td><td>${pct(b.exact_lap)}</td><td>${pct(b.within_1)}</td></tr>`).join("");
+  h += `<h2>Fuel stops: accuracy vs. how far ahead</h2><div class="card chart"><div class="m">mean absolute error in laps, by how many laps before the stop the prediction was made</div>${horizonChart(d.horizon)}<div class="tw"><table><tr><th class="l">Made</th><th>Predictions</th><th>Mean abs error</th><th>Bias</th><th>Exact lap</th><th>Within ±1</th></tr>${hr}</table></div></div>`;
+  const cr = d.cars.map(c => `<tr class="${c.player ? "us" : ""}"><td class="l"><span class="dot" style="background:${esc(c.color || "var(--text-muted)")}"></span>${esc(c.label)}${c.player ? " (us)" : ""}</td><td class="l">${esc(c.model || "")}</td>
+    <td>${f1(c.fpl, 2)}</td><td>${tankCell(c.tank, c.tank_pct, c.tank_source)}</td><td>${c.stops}${c.caution_stops ? ` (${c.caution_stops} caution)` : ""}</td><td>${c.scored}</td><td>${f1(c.mae, 2)}</td><td>${sgn(c.bias)}</td>
+    <td class="${errClass(c.worst)}">${sgn(c.worst, 1)}</td><td class="l muted">${esc(c.notes.join("; "))}</td></tr>`).join("");
+  h += `<h2>Per car</h2><div class="card tw"><table><tr><th class="l">Car</th><th class="l">Model</th><th>Fuel/lap</th><th>Usable tank</th><th>Stops</th><th>Scored (fuel)</th><th>MAE</th><th>Bias</th><th>Worst</th><th class="l">Notes</th></tr>${cr}</table></div>`;
+  const sr = d.stops.map(x => `<tr><td>${clock(x.t)}</td><td class="l">${esc(x.label)}</td><td>L${x.lap}</td><td>${f1(x.stall_s, 1)} s</td><td>${f1(x.lane_s, 0)} s</td><td>${x.fuel_before != null ? f1(x.fuel_before, 0) + " L" : "–"}</td>
+    <td>${x.fuel_added != null ? f1(x.fuel_added, 0) + " L" + (x.full ? " (full)" : "") : "?"}${x.fuel_after_true != null && x.fuel_before != null ? ` <span class="tag">real after ${f1(x.fuel_after_true, 0)}</span>` : ""}</td>
+    <td class="l">${kindTag(x.kind)}${x.caution ? ' <span class="tag c">caution</span>' : ""}</td>${errCell(x.eval.stint_start)}${errCell(x.eval["10_laps"])}${errCell(x.eval["5_laps"])}${errCell(x.eval["1_laps"])}</tr>`).join("");
+  h += `<h2>Every stop</h2><div class="card tw"><table><tr><th>Race time</th><th class="l">Car</th><th>Lap</th><th>Stationary</th><th>Pit lane</th><th>Fuel left (est.)</th><th>Added (est.)</th><th class="l">Type</th><th>At stint start</th><th>10 laps out</th><th>5 laps out</th><th>1 lap out</th></tr>${sr || '<tr><td class="l muted" colspan="12">no stops yet</td></tr>'}</table>
+    <p class="note">Error = predicted − actual lap. Hover a cell for how many laps before the stop it was predicted.</p></div>`;
+  if (d.fuel_check) {
+    const fc = d.fuel_check;
+    h += `<h2>Fuel model check on our car</h2><div class="card chart"><div class="m">Estimated − real fuel: mean ${sgn(fc.mean, 1)} L, worst ${sgn(fc.worst, 1)} L over ${fc.n} laps${fc.from_team_laps ? ` (${fc.from_team_laps} of them from the team's lap data, while another PC drove)` : ""}. Our car is modelled exactly like an opponent, so this checks the VRS number, the fill rate and the caution factor.</div>
+      <div class="legend"><span><i style="background:var(--d1)"></i>estimated</span><span><i style="background:var(--d2)"></i>real</span></div>${fuelChart(fc.points)}</div>`;
+  }
+  h += `<h2>Prediction history per car</h2><div class="legend"><span><svg width="22" height="10"><line x1="0" y1="5" x2="22" y2="5" stroke="var(--d1)" stroke-width="2"/></svg>predicted stop lap</span>
+    <span><svg width="22" height="10"><rect width="22" height="10" fill="var(--d1)" opacity=".18"/></svg>window</span>
+    <span><svg width="22" height="10"><line x1="0" y1="5" x2="22" y2="5" stroke="var(--d2)" stroke-width="2" stroke-dasharray="4 3"/></svg>actual stop</span>
+    <span><svg width="22" height="10"><rect width="22" height="10" fill="var(--warn)" opacity=".18"/></svg>caution</span></div>
+    <p class="note">x = the lap the prediction was made on, y = the lap it predicted. A good prediction is a flat line that runs into the dashed line of the actual stop; a line that slopes upward means the car used less fuel than the model assumed.</p>
+    <div class="grid" style="margin-top:8px">${d.history.map(c => `<div class="card chart"><h3>${esc(c.label)}${c.player ? " (us)" : ""} <span class="tag">${esc(c.model || "")}</span></h3><div class="m">${c.n ? `fuel stops: mean error ${f1(c.mae, 2)} laps over ${c.n} predictions` : "no scored predictions"}</div>${historyChart(c)}</div>`).join("")}</div>`;
+  const cfg = Object.entries(d.config || {}).map(([k, v]) => `${k}=${v}`).join(", ");
+  h += `<p class="note">Settings when the session started: ${esc(cfg)}</p></div>`;
+  app.innerHTML = h;
+}
+function historyChart(c){
+  const P = c.preds, S = c.stops;
+  if (!P.length) return `<div class="muted" style="padding:20px 0">No stop predicted for this car (no fuel data, or it never needed one).</div>`;
+  const ys = [...P.flatMap(p => [p[1], p[2]].filter(v => v != null)), ...S.map(x => x[0])];
+  const W = 380, H = 170, L = 34, R = 8, T = 8, B = 22;
+  const x0 = 0, x1 = Math.max(...P.map(p => p[0]), ...S.map(x => x[0])) + 1;
+  const y0 = Math.max(0, Math.min(...ys) - 2), y1 = Math.max(...ys) + 2;
+  const sx = v => L + (v - x0) / (x1 - x0) * (W - L - R), sy = v => H - B - (v - y0) / (y1 - y0) * (H - T - B);
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img">`;
+  for (const [a, b] of c.cautions) s += `<rect x="${sx(a)}" y="${T}" width="${Math.max(1, sx(b) - sx(a))}" height="${H - B - T}" fill="var(--warn)" opacity=".18"/>`;
+  for (const v of niceTicks(y0, y1, 4).ticks) s += `<line x1="${L}" x2="${W - R}" y1="${sy(v)}" y2="${sy(v)}" stroke="var(--grid)"/><text x="${L - 4}" y="${sy(v) + 3}" text-anchor="end">${Math.round(v)}</text>`;
+  for (const v of niceTicks(x0, x1, 6).ticks) s += `<text x="${sx(v)}" y="${H - 6}" text-anchor="middle">${Math.round(v)}</text>`;
+  const stints = {};
+  for (const p of P) (stints[p[4]] = stints[p[4]] || []).push(p);
+  for (const seg of Object.values(stints)) {
+    const band = seg.filter(p => p[2] != null);
+    if (band.length >= 2) s += `<polygon points="${band.map(p => `${sx(p[0])},${sy(p[3])}`).join(" ")} ${band.slice().reverse().map(p => `${sx(p[0])},${sy(p[2])}`).join(" ")}" fill="var(--d1)" opacity=".18"/>`;
+    if (seg.length >= 2) s += `<polyline points="${seg.map(p => `${sx(p[0])},${sy(p[1])}`).join(" ")}" fill="none" stroke="var(--d1)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    else s += `<circle cx="${sx(seg[0][0])}" cy="${sy(seg[0][1])}" r="2.5" fill="var(--d1)"/>`;
+  }
+  for (const [prog, lap, caut] of S)
+    s += `<line x1="${L}" x2="${sx(prog)}" y1="${sy(prog)}" y2="${sy(prog)}" stroke="var(--d2)" stroke-width="2" stroke-dasharray="4 3"/><circle cx="${sx(prog)}" cy="${sy(prog)}" r="4" fill="var(--d2)" stroke="var(--surface-1)" stroke-width="2"><title>Actual stop lap ${lap}${caut ? " (caution)" : ""}</title></circle>`;
+  for (const p of P)
+    s += `<circle cx="${sx(p[0])}" cy="${sy(p[1])}" r="6" fill="transparent"><title>Lap ${lapOf(p[0])}: stop predicted on lap ${lapOf(p[1])}${p[2] != null ? `, window L${lapOf(p[2])}–L${lapOf(p[3])}` : ""}</title></circle>`;
+  return s + `</svg>`;
+}
+function horizonChart(rows){
+  const vals = rows.filter(r => r.mae != null).map(r => r.mae);
+  if (!vals.length) return `<div class="muted" style="padding:14px 0">No scored predictions yet.</div>`;
+  const W = 640, H = 150, L = 110, R = 46, T = 6, B = 6, bh = (H - T - B) / rows.length, mx = Math.max(...vals) * 1.15 || 1;
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px" role="img" aria-label="Mean absolute error by how far ahead the prediction was made">`;
+  rows.forEach((r, i) => {
+    const y = T + i * bh;
+    s += `<text x="${L - 8}" y="${y + bh / 2 + 3}" text-anchor="end" style="font-size:11px">${esc(r.name)}</text>`;
+    if (r.mae == null) return;
+    const w = Math.max(2, r.mae / mx * (W - L - R));
+    s += `<rect x="${L}" y="${y + 4}" width="${w}" height="${bh - 8}" rx="3" fill="var(--d1)"><title>${esc(r.name)}: ${f1(r.mae, 2)} laps mean error (${r.n} predictions)</title></rect><text x="${L + w + 6}" y="${y + bh / 2 + 3}" style="font-size:11px;fill:var(--text-primary)">${f1(r.mae, 2)}</text>`;
+  });
+  return s + `</svg>`;
+}
+function fuelChart(pts){
+  const W = 1000, H = 220, L = 44, R = 8, T = 8, B = 22;
+  const x1 = Math.max(...pts.map(p => p[0])) + 1, y1 = Math.max(...pts.flatMap(p => [p[2], p[3]])) * 1.05 || 1;
+  const sx = v => L + v / x1 * (W - L - R), sy = v => H - B - v / y1 * (H - T - B);
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px" role="img" aria-label="Estimated and real fuel of our car per lap">`;
+  for (const v of niceTicks(0, y1, 4).ticks) s += `<line x1="${L}" x2="${W - R}" y1="${sy(v)}" y2="${sy(v)}" stroke="var(--grid)"/><text x="${L - 6}" y="${sy(v) + 3}" text-anchor="end">${Math.round(v)} L</text>`;
+  for (const v of niceTicks(0, x1, 8).ticks) s += `<text x="${sx(v)}" y="${H - 6}" text-anchor="middle">${Math.round(v)}</text>`;
+  for (const [k, col] of [[3, "var(--d2)"], [2, "var(--d1)"]])
+    for (const p of pts) s += `<circle cx="${sx(p[0])}" cy="${sy(p[k])}" r="3" fill="${col}" stroke="var(--surface-1)" stroke-width="1"><title>Lap ${p[1]}: estimated ${f1(p[2], 1)} L, real ${f1(p[3], 1)} L${p[4] === "team" ? " (from the team's lap data)" : ""}</title></circle>`;
+  return s + `</svg>`;
+}
+
+// ---- Fuel data tab: what the agents predict with
+let fuel = null, fuelDirty = false, fuelTrack = "", fuelMsg = ["", ""];
+const FUEL_SETTINGS = [
+  ["reserve_laps", "Reserve (laps)", "0.2", "fuel the teams still have when they pit; raise it when cars stop earlier than predicted"],
+  ["fill_rate_lps", "Fill rate (L/s)", "learned", "refuel speed: every opponent's fuel depends on it. Empty = learned from our own stops (2.5 until then)"],
+  ["caution_fuel_factor", "Caution burn", "0.6", "fuel burned under caution, relative to green"],
+  ["formation_fuel_laps", "Formation lap (laps of fuel)", "1.25", "fuel burned before the green flag"],
+  ["tire_change_s", "Tyre change (s)", "25", "stops longer than this are refuel-limited, which lets the model measure a car's fuel/lap"],
+];
+async function loadFuel(){
+  try {
+    const d = await (await api("/api/fuel-config")).json();
+    const was = fuel, sig = x => x ? JSON.stringify([x.version, x.session && x.session.track, x.session && x.session.models]) : "";
+    fuel = d;
+    if (!document.getElementById("fuelform") || (!fuelDirty && sig(was) !== sig(d))) renderFuel();
+    else { const el = document.getElementById("agents"); if (el) el.innerHTML = agentsHtml(); }
+  } catch (e) { offline(e); }
+}
+function agentsHtml(){
+  const s = fuel.session;
+  if (!s) return "no session yet";
+  if (!s.agents.length) return "none sending yet";
+  return s.agents.map(a => `${esc(a.name)} ${a.cfg_version === fuel.resolved_version ? '<span class="good">up to date</span>'
+    : a.cfg_version ? '<span class="warn">older version, updates within 30 s</span>' : '<span class="warn">no fuel data yet</span>'}`).join(" · ");
+}
+function fuelRow(n, doc, perTrack, info){
+  const m = doc.models[n] || {}, i = info[n];
+  const inp = (k, v, ph) => `<td><input class="num" data-k="${k}" value="${esc(v ?? "")}" inputmode="decimal" placeholder="${esc(ph)}"></td>`;
+  return `<tr data-m="${esc(n)}"><td class="l">${i ? `<span class="dot" style="background:${esc(i.color || "var(--text-muted)")}"></span>` : ""}${esc(n)}${i && i.player ? " (us)" : ""}</td>
+    <td class="l">${esc(i ? i.class || "" : "")}</td><td>${i ? i.cars : "–"}</td>${inp("fpl", perTrack[n], "–")}${inp("tank_l", m.tank_l, i && i.player ? "from iRacing" : "–")}
+    ${inp("usable_l", m.usable_l, "optional")}${inp("fill_rate_lps", m.fill_rate_lps, "optional")}</tr>`;
+}
+function renderFuel(){
+  const doc = fuel.doc, sess = fuel.session;
+  const track = (sess && sess.track) || fuelTrack;
+  const perTrack = doc.tracks[track] || {}, info = {}, names = [];
+  if (sess && sess.track === track) for (const m of sess.models) { info[m.name] = m; names.push(m.name); }
+  for (const n of Object.keys(perTrack)) if (!names.includes(n)) names.push(n);
+  const pick = sess && sess.track ? `<b>${esc(track)}</b> <span class="muted">(${esc(sess.session_type || "")}, the current session)</span>`
+    : `<input class="txt" id="trk" list="trks" value="${esc(track)}" placeholder="the track as iRacing names it" style="min-width:300px"><datalist id="trks">${Object.keys(doc.tracks).map(t => `<option value="${esc(t)}">`).join("")}</datalist> <span class="muted">no session yet: pick the track</span>`;
+  let h = `<div id="conn" class="banner" style="display:none"></div><div id="fuelform">`;
+  h += `<div class="top"><span class="team">Fuel data</span><span class="sub">what the agents predict the opponents' stops with</span></div>`;
+  h += `<p class="note" style="margin:0 0 10px">Fuel per lap is per track: the VRS number of each car at this track. Tank sizes belong to the car model and stay for every track; the event's fuel limit (BoP) from iRacing is applied on top, and <b>usable</b> overrides that (e.g. from the series' BoP table). Cars without fuel per lap get their stops recorded, but no prediction. Saved here, every agent picks it up within 30 s, also during a race.</p>`;
+  h += `<div class="card"><div style="margin-bottom:8px">Track: ${pick}</div>`;
+  if (track) h += `<div class="tw"><table id="models"><tr><th class="l">Car model</th><th class="l">Class</th><th>Cars</th><th>Fuel per lap (L)</th><th>Tank (L)</th><th>Usable (L)</th><th>Fill rate (L/s)</th></tr>${names.map(n => fuelRow(n, doc, perTrack, info)).join("")}</table></div>
+    <div style="margin-top:8px"><input class="txt" id="addm" placeholder="add a car model (its exact iRacing name)" style="min-width:300px"> <button class="btn" id="addb">Add</button></div>`;
+  h += `</div><h2>Settings</h2><div class="card tw"><table>` + FUEL_SETTINGS.map(([k, label, def, help]) =>
+    `<tr><td class="l">${esc(label)}</td><td><input class="num" data-d="${k}" value="${esc(doc.defaults[k] ?? "")}" inputmode="decimal" placeholder="${esc(def)}"></td><td class="l muted">${esc(help)}</td></tr>`).join("")
+    + `<tr><td class="l">Last stop of the race</td><td><select data-d="final_stop_guess">${["middle", "latest"].map(v => `<option value="${v}"${(doc.defaults.final_stop_guess || "middle") === v ? " selected" : ""}>${v}</option>`).join("")}</select></td><td class="l muted">predict it in the middle of the window (best in real races) or as late as possible</td></tr>`
+    + `<tr><td class="l">Track practice</td><td><input type="checkbox" data-d="practice"${doc.defaults.practice ? " checked" : ""}></td><td class="l muted">predict in practice and warm-up too (each car's fuel is known after its first stop)</td></tr>`
+    + `</table><p class="note">Empty = the default (in grey).</p></div>`;
+  h += `<p style="margin-top:14px"><button class="primary" id="save"${track ? "" : " disabled"}>Save</button> <span id="fmsg" class="${fuelMsg[1]}">${esc(fuelMsg[0])}</span></p>`;
+  h += `<p class="note">Agents: <span id="agents">${agentsHtml()}</span> · version ${esc(fuel.version)}</p></div>`;
+  app.innerHTML = h;
+  const form = document.getElementById("fuelform");
+  form.addEventListener("input", e => { if (e.target.id === "trk" || e.target.id === "addm") return; fuelDirty = true; fuelNote("Not saved yet.", "warn"); });
+  const trk = document.getElementById("trk");
+  if (trk) trk.onchange = () => { fuelTrack = trk.value.trim(); renderFuel(); };
+  const add = () => {
+    const el = document.getElementById("addm"), n = el.value.trim();
+    if (!n || form.querySelector(`tr[data-m="${CSS.escape(n)}"]`)) return;
+    document.getElementById("models").tBodies[0].insertAdjacentHTML("beforeend", fuelRow(n, doc, perTrack, info));
+    el.value = ""; fuelDirty = true; fuelNote("Not saved yet.", "warn");
+  };
+  const addb = document.getElementById("addb");
+  if (addb) { addb.onclick = add; document.getElementById("addm").onkeydown = e => { if (e.key === "Enter") add(); }; }
+  document.getElementById("save").onclick = () => saveFuel(track);
+}
+function fuelNote(text, cls){
+  fuelMsg = [text, cls];
+  const el = document.getElementById("fmsg");
+  if (el) { el.textContent = text; el.className = cls; }
+}
+async function saveFuel(track){
+  const doc = JSON.parse(JSON.stringify(fuel.doc));
+  let bad = false;
+  const num = el => {
+    const t = el.value.trim().replace(",", ".");
+    const v = t === "" ? null : Number(t);
+    el.classList.toggle("bad", v != null && !isFinite(v));
+    if (v != null && !isFinite(v)) bad = true;
+    return v;
+  };
+  const per = doc.tracks[track] = doc.tracks[track] || {};
+  document.querySelectorAll("#fuelform tr[data-m]").forEach(tr => {
+    const n = tr.dataset.m, m = {...(doc.models[n] || {})};
+    tr.querySelectorAll("input[data-k]").forEach(el => {
+      const v = num(el), k = el.dataset.k;
+      if (k === "fpl") { if (v == null) delete per[n]; else per[n] = v; }
+      else if (v == null) delete m[k]; else m[k] = v;
+    });
+    if (Object.keys(m).length) doc.models[n] = m; else delete doc.models[n];
+  });
+  if (!Object.keys(per).length) delete doc.tracks[track];
+  document.querySelectorAll("#fuelform [data-d]").forEach(el => {
+    const k = el.dataset.d;
+    const v = el.type === "checkbox" ? (el.checked || null) : el.tagName === "SELECT" ? (el.value === "middle" ? null : el.value) : num(el);
+    if (v == null) delete doc.defaults[k]; else doc.defaults[k] = v;
+  });
+  if (bad) { fuelNote("Some values aren't numbers (marked red): not saved.", "bad"); return; }
+  try {
+    const r = await api("/api/fuel-config", {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify({doc, base: fuel.version})});
+    const res = await r.json();
+    if (r.ok) { fuelDirty = false; fuelMsg = ["Saved: the agents pick it up within 30 s.", "good"]; fuel = null; app.innerHTML = ""; await loadFuel(); }
+    else if (r.status === 409) { fuelDirty = false; fuelMsg = [`${res.error}. Your changes were not saved.`, "bad"]; fuel = null; app.innerHTML = ""; await loadFuel(); }
+    else fuelNote(`Not saved: ${res.error || r.status}`, "bad");
+  } catch (e) { if (e.message !== "key") fuelNote("Not saved: can't reach the hub.", "bad"); }
+}
+
+if (!KEY) askKey(); else start();
 </script>
 </body>
 </html>

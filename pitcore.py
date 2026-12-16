@@ -323,8 +323,12 @@ class CarState:
 # event log
 # ---------------------------------------------------------------------------
 class EventLog:
-    def __init__(self, path=None):
+    """Every event the tracker logs: kept in memory, optionally appended to a file, and
+    optionally handed to ``sink`` (teamdash: the agent's queue to the hub)."""
+
+    def __init__(self, path=None, sink=None):
         self.path = path
+        self.sink = sink
         self.f = open(path, "a", encoding="utf-8") if path else None
         self.events = []
 
@@ -333,6 +337,8 @@ class EventLog:
         if self.f:
             self.f.write(json.dumps(ev, ensure_ascii=False) + "\n")
             self.f.flush()
+        if self.sink:
+            self.sink(ev)
 
     def close(self):
         if self.f:
@@ -406,6 +412,55 @@ class Tracker:
                             "config": self.cfg.defaults,
                             "unknown_cars": sorted(self.unknown_cars),
                             "cars": [self._car_meta(c) for c in self.cars.values()]})
+
+    def update_config(self, cfg: Config):
+        """A new config during the session (teamdash: edited on the dashboard).
+
+        Cars that had no config get their fuel/lap and tank now; if the green flag has passed,
+        their fuel is unknown until their next stop (as for a race joined late). Cars whose
+        fuel/lap changed start again from the new number (what they learned is dropped).
+        Changed defaults (reserve, fill rate, ...) apply from the next prediction."""
+        self.cfg = cfg
+        if self.meta is None:
+            return
+        player_idx = next((c.idx for c in self.cars.values() if c.is_player), None)
+        for idx, car in self.cars.items():
+            d = self.meta.drivers.get(idx)
+            if d is None:
+                continue
+            ccfg, key = cfg.lookup(d.get("CarScreenName"), d.get("CarPath"), d.get("CarScreenNameShort"))
+            if ccfg is None:
+                continue                          # dropped from the config: keep what it had
+            fpl = parse_num(ccfg.get("fuel_per_lap"))
+            before = (car.cfg_key, car.fpl_cfg, car.tank, car.fill_rate)
+            if car.cfg_key is None or fpl != car.fpl_cfg:
+                car.fpl = car.fpl_cfg = fpl
+            car.cfg_key = key
+            car.fill_rate = parse_num(ccfg.get("fill_rate_lps"))
+            self._set_tank(car, d, ccfg, self.meta, player_idx)
+            assumed = self._assume_start_fuel(car)
+            if (car.cfg_key, car.fpl_cfg, car.tank, car.fill_rate) != before:
+                self.log.write({"type": "config_change", "t": r3(self.prev_t), "car": idx,
+                                "new": before[0] is None, "fpl": car.fpl, "tank": r3(car.tank),
+                                "fill_rate": car.fill_rate, "assumed_start_fuel": assumed})
+        self.unknown_cars = {c.car for c in self.cars.values() if c.cfg_key is None}
+
+    def _assume_start_fuel(self, car: CarState):
+        """Fuel data that arrives after the green flag, for a car that hasn't stopped yet: start it
+        as the green flag would have (full tank or start_fuel, minus the formation lap), less what
+        it has burned since at the green-flag rate. Only when this tracker saw the start."""
+        if (not self.race_started or self.joined_late or car.stops or car.fuel_base is not None
+                or not car.tank or not car.fpl or car.progress is None or car.phase == "reset"):
+            return None
+        start = self.cfg.defaults.get("start_fuel", "full")
+        base = car.tank if str(start).lower() == "full" else min(car.tank, float(start))
+        form = float(self.cfg.defaults.get("formation_fuel_l") or 0)
+        if not form:
+            form = float(self.cfg.defaults.get("formation_fuel_laps") or 0) * car.fpl
+        car.fuel_base = base - form
+        car.fuel_used = car.fuel_used_vrs = max(0.0, car.progress) * car.fpl
+        car.stint_full = str(start).lower() == "full"
+        return r3(car.fuel_now)
 
     def _set_tank(self, car, d, ccfg, meta, player_idx):
         """Usable fuel = physical tank x this event's BoP fuel limit.

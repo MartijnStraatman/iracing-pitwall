@@ -7,6 +7,9 @@
 One team car, two drivers (Jim, Bas) who swap at every stop. Each driver's "PC" only sees
 what iRacing would show it: the car's fuel only while that driver is in the car.
 A collision on lap 15 makes the car ~5% thirstier for the rest of the race.
+
+With the field on (--live, or run(field=True)) the opponents make their own fuel stops and each
+agent runs the opponents' pit-stop predictor on DEMO_FUEL (the Mercedes is left out on purpose).
 """
 from __future__ import annotations
 
@@ -20,7 +23,9 @@ import threading
 import time
 
 from agent import HubClient, TeamAgent
+from fieldwatch import FieldWatcher
 from hub import Hub, serve
+from pitcore import evaluate, summarize
 
 TRACK_M = 4226.0
 TEAM = 3
@@ -31,13 +36,28 @@ RACE_S = 3 * 3600
 GREEN_T = 30.0
 CAUTION = (5400.0, 5700.0)
 PIT_IN, PIT_OUT, STALL = 0.955, 0.035, 0.985
+TRACK = "Misano World Circuit - GP"
+TEAM_MODEL = "Ferrari 296 GT3"
+# opponents: idx, lap s, model, tank, BoP fuel limit, VRS fuel/lap, true factor (field on)
+OPPONENTS = [(1, 94.6, "Porsche 911 GT3 R (992)", 100.0, 1.00, 2.70, 1.00),
+             (2, 95.4, "BMW M4 GT3", 100.0, 0.95, 2.80, 0.97),            # saves fuel
+             (4, 97.2, "Ferrari 296 GT3", 104.0, 1.00, 2.76, 1.03),       # thirsty
+             (5, 98.5, "Mercedes-AMG GT3 2020", 106.0, 1.00, 2.78, 1.00)]  # not in DEMO_FUEL
+# the fake race has no formation lap, and its teams make their last stop as late as possible
+DEMO_FUEL = {"defaults": {"fill_rate_lps": FILL_RATE, "reserve_laps": 0.3, "formation_fuel_laps": 0,
+                          "final_stop_guess": "latest"},
+             "models": {"Porsche 911 GT3 R (992)": {"tank_l": 100}, "BMW M4 GT3": {"tank_l": 100},
+                        "Ferrari 296 GT3": {"tank_l": 104}},
+             "tracks": {TRACK: {"Porsche 911 GT3 R (992)": 2.70, "BMW M4 GT3": 2.80, "Ferrari 296 GT3": 2.76}}}
 
 
 class Car:
-    def __init__(self, idx, lap_s, fpl, team=False):
+    def __init__(self, idx, lap_s, fpl, team=False, model=TEAM_MODEL, tank=TANK, fuel_pct=1.0):
         self.idx, self.lap_s, self.fpl, self.team = idx, lap_s, fpl, team
+        self.model, self.fuel_pct = model, fuel_pct
+        self.tank = tank * fuel_pct
         self.progress = -0.003 * idx
-        self.fuel = TANK
+        self.fuel = self.tank
         self.state = "track"
         self.stall_left = 0.0
         self.target = TANK
@@ -59,13 +79,16 @@ class Car:
 
 
 class TeamRace:
-    def __init__(self, seed=3):
+    def __init__(self, seed=3, field=False):
         self.rng = random.Random(seed)
+        self.rng_field = random.Random(seed + 100)        # opponents' stops: the team's race stays the same
+        self.field = field                                # opponents make fuel stops
         self.t = 0.0
         self.state = 3
         self.pace = {"Jim": 96.2, "Bas": 95.8}            # each driver's own pace
-        self.cars = [Car(1, 94.6, 2.7), Car(2, 95.4, 2.7), Car(TEAM, 96.0, 2.76, team=True),
-                     Car(4, 97.2, 2.7), Car(5, 98.5, 2.7)]
+        opp = [Car(i, lap_s, vrs * f if field else 2.7, model=model, tank=tank, fuel_pct=pct)
+               for i, lap_s, model, tank, pct, vrs, f in OPPONENTS]
+        self.cars = opp[:2] + [Car(TEAM, 96.0, 2.76, team=True)] + opp[2:]
         self.team = self.cars[2]
         self.driver = 0                         # index into DRIVERS
         self.team_inc = 0
@@ -137,15 +160,18 @@ class TeamRace:
                     if c.team:
                         self.finished = True
                     continue
-            if c.team and c.state == "track" and crossed(0.80) and not self.checkered:
+            if (c.team or self.field) and c.state == "track" and crossed(0.80) and not self.checkered:
                 self._decide(c)
             if c.state == "track" and c.plan_pit and crossed(PIT_IN):
                 c.state = "lane_in"
             elif c.state == "lane_in" and crossed(STALL):
                 c.state, c.plan_pit = "stall", False
                 need = (self._laps_to_finish(c) + 1.0) * c.fpl
-                c.target = TANK if need > TANK else max(c.fuel, need)
+                c.target = c.tank if need > c.tank else max(c.fuel, need)
                 fuel_in = c.fuel
+                if not c.team:                                        # an opponent: fuel (+ tyres)
+                    c.stall_left = max((c.target - c.fuel) / FILL_RATE, 22.0) + 1.0 + self.rng_field.uniform(0, 0.6)
+                    continue
                 self.driver = 1 - self.driver                         # driver swap
                 self.repair_s = 0.0
                 c.stall_left = max((c.target - c.fuel) / FILL_RATE, 22.0) + 6.0 + self.rng.uniform(0, 2)
@@ -190,10 +216,11 @@ class View:
                 drivers.append({"CarIdx": c.idx, "UserName": name, "UserID": uid,
                                 "TeamName": "BP-Racing" if c.team else f"Team {c.idx}",
                                 "CarNumber": "10" if c.team else str(20 + c.idx),
-                                "CarScreenName": "Ferrari 296 GT3", "CarClassShortName": "GT3"})
+                                "CarScreenName": c.model, "CarClassShortName": "GT3", "CarClassColor": 0xffda59,
+                                "CarClassMaxFuelPct": f"{c.fuel_pct:.3f} %"})
             return {"DriverCarIdx": TEAM, "DriverUserID": self.uid, "DriverCarFuelMaxLtr": "104.000",
                     "DriverCarMaxFuelPct": "1.000 %", "Drivers": drivers}
-        simple = {"SessionTime": r.t, "SessionNum": 0, "SessionState": r.state,
+        simple = {"SessionTime": r.t, "SessionNum": 0, "SessionState": r.state, "PlayerCarIdx": TEAM,
                   "SessionFlags": 0x4000 if r.caution else 0,
                   "SessionTimeRemain": max(0.0, r.time_left()) if r.t >= GREEN_T else float(RACE_S),
                   "SessionLapsRemainEx": 32767,
@@ -221,16 +248,23 @@ class View:
                 arr[i] = c.last_lap
             elif key == "CarIdxBestLapTime":
                 arr[i] = c.best
+            elif key == "CarIdxTrackSurface":
+                arr[i] = 1 if c.state == "stall" else 3           # in pit stall / on track
+            elif key == "CarIdxTireCompound":
+                arr[i] = 0
         if key.startswith("CarIdx"):
             return arr
         raise KeyError(key)
 
 
-def run(fast=True, speed=20.0, data_dir="sim_hub_data", port=8765, key="demo", http=False):
+def run(fast=True, speed=20.0, data_dir="sim_hub_data", port=8765, key="demo", http=False, field=False):
     shutil.rmtree(data_dir, ignore_errors=True)
-    race = TeamRace()
+    race = TeamRace(field=field)
     hub = Hub(key, data_dir)
+    if field:
+        hub.set_fuel(DEMO_FUEL)
     agents = [(TeamAgent(name), View(race, uid)) for uid, name in DRIVERS]
+    watchers = [FieldWatcher(a.name, a.agent_id) if field else None for a, _ in agents]
     srv = None
     if not fast or http:
         srv = serve(hub, port=port)
@@ -239,23 +273,56 @@ def run(fast=True, speed=20.0, data_dir="sim_hub_data", port=8765, key="demo", h
     dt = 0.1
     t0 = time.time()
     end_t = None
+    cfg_at = -1e9
     while race.t < RACE_S + 900 and (end_t is None or race.t < end_t):
         if race.finished and end_t is None:
             end_t = race.t + 3.0                                   # let the last lap record go out
         race.step(dt)
+        fetch = not clients and race.t - cfg_at >= 30             # like the HubClient: every 30 s
         for i, (agent, view) in enumerate(agents):
             msgs = agent.tick(view, race.t)
+            w = watchers[i]
+            if w:
+                # the fuel data: through the HubClient over HTTP, else straight from the hub
+                fc = None
+                if clients:
+                    clients[i].track = w.track
+                    fc = clients[i].fuel_config
+                elif w.track and (fetch or w.cfg_version is None):
+                    fc = hub.fuel_for(w.track)
+                if fc and fc[0] != w.cfg_version:
+                    w.set_config(fc[1], fc[0])
+                msgs += w.tick(view, race.t, agent.driving)
             if clients:
                 clients[i].send(msgs)
             else:
                 hub.push(msgs)
+        if fetch:
+            cfg_at = race.t
         if not fast:
             lag = race.t / speed - (time.time() - t0)
             if lag > 0:
                 time.sleep(lag)
+    for i, w in enumerate(watchers):
+        if w:
+            msgs = w.close("sim_end")
+            clients[i].send(msgs) if clients else hub.push(msgs)
     if clients:
-        time.sleep(3)
+        for c in clients:
+            c.drain(10)
+        time.sleep(1)
     return race, hub, srv
+
+
+def check_field(hub):
+    """How good the opponents' stop predictions were (fuel stops under green, as the Field tab's tiles)."""
+    sess = hub.field.get()
+    s = summarize(evaluate(sess.events())) if sess else {"n": 0}
+    if not s.get("n"):
+        print("opponents: no scored predictions")
+        return
+    print(f"opponents: {s['n']} predictions of fuel stops scored, mean error {s['mae']:.2f} laps "
+          f"(bias {s['bias']:+.2f}), exact lap {s['exact_lap']:.0%}, within 1 lap {s['within_1']:.0%}")
 
 
 def check(race, hub):
@@ -291,14 +358,19 @@ def main():
     ap.add_argument("--speed", type=float, default=20.0)
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--http", action="store_true", help="fast run, but agents talk to the hub over HTTP")
+    ap.add_argument("--field", action="store_true", help="opponents make fuel stops and the agents predict them "
+                                                         "(always on with --live)")
     args = ap.parse_args()
     if args.live:
         print(f"open http://localhost:{args.port}/?key=demo  (race runs {args.speed:g}x real time, Ctrl+C to stop)")
     try:
-        race, hub, srv = run(fast=not args.live, speed=args.speed, port=args.port, http=args.http)
+        race, hub, srv = run(fast=not args.live, speed=args.speed, port=args.port, http=args.http,
+                             field=args.live or args.field)
     except KeyboardInterrupt:
         return
     check(race, hub)
+    if args.live or args.field:
+        check_field(hub)
     if args.live and srv:
         print("race finished - dashboard stays up, Ctrl+C to stop")
         try:

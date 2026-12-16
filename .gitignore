@@ -3,6 +3,7 @@ __pycache__/
 .venv/
 hub_data/
 sim_hub_data/
+sim_field_data/
 .DS_Store
 Thumbs.db
 .idea/

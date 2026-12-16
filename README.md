@@ -1,7 +1,9 @@
 # iracing-pitwall – iRacing team dashboard
 
 A live view of your team car for every teammate: who's driving, fuel, fuel per lap, when to
-box, how much to add, stints, pit stops and lap times per driver.
+box, how much to add, stints, pit stops and lap times per driver. And of the opponents: when
+every other car will pit, worked out from its fuel, with a report that scores every prediction
+against the real stop.
 
 Built for driver swaps. iRacing only gives the car's fuel to the PC of the driver who is in
 the car, so whoever is driving feeds the fuel data. The moment you hand over, your teammate's
@@ -25,11 +27,14 @@ PC takes over by itself, and everyone keeps seeing the same picture.
 - **agent.py** runs on every teammate's PC next to iRacing. It works out from the session info
   whether you are the one in the car; if so it also sends the fuel, incidents and damage.
   Everything else (position, lap times, pit lane, race clock) every agent sends, so the
-  dashboard keeps going if one PC drops out.
+  dashboard keeps going if one PC drops out. Every agent also runs the opponents' pit-stop
+  predictor (below) and sends its predictions.
 - **hub.py** runs on one PC. It merges what the agents send into one picture of the car,
-  works out the fuel plan, saves laps and stops to `hub_data/` (a restarted hub carries on
-  where it was) and serves the dashboard. Plain Python, no extra packages, almost no CPU.
-- The **dashboard** refreshes every second.
+  works out the fuel plan, saves laps, stops and predictions to `hub_data/` (a restarted hub
+  carries on where it was), keeps the fuel data and serves the dashboard. Plain Python, no
+  extra packages, almost no CPU.
+- The **dashboard** refreshes by itself: the team car every second, the field every 2 seconds,
+  the report every 10 seconds. It has four tabs: *Team car*, *Field*, *Report*, *Fuel data*.
 
 ## Install (every teammate)
 
@@ -121,9 +126,14 @@ cluster (manifests for Talos + the Tailscale operator included) see
    switches by itself at every driver swap. Starting late is fine.
 3. **Dashboard** - open `http://100.101.102.103:8765/?key=bp10-misano` in any browser
    (on the hub PC: `http://localhost:8765/?key=bp10-misano`).
+4. **Fuel data** - once the agents are in the session, open the *Fuel data* tab: it lists the
+   car models in the session. Fill in each one's fuel per lap at this track (the VRS number)
+   and its tank, and save. The agents pick it up within 30 seconds, also during the race.
+   Tanks are kept for every track, so after a few races only the fuel per lap is new.
 
 Practice, qualifying and race are kept apart. The dashboard follows the newest session by
-itself; earlier sessions of the last 12 hours stay clickable at the top.
+itself; earlier sessions of the last 12 hours stay clickable at the top. The tab you are on is
+in the address (`#field`, `#report`), so a second screen can stay on the field.
 
 ## What you see
 
@@ -151,15 +161,60 @@ How the numbers are made:
   estimate from the last fuel reading (shown as `~`) until the next pit stop, and a red banner
   names whose agent to check.
 
+## Opponents' pit stops
+
+iRacing doesn't show other cars' fuel. The agents estimate it for every car: from its fuel per
+lap (the VRS number in the fuel data), how far it has driven, and how long it stood in its pit
+box (stall time × refuel speed = fuel added). From that they predict each car's next stop and
+its window, and score every prediction against the real stop. This is pitpredict's model,
+now part of teamdash.
+
+Stall times must be timed to a tenth of a second, which only works next to iRacing, so every
+agent runs the model itself and sends its results to the hub. The dashboard shows one agent's
+picture (one that saw the green flag); when that PC goes quiet, it switches to another.
+
+- **Field** tab (refreshes every 2 s): how good the predictions have been so far, and the field:
+  each car's fuel estimate, next stop, window and laps to go, and how far off the predictions
+  of its last stop were 10, 5 and 1 laps before. Our class is shown by default; the buttons
+  switch class. A car marked *known after a stop* could not be estimated yet, e.g.
+  because the agents started after the green flag. Below: the latest stops.
+- **Report** tab (every 10 s): the scoring in full: per type of stop, per how far ahead,
+  per car, every stop, a fuel check on our own car (estimated against real fuel at the line,
+  over every driver's laps) and per car a chart of the predicted stop lap and window. It
+  grows during the race; after the flag it is the final report. *download the events* gives
+  the raw events for pitpredict's `analyze.py`.
+- **Team car** tab: *Rivals in our class*, two positions ahead and two behind, with their next stop.
+- **Fuel data** tab: fuel per lap per track and tank per car model (see *Race day*), plus the
+  model's settings (reserve, fill rate, caution burn, formation lap, last stop: middle or
+  latest of the window, and *Track practice* to predict in practice and warm-up too;
+  qualifying never). Car models without fuel data get their stops recorded but not
+  predicted; the agents print `field: no fuel data for ...`.
+
+Old pitpredict config files can be loaded into the hub once:
+```
+uv run agent.py --hub http://100.101.102.103:8765 --key bp10-misano --import-fuel spa_gt3.yaml --track "Circuit de Spa-Francorchamps - Grand Prix Pits"
+```
+Tanks go to the car models, fuel per lap to that track (without `--track`: the track of the
+hub's current session). `--no-field` turns the predictor off on that PC.
+
 ## Try it without iRacing
 
 ```
 uv run simulate_team.py --live --speed 20
 ```
 and open `http://localhost:8765/?key=demo`: a 3-hour race at Misano, two drivers who swap at
-every stop, and a collision on lap 15 that makes the car thirstier. Without `--live` it runs
-the whole race in a few seconds and checks the hub's laps, stops and fuel against the
-simulated truth; `--http` does the same with the agents talking to the hub over HTTP.
+every stop, and a collision on lap 15 that makes the car thirstier. Four opponents make their
+own fuel stops (one is a car model without fuel data), so the Field and Report tabs fill too.
+Without `--live` it runs the whole race in a few seconds and checks the hub's laps, stops and
+fuel against the simulated truth (`--field` adds the opponents); `--http` does the same with
+the agents talking to the hub over HTTP.
+
+```
+uv run simulate_field.py
+```
+runs pitpredict's own test race through the predictor and the hub: a 110-minute multiclass
+race with a caution, a fuel saver, a thirsty car, a retirement and a car model without fuel
+data. It prints how good the predictions were.
 
 ## Settings (hub.py)
 
@@ -179,8 +234,11 @@ simulated truth; `--http` does the same with the agents talking to the hub over 
   driving. In your first team practice, check that the agent says `you are DRIVING` when you're
   in the car and `you are crew` when your teammate is.
 - Everyone who drives must run the agent: iRacing gives the fuel only to the driver's PC.
-- Team car(s) only. For opponents' stops use pitpredict.
-- `hub_data/` keeps every session; delete old files whenever you like.
+- The opponents' predictor is pitpredict's model, but running it in the agents is new. In the
+  first team session, check on the Field tab that our car is marked *(us)* on every PC and
+  that the fill rate and the stops look right.
+- `hub_data/` keeps every session (the predictions take a few MB per race); delete old files
+  whenever you like.
 
 ## Development
 
@@ -190,7 +248,10 @@ uv run python -m unittest discover -s tests -v
 ```
 The tests run a simulated 3-hour team race through the real agents and hub and check laps,
 fuel, pit stops, the fuel plan, the team key, restarts, a driver's PC dropping out and the
-HTTP path. `CLAUDE.md` has the design notes for working on the code with Claude Code.
+HTTP path. For the opponents' predictor they check that the hub stores exactly what
+pitpredict's model logs, the report's numbers, two agents and switching between them, fuel
+data edited during the race, and the endpoints. `CLAUDE.md` has the design notes for working
+on the code with Claude Code.
 
 ## Files
 
@@ -199,8 +260,13 @@ HTTP path. `CLAUDE.md` has the design notes for working on the code with Claude 
 | `agent.py` | runs next to iRacing on every teammate's PC |
 | `hub.py` | collects, saves, serves the dashboard |
 | `teamcore.py` | merges the agents' data: laps, stints, stops, fuel plan |
+| `pitcore.py` | pitpredict's model of the opponents' fuel and stops |
+| `fieldwatch.py` | runs that model in the agent and sends its results |
+| `fieldstore.py` | on the hub: the predictions per agent, the fuel data |
+| `fieldreport.py` | on the hub: the report's numbers |
 | `dashboard.html` | the dashboard page |
 | `simulate_team.py` | fake team race for testing |
+| `simulate_field.py` | pitpredict's fake multiclass race for testing the predictor |
 | `kustomization.yaml`, `k8s/` | run the hub on Kubernetes (`k8s/README.md`) |
 | `tests/` | simulation-based tests |
 | `CLAUDE.md` | design notes for Claude Code |

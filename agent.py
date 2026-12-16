@@ -9,6 +9,10 @@ goes quiet on fuel and your teammate's PC takes over automatically - nothing to 
 
 Every agent (driving or not) also sends what everyone can see: position, laps, pit road,
 lap times and the race clock, so the dashboard keeps working if one PC drops out.
+
+It also runs the opponents' pit-stop predictor (fieldwatch.py, pitpredict's model) on the
+fuel data from the hub, and sends the hub its predictions (dashboard: Field and Report).
+--no-field turns that off. --import-fuel sends a pitpredict config file's fuel data to the hub.
 """
 from __future__ import annotations
 
@@ -23,7 +27,10 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+
+from fieldwatch import FieldWatcher
 
 FLAG_CAUTION = 0x4000 | 0x8000
 STATE_RACING = 4
@@ -69,6 +76,7 @@ class TeamAgent:
         self.recent = {}               # car idx -> recent distinct lap times (public)
         self.last_seen_lap = {}
         self.green_t = None
+        self.driving = False           # this PC's user is in the car (set every tick)
 
     def _reset_laps(self):
         self.prev_lc = None
@@ -128,6 +136,7 @@ class TeamAgent:
         # because a crew member's PC reads 0 fuel and is never on track
         ids_match = my_id is not None and me.get("UserID") is not None and me.get("UserID") == my_id
         driving = ids_match or (on_track and (fuel or 0) > 0)
+        self.driving = driving
         role = "driver" if driving else "crew"
 
         pct = _get(ir, "CarIdxLapDistPct")
@@ -296,17 +305,49 @@ class TeamAgent:
         return self._stamp(m, role, int(wi.get("SubSessionID") or 0), int(_get(ir, "SessionNum", 0)), car, wall)
 
 
+RELIABLE = ("lap", "pit", "fev")      # never dropped while the hub is away (up to the caps below)
+MAX_TEAM_BACKLOG = 500
+MAX_FIELD_BACKLOG = 50_000            # ~7,000 predictions per race; ~300 bytes each
+MAX_BATCH = 500                       # reliable messages per post (the hub takes 1 MB)
+CONFIG_EVERY_S = 30.0
+
+
+def cap_backlog(reliable):
+    """Keep the newest messages of each kind within its cap, in their order (the hub relies on it)."""
+    drop_team = max(0, sum(1 for m in reliable if m["type"] != "fev") - MAX_TEAM_BACKLOG)
+    drop_field = max(0, sum(1 for m in reliable if m["type"] == "fev") - MAX_FIELD_BACKLOG)
+    out = []
+    for m in reliable:
+        if m["type"] == "fev" and drop_field:
+            drop_field -= 1
+        elif m["type"] != "fev" and drop_team:
+            drop_team -= 1
+        else:
+            out.append(m)
+    return out
+
+
 class HubClient:
     """Sends messages to the hub from a background thread; never blocks the telemetry loop.
-    If the hub is unreachable, lap records are kept and resent; old snapshots are dropped."""
+    If the hub is unreachable, laps, pit events and the predictor's events are kept and resent;
+    old snapshots and field tables are dropped. Also fetches the fuel data for ``track`` every
+    30 s; the newest is in ``fuel_config`` as (version, config)."""
 
     def __init__(self, hub_url, key, timeout=3.0):
-        self.url = hub_url.rstrip("/") + "/api/push"
+        self.base = hub_url.rstrip("/")
+        self.url = self.base + "/api/push"
         self.key = key
         self.timeout = timeout
         self.q = queue.Queue()
         self.ok = None
         self.sent = 0
+        self._queued = 0               # messages handed to send() ...
+        self._done = 0                 # ... and those sent (or dropped as outdated)
+        self._count = threading.Lock()
+        self.track = None
+        self.fuel_config = None
+        self._cfg_track = None
+        self._cfg_at = -1e9
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
@@ -316,7 +357,16 @@ class HubClient:
         self._stop.set()
         self._thread.join(timeout)
 
+    def drain(self, timeout=3.0):
+        """Wait (up to timeout) until everything handed to send() has been sent."""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end and self._done < self._queued:
+            time.sleep(0.1)
+        return self._done >= self._queued
+
     def send(self, msgs):
+        with self._count:
+            self._queued += len(msgs)
         for m in msgs:
             self.q.put(m)
 
@@ -327,20 +377,43 @@ class HubClient:
         with urllib.request.urlopen(req, timeout=self.timeout) as r:
             return r.status == 200
 
+    def _fetch_config(self):
+        track = self.track
+        if not track or (track == self._cfg_track and time.monotonic() - self._cfg_at < CONFIG_EVERY_S):
+            return
+        self._cfg_at = time.monotonic()
+        headers = {"X-Team-Key": self.key}
+        if self.fuel_config and track == self._cfg_track:
+            headers["If-None-Match"] = f'"{self.fuel_config[0]}"'
+        req = urllib.request.Request(f"{self.base}/api/fuel-config?track={urllib.parse.quote(track)}", headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                data = json.loads(r.read())
+            self.fuel_config = (data["version"], data["config"])
+            self._cfg_track = track
+        except urllib.error.HTTPError as e:
+            if e.code == 304:
+                self._cfg_track = track
+        except (urllib.error.URLError, OSError, TimeoutError, ValueError, KeyError):
+            pass
+
     def _run(self):
         backlog = []
         while not self._stop.is_set():
+            self._fetch_config()
             try:
-                backlog.append(self.q.get(timeout=0.5))
+                backlog.append(self.q.get(timeout=0.5) if not backlog else self.q.get_nowait())
             except queue.Empty:
                 pass
             while not self.q.empty():
                 backlog.append(self.q.get_nowait())
             if not backlog:
                 continue
-            laps = [m for m in backlog if m["type"] in ("lap", "pit")]      # never dropped
-            snaps = [m for m in backlog if m["type"] == "snap"][-2:]     # only the newest matter
-            batch = laps + snaps
+            before = len(backlog)
+            reliable = [m for m in backlog if m["type"] in RELIABLE]          # never dropped
+            snaps = [m for m in backlog if m["type"] == "snap"][-2:]         # only the newest matter
+            fields = [m for m in backlog if m["type"] in ("field", "cars")][-1:]
+            batch = reliable[:MAX_BATCH] + snaps + fields
             try:
                 ok = self._post(batch)
             except urllib.error.HTTPError as e:
@@ -354,10 +427,50 @@ class HubClient:
                 self.ok = ok
             if ok:
                 self.sent += len(batch)
-                backlog = []
+                backlog = reliable[MAX_BATCH:]
             else:
-                backlog = laps[-500:] + snaps
+                backlog = cap_backlog(reliable) + snaps + fields
                 self._stop.wait(1.0)
+            with self._count:
+                self._done += before - len(backlog)
+
+
+def import_fuel(hub_url, key, path, track=None):
+    """Send the fuel data of a pitpredict config file (YAML) to the hub: tank sizes per car
+    model, fuel/lap for `track` (default: the hub's current session) and the settings."""
+    import yaml                      # comes with pyirsdk
+
+    from fieldstore import DEFAULT_SPEC
+    with open(path, encoding="utf-8") as f:
+        data = yaml.safe_load(f) or {}
+    base, headers = hub_url.rstrip("/"), {"X-Team-Key": key, "Content-Type": "application/json"}
+    with urllib.request.urlopen(urllib.request.Request(base + "/api/fuel-config", headers=headers), timeout=5) as r:
+        cur = json.loads(r.read())
+    track = track or (cur.get("session") or {}).get("track")
+    if not track:
+        return "no --track given, and the hub has no current session to take the track from"
+    doc = cur["doc"]
+    for k, v in (data.get("defaults") or {}).items():
+        if k in DEFAULT_SPEC and v is not None:
+            doc["defaults"][k] = v
+    n = 0
+    for car, c in (data.get("cars") or {}).items():
+        c = c or {}
+        model = {k: c[k] for k in ("tank_l", "usable_l", "fill_rate_lps") if c.get(k) is not None}
+        if model:
+            doc["models"].setdefault(car, {}).update(model)
+        if c.get("fuel_per_lap") is not None:
+            doc["tracks"].setdefault(track, {})[car] = c["fuel_per_lap"]
+            n += 1
+    req = urllib.request.Request(base + "/api/fuel-config", method="PUT", headers=headers,
+                                 data=json.dumps({"doc": doc, "base": cur["version"]}).encode("utf-8"))
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            version = json.loads(r.read())["version"]
+    except urllib.error.HTTPError as e:
+        return f"hub refused the fuel data: {json.loads(e.read()).get('error', e.code)}"
+    print(f"fuel data sent: {n} car models with fuel/lap for {track!r} (version {version})")
+    return None
 
 
 def main():
@@ -367,13 +480,21 @@ def main():
     ap.add_argument("--name", default=os.environ.get("USERNAME") or os.environ.get("USER") or "me",
                     help="your name on the dashboard")
     ap.add_argument("--hz", type=float, default=10.0, help="telemetry reads per second")
+    ap.add_argument("--no-field", action="store_true", help="don't run the opponents' pit-stop predictor")
+    ap.add_argument("--import-fuel", metavar="YAML",
+                    help="send the fuel data of a pitpredict config file to the hub, then exit")
+    ap.add_argument("--track", help="with --import-fuel: the track (as iRacing names it) the fuel/lap "
+                                    "numbers are for; default: the hub's current session")
     args = ap.parse_args()
+    if args.import_fuel:
+        return import_fuel(args.hub, args.key, args.import_fuel, args.track)
     try:
         import irsdk
     except ImportError:
         sys.exit("pyirsdk is not installed: uv sync")
     client = HubClient(args.hub, args.key)
     agent = TeamAgent(args.name)
+    field = None if args.no_field else FieldWatcher(args.name, agent.agent_id)
     ir = irsdk.IRSDK()
     connected = False
     last_role = None
@@ -384,6 +505,8 @@ def main():
                 if connected:
                     print("iRacing closed, waiting…")
                     connected = False
+                    if field:
+                        client.send(field.close("disconnected"))
                     ir.shutdown()
                 ir.startup()
                 time.sleep(1)
@@ -391,12 +514,25 @@ def main():
             if not connected:
                 print("connected to iRacing")
                 connected = True
+            now = time.time()
             ir.freeze_var_buffer_latest()
             try:
-                msgs = agent.tick(ir, time.time())
+                msgs = agent.tick(ir, now)
+                if field:
+                    msgs += field.tick(ir, now, agent.driving)
             finally:
                 ir.unfreeze_var_buffer_latest()
             client.send(msgs)
+            if field:
+                client.track = field.track
+                fc = client.fuel_config
+                if fc and fc[0] != field.cfg_version:
+                    field.set_config(fc[1], fc[0])
+                    print(f"field: fuel data version {fc[0]} from the hub "
+                          f"({len(fc[1].get('cars', {}))} car models for this track)")
+                for line in field.notices:
+                    print(line)
+                field.notices.clear()
             for m in msgs:
                 if m["type"] == "snap" and m["role"] != last_role:
                     last_role = m["role"]
@@ -405,7 +541,10 @@ def main():
             time.sleep(1.0 / args.hz)
     except KeyboardInterrupt:
         pass
+    if field:
+        client.send(field.close("stopped"))
+        client.drain()
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
