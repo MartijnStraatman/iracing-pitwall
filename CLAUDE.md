@@ -23,7 +23,7 @@ The hub is meant to run on a home-lab Kubernetes cluster (3× NUC, Talos Linux) 
 | `simulate_team.py` | Deterministic fake 3 h Misano race (seed 3): two drivers swapping at every stop, collision on lap 15 (+5 % fuel), a caution. Drives real `TeamAgent`s through a fake irsdk view per teammate. `--live` serves the dashboard (with the field), `--http` goes through `HubClient`, `--field` adds four opponents that make fuel stops (one car model without fuel data) and `FieldWatcher`s. |
 | `simulate_field.py` | pitpredict's `simulate.py` FakeIR (110-min multiclass race, seed 7, practice and qualifying first) through `FieldWatcher` and the hub. |
 | `tests/` | `unittest` suite on top of the simulators (full race vs truth, fuel plan, key, restart, PC drop-out, pit-event gating, HTTP path; `test_field.py`: parity with a plain pitcore loop, report, two agents, primary failover, fuel data during the race, endpoints). |
-| `kustomization.yaml`, `k8s/` | Kubernetes deployment: kustomize-generated ConfigMap with the hub's files (`hub.py`, `teamcore.py`, `fieldstore.py`, `fieldreport.py`, `pitcore.py`, `dashboard.html`), stock `python:3.13-slim`, PVC, Service annotated for the Tailscale operator. Runbook: `k8s/README.md`. |
+| `kustomization.yaml`, `k8s/` | Kubernetes deployment: kustomize-generated ConfigMap with the hub's files (`hub.py`, `teamcore.py`, `fieldstore.py`, `fieldreport.py`, `pitcore.py`, `dashboard.html`), stock `python:3.13-slim`, PVC, Service; `k8s/ingress.yaml` (applied on its own, not in the kustomization) puts it on the tailnet as the HTTPS device `teamdash-hub` (Tailscale Ingress). Runbook: `k8s/README.md`. |
 
 ## Commands
 

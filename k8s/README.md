@@ -1,12 +1,14 @@
 # Run the hub on a Kubernetes home lab (Talos)
 
 The hub runs in the cluster day and night and shows up in your tailnet as its own device,
-`teamdash`, with its own 100.x address. You share that one device with your teammates. Your
-gaming PC only runs the agent, so a reboot or crash there doesn't take the dashboard down.
+`teamdash-hub`, with HTTPS: `https://teamdash-hub.<your tailnet>.ts.net`. You share that one
+device with your teammates. Agents and browsers check its certificate before they send the
+team key, so the key never travels unencrypted. Your gaming PC only runs the agent, so a
+reboot or crash there doesn't take the dashboard down.
 
 ```
   your PC    iRacing + agent ──┐
-  Bas's PC   iRacing + agent ──┼── tailnet ──> teamdash  100.x.y.z:8765
+  Bas's PC   iRacing + agent ──┼── tailnet ──> teamdash-hub  (HTTPS, port 443)
   browsers / phones ───────────┘               (Tailscale proxy pod)
                                                    │
                                              Service teamdash-hub :8765
@@ -23,7 +25,8 @@ What's here:
 | `namespace.yaml` | namespace `teamdash`, Pod Security `restricted` |
 | `pvc.yaml` | 1 Gi volume for the saved laps, stops, predictions and fuel data (default StorageClass) |
 | `deployment.yaml` | one hub pod, stock `python:3.13-slim`, non-root, read-only root filesystem |
-| `service.yaml` | Service on port 8765 with the annotations that put it on your tailnet |
+| `service.yaml` | Service on port 8765, inside the cluster |
+| `ingress.yaml` | Tailscale Ingress: the device `teamdash-hub` with HTTPS. Not in `kustomization.yaml`: applied on its own (step 2) |
 
 You need `kubectl` (and `helm` for step 1) pointed at the cluster, a default StorageClass
 (or set `storageClassName` in `pvc.yaml`), and the Tailscale Kubernetes operator.
@@ -52,9 +55,10 @@ You need `kubectl` (and `helm` for step 1) pointed at the cluster, a default Sto
    helm repo update
    helm upgrade --install tailscale-operator tailscale/tailscale-operator --namespace=tailscale --set-string oauth.clientId=<client id> --set-string oauth.clientSecret=<client secret> --wait
    ```
-5. **Cilium with kube-proxy replacement?** (common on Talos) Set the Cilium Helm value
-   `socketLB.hostNamespaceOnly=true`. Without it, traffic from the Tailscale proxy to the
-   Service skips the proxy's forwarding rules and the hub can't be reached.
+5. Admin console → **DNS**: MagicDNS on, and **HTTPS Certificates** → **Enable**. The
+   device's certificate comes from Let's Encrypt; its name (`teamdash-hub.<your
+   tailnet>.ts.net`) then shows up in the public Certificate Transparency logs, as every
+   Let's Encrypt certificate does.
 
 ## 2. Deploy the hub
 
@@ -64,39 +68,43 @@ kubectl apply -k .
 kubectl -n teamdash create secret generic teamdash-key --from-literal=key=<team key>
 kubectl -n teamdash rollout status deploy/teamdash-hub
 kubectl -n teamdash logs deploy/teamdash-hub
+kubectl apply -f k8s/ingress.yaml
 ```
 The pod waits until the secret exists, then starts. The log shows `team hub running on port 8765`
 (the key is not printed).
 
-The operator now creates a proxy pod in the `tailscale` namespace, and a device **teamdash**
-appears on the Machines page of the admin console. Note its 100.x address. From your own PC
-(in your tailnet): `http://teamdash:8765/api/health` should show `{"ok": true}`.
+The operator now creates a proxy pod in the `tailscale` namespace, and a device
+**teamdash-hub** appears on the Machines page of the admin console. `kubectl -n teamdash get
+ingress teamdash-tailnet` shows its full name. From your own PC (in your tailnet):
+`https://teamdash-hub.<your tailnet>.ts.net/api/health` should show `{"ok": true}`. The
+first request takes a few seconds: the proxy gets its certificate then.
 
 ## 3. Let your teammates in
 
-1. Admin console → **Machines** → `teamdash` → **Share** → copy the invite link and send it.
-2. The teammate installs Tailscale, signs in with his own account and opens the link. The
-   device has the same 100.x address in his Tailscale as in yours, and it can't open
-   connections into his network.
-3. His test: `http://100.x.y.z:8765/api/health`. Then:
+1. Admin console → **Machines** → `teamdash-hub` → **Share** → copy the invite link and send
+   it (one per teammate: an invite is single-use).
+2. The teammate installs Tailscale, signs in with his own account and opens the link. He
+   reaches the device by its full name, and it can't open connections into his network.
+3. His test: `https://teamdash-hub.<your tailnet>.ts.net/api/health`. Then:
    ```
-   uv run agent.py --hub http://100.x.y.z:8765 --key <team key> --name Bas
+   uv run agent.py --hub https://teamdash-hub.<your tailnet>.ts.net --key <team key> --name Bas
    ```
-   Dashboard: `http://100.x.y.z:8765/?key=<team key>` (on a phone: install Tailscale there
-   and sign in with the same account).
+   Dashboard: `https://teamdash-hub.<your tailnet>.ts.net/?key=<team key>` (on a phone:
+   install Tailscale there and sign in with the same account).
 
-Everyone uses the same address, you included (`http://teamdash:8765` also works for you).
+Everyone uses the same address, you included. Always `https://`: over plain HTTP the key
+would travel unencrypted.
 
 **If you changed your tailnet policy** from the default "allow all", add a rule that lets
 shared users reach the hub:
 ```json
 "grants": [
-  {"src": ["autogroup:shared"], "dst": ["tag:k8s"], "ip": ["tcp:8765"]},
+  {"src": ["autogroup:shared"], "dst": ["tag:k8s"], "ip": ["tcp:443"]},
 ]
 ```
 If the admin console doesn't offer **Share** for the operator's (tagged) device, invite the
 teammate into your tailnet instead (**Users → Invite external users**) and limit him with a
-grant to `tag:k8s` port 8765.
+grant to `tag:k8s` port 443.
 
 ## Day to day
 
@@ -122,11 +130,13 @@ node-local storage it waits for that NUC.
 |---|---|
 | pod `CreateContainerConfigError` | the `teamdash-key` secret is missing (step 2) |
 | PVC `Pending` | no default StorageClass: set `storageClassName` in `pvc.yaml` |
-| no `teamdash` device in the admin console | `kubectl -n tailscale get pods`, `kubectl -n tailscale logs deploy/operator`; proxy pod rejected by Pod Security → step 1.3; OAuth scopes or `tagOwners` wrong → step 1.1–1.2 |
-| device is there, health check times out | Cilium socket load balancing (step 1.5); your tailnet policy (step 3) |
+| no `teamdash-hub` device in the admin console | `kubectl -n tailscale get pods`, `kubectl -n tailscale logs deploy/operator`; proxy pod rejected by Pod Security → step 1.3; OAuth scopes or `tagOwners` wrong → step 1.1–1.2; `ingress.yaml` not applied → step 2 |
+| device is there, HTTPS fails | HTTPS Certificates off (step 1.5; `kubectl -n teamdash describe ingress teamdash-tailnet` shows `HTTPSNotEnabled`) |
+| device is there, health check times out | your tailnet policy (step 3) |
 | `401` / dashboard asks for the key | wrong team key |
 
 **Already running Tailscale on the Talos nodes** (the `siderolabs/tailscale` system extension)
-instead of the operator? Then make the Service a `NodePort` (drop the two annotations) and use
-any node's Tailscale address with the node port. The operator way is cleaner: one fixed
-address that doesn't depend on which NUC the hub runs on.
+instead of the operator? Then skip `ingress.yaml`, make the Service a `NodePort` and use any
+node's Tailscale address with the node port. That is plain HTTP (encrypted by Tailscale, but
+not if a teammate's Tailscale is off), and it depends on the node being up. The operator way
+is cleaner: one fixed HTTPS address, wherever the hub runs.
