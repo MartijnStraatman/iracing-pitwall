@@ -81,16 +81,52 @@ tr.us td{font-weight:650}
 input.num{width:84px;padding:3px 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface-0);color:var(--text-primary);text-align:right;font:inherit}
 input.num.bad{border-color:var(--bad)}
 input.num.need:placeholder-shown{border-color:var(--warn)}
-.fgrid{width:auto}
-.fgrid th.grp{text-align:center;color:var(--text-primary);border-bottom:1px solid var(--border)}
-.fgrid th.trk{white-space:normal;min-width:80px;max-width:140px;vertical-align:bottom}
-.fgrid th.now{color:var(--text-primary)}
-.fgrid td.now{background:var(--surface-0)}
-.fgrid .stick{position:sticky;left:0;z-index:1;background:var(--surface-1)}
-.fgrid input.num{width:66px}
-.fgrid tr.sep td{padding-top:12px;font-size:12px;color:var(--text-secondary)}
-.addrow{display:flex;flex-wrap:wrap;gap:8px 20px;margin-top:10px}
-.addrow input.txt{min-width:280px}
+.addgrid{display:grid;grid-template-columns:minmax(240px,3fr) minmax(220px,3fr) auto auto auto;gap:10px 14px;align-items:end}
+.addgrid label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-secondary);white-space:nowrap}
+.addgrid .unit{display:flex;align-items:center;gap:5px;font-size:14px}
+.addgrid input{height:34px}
+.addgrid input.num{width:90px;padding:6px 8px}
+.addgrid button{height:34px;min-width:90px}
+#addhint{margin-top:8px}
+@media (max-width:900px){.addgrid{grid-template-columns:1fr 1fr}.addgrid button{grid-column:1/-1}}
+.combo{position:relative}
+.combo input{width:100%;padding:6px 9px}
+.combo-list{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:30;max-height:340px;overflow:auto;background:var(--surface-1);
+border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:4px 0;color:var(--text-primary);font-size:14px}
+.combo-list .cg{position:sticky;top:-4px;background:var(--surface-1);font-size:11px;font-weight:600;text-transform:uppercase;
+letter-spacing:.04em;color:var(--text-muted);padding:7px 10px 3px}
+.combo-list .ci{display:flex;justify-content:space-between;gap:10px;padding:5px 10px 5px 14px;cursor:pointer}
+.combo-list .ci:hover,.combo-list .ci.on{background:var(--surface-0)}
+.combo-list .ci.sel{font-weight:600}
+.combo-list .cr{color:var(--text-secondary);font-size:12px;white-space:nowrap}
+.combo-list .cn{padding:8px 10px;color:var(--text-secondary);font-size:12px}
+.h2sub{text-transform:none;letter-spacing:0;font-weight:400;color:var(--text-muted);margin-left:6px}
+.tcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(460px,100%),1fr));gap:10px}
+.tcard .tw{margin:0 -4px}
+.tcard header{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:6px}
+.tcard .venue{font-weight:650;font-size:15px}
+.tcard .layout{color:var(--text-secondary);font-size:13px}
+.tcard .meta{display:flex;gap:8px;align-items:center;font-size:12px;white-space:nowrap}
+.tcard.now{border-color:var(--d1);box-shadow:0 0 0 1px var(--d1) inset}
+.tag.nowtag{border-color:var(--d1);color:var(--d1)}
+table.ov td{vertical-align:middle}
+table.tanks{width:auto;min-width:min(100%,760px)}
+table.tanks td,table.tanks th{padding-left:14px}
+table.ov .sub{font-size:11px;color:var(--text-muted);margin-left:14px}
+table.ov tr.miss td{background:var(--surface-0)}
+input.num.cell{width:70px;border-color:var(--grid);background:transparent}
+input.num.cell:hover,input.num.cell:focus{border-color:var(--border);background:var(--surface-0)}
+input.num.cell.need:placeholder-shown{border-color:var(--warn)}
+button.x{border:0;background:none;color:var(--text-muted);font-size:17px;cursor:pointer;padding:0 4px;line-height:1}
+button.x:hover{color:var(--bad)}
+.empty{color:var(--text-secondary)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;transition:opacity .2s,transform .2s;
+background:var(--text-primary);color:var(--surface-1);padding:9px 16px;border-radius:10px;font-size:13px;z-index:50;
+pointer-events:none;display:flex;gap:12px;align-items:center;max-width:90vw}
+.toast.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+.toast.bad{background:var(--bad);color:#fff}
+.toast .linkbtn{color:inherit;font-weight:600}
+code{font-size:12px}
 input.txt,select{padding:4px 7px;border:1px solid var(--border);border-radius:6px;background:var(--surface-0);color:var(--text-primary);font:inherit}
 button.primary{background:var(--d1);color:#fff;border:0;border-radius:8px;padding:7px 16px;cursor:pointer;font:inherit;font-weight:600}
 button.primary:disabled{opacity:.5;cursor:default}
@@ -680,8 +716,10 @@ function fuelChart(pts){
   return s + `</svg>`;
 }
 
-// ---- Fuel data tab: what the agents predict with. A grid: car models down, tracks across.
-let fuel = null, fuelDirty = false, fuelMsg = ["", ""], fuelAdd = {models: [], tracks: []};
+// ---- Fuel data tab: pick a track and a car from iRacing's lists, enter the car's VRS fuel per
+// lap there. Every change is saved at once (with undo); an overview card per track below.
+let fuel = null, catalog = null, fuelIdx = null, fuelPick = {track: null, car: null};
+let fuelPending = false, settingsDirty = false, toastTimer = null, combos = {};
 const FUEL_SETTINGS = [
   ["reserve_laps", "Reserve (laps)", "0.2", "fuel the teams still have when they pit; raise it when cars stop earlier than predicted"],
   ["fill_rate_lps", "Fill rate (L/s)", "learned", "refuel speed: every opponent's fuel depends on it. Empty = learned from our own stops (2.5 until then)"],
@@ -689,24 +727,32 @@ const FUEL_SETTINGS = [
   ["formation_fuel_laps", "Formation lap (laps of fuel)", "1.25", "fuel burned before the green flag"],
   ["tire_change_s", "Tyre change (s)", "25", "stops longer than this are refuel-limited, which lets the model measure a car's fuel/lap"],
 ];
-const low = s => String(s).toLowerCase();
-const byName = (a, b) => low(a).localeCompare(low(b));
-// names are matched without case, as the hub does (`_lookup`)
-function pick(o, k){
-  if (!o) return undefined;
-  if (Object.hasOwn(o, k)) return o[k];
-  const l = low(k), x = Object.keys(o).find(n => low(n) === l);
-  return x === undefined ? undefined : o[x];
-}
-async function loadFuel(){
+const SEEN = "Seen in your sessions";
+const $id = id => document.getElementById(id);
+// names are searched without accents or case ("huracan" finds "Huracán")
+const fold = s => String(s ?? "").normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^0-9a-z]+/g, " ").trim();
+const byText = (a, b) => fold(a).localeCompare(fold(b));
+
+async function loadFuel(force){
   try {
+    if (!catalog) catalog = await (await api("/api/catalog", {}, 10000)).json();
     const d = await (await api("/api/fuel-config")).json();
     if (tab !== "fuel") return;
-    const was = fuel, sig = x => x ? JSON.stringify([x.version, x.session && x.session.track, x.session && x.session.models, x.known]) : "";
+    const sig = x => x ? JSON.stringify([x.version, x.session && [x.session.track_key, x.session.models], x.known]) : "";
+    const changed = sig(fuel) !== sig(d);
     fuel = d;
-    if (!document.getElementById("fuelform") || (!fuelDirty && sig(was) !== sig(d))) renderFuel();
-    else { const el = document.getElementById("agents"); if (el) el.innerHTML = agentsHtml(); }
+    if (!$id("fuelform") || force) renderFuel();
+    else if (changed || fuelPending) {
+      if (fuelBusy()) fuelPending = true;                // not while someone is typing: next poll
+      else { fuelPending = false; renderFuel(); }
+    }
+    const el = $id("agents");
+    if (el) el.innerHTML = agentsHtml();
   } catch (e) { offline(e); }
+}
+function fuelBusy(){
+  const a = document.activeElement;
+  return settingsDirty || !!(a && a.closest && a.closest("#fuelform") && (a.tagName === "INPUT" || a.tagName === "SELECT"));
 }
 function agentsHtml(){
   const s = fuel.session;
@@ -715,138 +761,348 @@ function agentsHtml(){
   return s.agents.map(a => `${esc(a.name)} ${a.cfg_version === fuel.resolved_version ? '<span class="good">up to date</span>'
     : a.cfg_version ? '<span class="warn">older version, updates within 30 s</span>' : '<span class="warn">no fuel data yet</span>'}`).join(" · ");
 }
-function fuelLayout(){
-  // The grid's rows and columns: everything in the fuel data, the current session's car models and
-  // track, and what was added on the page (until it is saved). The session's come first.
-  const doc = fuel.doc, sess = fuel.session, known = fuel.known || {tracks: [], models: []};
-  const cur = (sess && sess.track) || null, tracks = [], rows = [], seenT = new Set(), seenM = new Set();
-  const addT = t => { if (t && !seenT.has(low(t))) { seenT.add(low(t)); tracks.push(t); } };
-  const addM = n => { if (n && !seenM.has(low(n))) { seenM.add(low(n)); rows.push(n); } };
-  addT(cur);
-  [...Object.keys(doc.tracks), ...fuelAdd.tracks].sort(byName).forEach(addT);
-  const info = {};
-  for (const m of known.models) info[low(m.name)] = m;
-  for (const m of (sess && sess.models) || []) { info[low(m.name)] = {...m, now: true}; addM(m.name); }
-  const nowRows = rows.length, cls = n => (info[low(n)] || {}).class || "";
-  [...Object.keys(doc.models), ...Object.values(doc.tracks).flatMap(Object.keys), ...fuelAdd.models]
-    .filter(n => !seenM.has(low(n))).sort((a, b) => !cls(a) - !cls(b) || cls(a).localeCompare(cls(b)) || byName(a, b)).forEach(addM);
-  return {cur, tracks, rows, nowRows, info};
-}
-function fuelGrid(L, val){
-  const doc = fuel.doc, sess = fuel.session, nT = L.tracks.length, cols = (sess ? 6 : 5) + nT;
-  const inp = (id, v, ph, cls) => `<input class="num${cls ? " " + cls : ""}" data-id="${esc(JSON.stringify(id))}" value="${esc(val(id, v ?? ""))}" inputmode="decimal" placeholder="${esc(ph)}">`;
-  let h = `<table id="grid" class="fgrid"><thead><tr><th class="l stick" rowspan="2">Car model</th><th class="l" rowspan="2">Class</th>${sess ? '<th rowspan="2" title="cars of this model in the latest session">Cars</th>' : ""}
-    <th colspan="3" class="grp">Every track</th>${nT ? `<th colspan="${nT}" class="grp">Fuel per lap (L)</th>` : ""}</tr>
-    <tr><th>Tank (L)</th><th>Usable (L)</th><th>Fill rate (L/s)</th>${L.tracks.map(t => `<th class="trk${t === L.cur ? " now" : ""}">${esc(t)}${t === L.cur ? '<br><span class="tag">latest session</span>' : ""}</th>`).join("")}</tr></thead><tbody>`;
-  if (!L.rows.length) h += `<tr><td class="l muted" colspan="${cols}">No car models yet: add one below, or start an agent in a session.</td></tr>`;
-  L.rows.forEach((n, r) => {
-    if (r === L.nowRows && r > 0) h += `<tr class="sep"><td class="l" colspan="${cols}">Other car models</td></tr>`;
-    const i = L.info[low(n)] || {}, m = pick(doc.models, n) || {};
-    h += `<tr><td class="l stick">${i.color ? `<span class="dot" style="background:${esc(i.color)}"></span>` : ""}${esc(n)}${i.now && i.player ? " (us)" : ""}</td>
-      <td class="l">${esc(i.class || "")}</td>${sess ? `<td>${i.now ? i.cars : ""}</td>` : ""}
-      <td>${inp(["m", n, "tank_l"], m.tank_l, i.now && i.player ? "from iRacing" : "–")}</td><td>${inp(["m", n, "usable_l"], m.usable_l, "optional")}</td><td>${inp(["m", n, "fill_rate_lps"], m.fill_rate_lps, "optional")}</td>`
-      + L.tracks.map(t => `<td${t === L.cur ? ' class="now"' : ""}>${inp(["t", t, n], pick(pick(doc.tracks, t), n), "–", t === L.cur && i.now ? "need" : "")}</td>`).join("") + `</tr>`;
-  });
-  return h + `</tbody></table>`;
-}
-function renderFuel(focusId){
-  // Redraws keep what was typed: the add fields always, the values while they aren't saved.
-  const keep = {}, idOf = el => el.dataset.id || el.id;
-  let focus = focusId || null, caret = null;
-  if (document.getElementById("fuelform")) {
-    document.querySelectorAll("#fuelform input, #fuelform select").forEach(el => {
-      const k = idOf(el);
-      if (k && (fuelDirty || !el.dataset.id)) keep[k] = el.type === "checkbox" ? el.checked : el.value;
-    });
-    const a = document.activeElement;
-    if (!focus && a && a.closest && a.closest("#fuelform") && idOf(a)) { focus = idOf(a); caret = a.selectionStart; }
+
+// Every car and track the page can name: iRacing's lists, what the agents saw in sessions, and
+// whatever the fuel data holds (keys: the path the sim reports, e.g. ferrari296gt3, spa 2024 up).
+function fuelIndex(){
+  const doc = fuel.doc, sess = fuel.session, known = fuel.known || {models: [], tracks: []};
+  const cars = new Map(), tracks = new Map(), now = {track: null, cars: []};
+  const split = n => { const i = n.indexOf(" - "); return i < 0 ? [n, ""] : [n.slice(0, i), n.slice(i + 3)]; };
+  for (const c of catalog.cars) cars.set(c.path, {key: c.path, name: c.name, group: c.group});
+  for (const t of catalog.tracks) tracks.set(t.path, {key: t.path, name: t.name, venue: t.venue, layout: t.layout, legacy: t.legacy});
+  const addCar = (key, name, extra) => {
+    if (!key) return;
+    let c = cars.get(key);
+    if (!c) cars.set(key, c = {key, name: name || key, group: SEEN});
+    Object.assign(c, extra || {});
+  };
+  const addTrack = (key, name) => {
+    if (!key || tracks.has(key)) return;
+    const [venue, layout] = split(name || key);
+    tracks.set(key, {key, name: name || key, venue, layout, seen: true});
+  };
+  for (const m of known.models) addCar(m.key, m.name, {cls: m.class, color: m.color});
+  for (const t of known.tracks) addTrack(t.key, t.name);
+  for (const k of Object.keys(doc.models)) addCar(k);
+  for (const [t, cs] of Object.entries(doc.tracks)) { addTrack(t); for (const k of Object.keys(cs)) addCar(k); }
+  if (sess) {
+    addTrack(sess.track_key, sess.track);
+    now.track = sess.track_key;
+    for (const m of sess.models) {
+      addCar(m.key, m.name, {cls: m.class, color: m.color, count: m.cars, player: m.player});
+      if (!now.cars.includes(m.key)) now.cars.push(m.key);
+    }
   }
-  const val = (id, v) => { const k = JSON.stringify(id); return k in keep ? keep[k] : v; };
-  const doc = fuel.doc, sess = fuel.session, known = fuel.known || {tracks: [], models: []}, L = fuelLayout();
+  const groups = [...(catalog.groups || []), SEEN];
+  const rank = c => { const i = groups.indexOf(c.group); return i < 0 ? groups.length : i; };
+  return {cars, tracks, now, rank, groups};
+}
+const carOf = k => fuelIdx.cars.get(k) || {key: k, name: k, group: SEEN};
+const trackOf = k => fuelIdx.tracks.get(k) || {key: k, name: k, venue: k, layout: ""};
+const carDot = c => c.color ? `<span class="dot" style="background:${esc(c.color)}"></span>` : "";
+const trackHtml = t => t.layout ? `${esc(t.venue)} <span class="muted">· ${esc(t.layout)}</span>` : esc(t.venue);
+const fmtL = v => v == null ? "" : Math.abs(v * 100 - Math.round(v * 100)) < 1e-9 ? v.toFixed(2) : String(v);   // 2.8 -> 2.80
+const lapsPerTank = (m, fpl) => { const v = (m && (m.usable_l || m.tank_l)) || null; return v && fpl ? v / fpl : null; };
+
+function trackItems(){
+  const I = fuelIdx, doc = fuel.doc, out = [], done = new Set();
+  const item = (t, group, right) => { done.add(t.key); out.push({key: t.key, label: t.name, group, right, search: fold(`${t.name} ${t.key}`),
+    html: group === t.venue ? esc(t.layout || t.venue) : trackHtml(t)}); };     // under its venue: the layout only
+  const cars = k => { const n = Object.keys(doc.tracks[k] || {}).length; return n ? plural(n, "car") : ""; };
+  if (I.now.track) item(trackOf(I.now.track), "Latest session", cars(I.now.track));
+  Object.keys(doc.tracks).filter(k => !done.has(k)).map(trackOf).sort((a, b) => byText(a.name, b.name))
+    .forEach(t => item(t, "With fuel data", cars(t.key)));
+  [...I.tracks.values()].filter(t => !done.has(t.key)).sort((a, b) => (a.legacy - b.legacy) || byText(a.venue, b.venue))
+    .forEach(t => item(t, t.venue, ""));
+  return out;
+}
+function carItems(){
+  const I = fuelIdx, doc = fuel.doc, t = fuelPick.track, per = (t && doc.tracks[t]) || {}, out = [], done = new Set();
+  const item = (c, group) => { done.add(c.key); out.push({key: c.key, label: c.name, group,
+    html: `${carDot(c)}${esc(c.name)}${c.player ? ' <span class="tag">us</span>' : ""}`,
+    right: per[c.key] != null ? `${fmtL(per[c.key])} L` : "", search: fold(`${c.name} ${c.key} ${c.cls || ""}`)}); };
+  I.now.cars.map(carOf).forEach(c => item(c, "In the latest session"));
+  [...I.cars.values()].filter(c => !done.has(c.key)).sort((a, b) => (I.rank(a) - I.rank(b)) || byText(a.name, b.name))
+    .forEach(c => item(c, c.group));
+  return out;
+}
+
+// A text field with a filtered, grouped list under it; only listed entries can be picked.
+function combo(host, opts){
+  host.innerHTML = `<div class="combo"><input class="txt" id="${opts.id}" autocomplete="off" spellcheck="false" placeholder="${esc(opts.placeholder)}"><div class="combo-list" hidden></div></div>`;
+  const input = host.querySelector("input"), list = host.querySelector(".combo-list");
+  let items = opts.items(), shown = [], active = -1;
+  const label = k => { const it = items.find(i => i.key === k); return it ? it.label : ""; };
+  input.value = label(opts.value);
+  const draw = () => {
+    items = opts.items();
+    const q = fold(input.value), all = !q || input.value === label(opts.value);
+    const toks = all ? [] : q.split(" ");
+    const hits = items.filter(i => toks.every(t => i.search.includes(t)));
+    shown = hits.slice(0, 200);
+    let h = "", g = null;
+    shown.forEach((it, n) => {
+      if (it.group !== g) { g = it.group; h += `<div class="cg">${esc(g)}</div>`; }
+      h += `<div class="ci${n === active ? " on" : ""}${it.key === opts.value ? " sel" : ""}" data-n="${n}"><span>${it.html}</span>${it.right ? `<span class="cr">${esc(it.right)}</span>` : ""}</div>`;
+    });
+    if (!hits.length) h = `<div class="cn">Nothing matches “${esc(input.value)}”. Every iRacing ${opts.noun} is in the list; one raced since the list was made appears once an agent has seen it.</div>`;
+    else if (hits.length > shown.length) h += `<div class="cn">${hits.length - shown.length} more: type to narrow it down</div>`;
+    list.innerHTML = h;
+    list.hidden = false;
+    const on = list.querySelector(".ci.on");
+    if (on) on.scrollIntoView({block: "nearest"});
+  };
+  const close = () => { list.hidden = true; active = -1; };
+  const choose = n => {
+    const it = shown[n];
+    if (!it) return;
+    opts.value = it.key; input.value = it.label; close();
+    opts.onPick(it.key);
+  };
+  input.addEventListener("focus", () => { active = -1; draw(); input.select(); });
+  input.addEventListener("input", () => { active = 0; draw(); });
+  input.addEventListener("keydown", e => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      active = Math.max(0, Math.min(shown.length - 1, active + (e.key === "ArrowDown" ? 1 : -1)));
+      draw();
+    } else if (e.key === "Enter") { e.preventDefault(); if (!list.hidden && shown.length) choose(Math.max(0, active)); }
+    else if (e.key === "Escape") { input.value = label(opts.value); close(); }
+  });
+  input.addEventListener("blur", () => setTimeout(() => {
+    if (document.activeElement !== input) { input.value = label(opts.value); close(); }
+  }, 150));
+  list.addEventListener("mousedown", e => { e.preventDefault(); const el = e.target.closest(".ci"); if (el) choose(+el.dataset.n); });
+  return {input, pick: k => { opts.value = k; items = opts.items(); input.value = label(k); }, refresh: () => { items = opts.items(); }};
+}
+
+function renderFuel(){
+  if (!catalog || !fuel) return;
+  const a = document.activeElement, focusKey = a && a.closest && a.closest("#fuelform") ? (a.id || a.dataset.fpl || a.dataset.model || a.dataset.id) : null;
+  const keepAdd = {fpl: $id("afpl") ? $id("afpl").value : "", tank: $id("atank") ? $id("atank").value : ""};
+  fuelIdx = fuelIndex();
+  const I = fuelIdx, doc = fuel.doc, sess = fuel.session;
+  if (!fuelPick.track && I.now.track) fuelPick.track = I.now.track;   // the session's track to start with
   let h = `<div id="conn" class="banner" style="display:none"></div><div id="fuelform">`;
   h += `<div class="top"><span class="team">Fuel data</span><span class="sub">what the agents predict the opponents' stops with</span></div>`;
-  h += `<p class="note" style="margin:0 0 10px">One row per car model, one column per track. Fuel per lap is the car's VRS number at that track. Tank sizes belong to the car model and count at every track; the event's fuel limit (BoP) from iRacing is applied on top, and <b>usable</b> overrides that (e.g. from the series' BoP table). Cars without fuel per lap at the track get their stops recorded, but no prediction. Saved here, every agent picks it up within 30 s, also during a race.</p>`;
-  h += `<div class="card">`;
-  if (sess) h += `<div style="margin-bottom:8px">Latest session: <b>${esc(sess.track || "?")}</b> <span class="muted">(${esc(sess.session_type || "")}): its car models are at the top, its track is the first column${L.rows.length ? "; an orange box still needs a number" : ""}.</span></div>`;
-  h += `<div class="tw">${fuelGrid(L, val)}</div>`;
-  const rowSet = new Set(L.rows.map(low)), colSet = new Set(L.tracks.map(low));
-  h += `<div class="addrow"><span><input class="txt" id="addm" list="kmodels" value="${esc(keep.addm || "")}" placeholder="car model, its exact iRacing name"> <button class="btn" id="addmb">Add car</button></span>
-    <span><input class="txt" id="addt" list="ktracks" value="${esc(keep.addt || "")}" placeholder="track, as iRacing names it"> <button class="btn" id="addtb">Add track</button></span></div>
-    <datalist id="kmodels">${known.models.filter(m => !rowSet.has(low(m.name))).map(m => `<option value="${esc(m.name)}">${esc(m.class || "")}</option>`).join("")}</datalist>
-    <datalist id="ktracks">${known.tracks.filter(t => !colSet.has(low(t))).map(t => `<option value="${esc(t)}">`).join("")}</datalist>
-    <p class="note">The lists offer every car model and track the agents have seen. To remove a car model or a track, empty its row or column and save.</p></div>`;
-  h += `<h2>Settings</h2><div class="card tw"><table>` + FUEL_SETTINGS.map(([k, label, def, help]) =>
-    `<tr><td class="l">${esc(label)}</td><td><input class="num" data-id="${esc(JSON.stringify(["d", k]))}" value="${esc(val(["d", k], doc.defaults[k] ?? ""))}" inputmode="decimal" placeholder="${esc(def)}"></td><td class="l muted">${esc(help)}</td></tr>`).join("");
-  const guess = val(["d", "final_stop_guess"], doc.defaults.final_stop_guess || "middle"), practice = val(["d", "practice"], !!doc.defaults.practice);
-  h += `<tr><td class="l">Last stop of the race</td><td><select data-id="${esc(JSON.stringify(["d", "final_stop_guess"]))}">${["middle", "latest"].map(v => `<option value="${v}"${guess === v ? " selected" : ""}>${v}</option>`).join("")}</select></td><td class="l muted">predict it in the middle of the window (best in real races) or as late as possible</td></tr>`
-    + `<tr><td class="l">Track practice</td><td><input type="checkbox" data-id="${esc(JSON.stringify(["d", "practice"]))}"${practice ? " checked" : ""}></td><td class="l muted">predict in practice and warm-up too (each car's fuel is known after its first stop)</td></tr>`
-    + `</table><p class="note">Empty = the default (in grey).</p></div>`;
-  h += `<p style="margin-top:14px"><button class="primary" id="save">Save</button> <span id="fmsg" class="${fuelMsg[1]}">${esc(fuelMsg[0])}</span></p>`;
-  h += `<p class="note">Agents: <span id="agents">${agentsHtml()}</span> · version ${esc(fuel.version)}</p></div>`;
+  if (sess) {
+    const T = trackOf(I.now.track), per = doc.tracks[I.now.track] || {}, missing = I.now.cars.filter(k => per[k] == null);
+    h += `<div class="banner ${missing.length ? "warn" : "info"}">Latest session: <b>${trackHtml(T)}</b> (${esc(sess.session_type || "")}) · ${
+      missing.length ? `${plural(missing.length, "car model")} without fuel per lap here: ${missing.map(k => esc(carOf(k).name)).join(", ")}. Their stops are recorded, not predicted.`
+      : `every car model has fuel per lap here.`}</div>`;
+  }
+  h += `<div class="card addcard"><div class="addgrid">
+      <label>Track<div id="ctrack"></div></label>
+      <label>Car<div id="ccar"></div></label>
+      <label><span>Fuel per lap <span class="muted">(VRS)</span></span><span class="unit"><input class="num" id="afpl" inputmode="decimal" placeholder="e.g. 3.10"> L</span></label>
+      <label><span>Tank <span class="muted">(every track)</span></span><span class="unit"><input class="num" id="atank" inputmode="decimal" placeholder="–"> L</span></label>
+      <button class="primary" id="addbtn">Add</button></div>
+    <div class="note" id="addhint"></div></div>`;
+  h += overviewHtml() + tanksHtml() + settingsHtml();
+  h += `<p class="note">Names from iRacing's own lists (cars of ${esc(shortDate(catalog.source && catalog.source.cars_modified))}, tracks of ${esc(shortDate(catalog.source && catalog.source.tracks_modified))}), plus what the agents saw in your sessions. Saved under the name the sim uses internally (e.g. <code>ferrari296gt3</code>, <code>spa 2024 up</code>), so spelling can't get in the way.<br>
+    Agents: <span id="agents">${agentsHtml()}</span> · version ${esc(fuel.version)}</p></div>`;
   app.innerHTML = h;
-  const form = document.getElementById("fuelform");
-  form.addEventListener("input", e => { if (e.target.dataset.id) { fuelDirty = true; fuelNote("Not saved yet.", "warn"); } });
-  form.addEventListener("change", e => { if (e.target.dataset.id) { fuelDirty = true; fuelNote("Not saved yet.", "warn"); } });
-  const adder = (inputId, list, names, cell) => () => {
-    const el = document.getElementById(inputId), typed = el.value.trim();
-    if (!typed) return;
-    const n = names.find(x => low(x) === low(typed)) || typed;        // a known name keeps iRacing's spelling
-    if (!list.some(x => low(x) === low(n))) list.push(n);
-    el.value = "";
-    renderFuel(JSON.stringify(cell(n)));
-  };
-  const lay = fuelLayout();
-  const addCar = adder("addm", fuelAdd.models, [...known.models.map(m => m.name), ...lay.rows],
-                       n => ["m", lay.rows.find(x => low(x) === low(n)) || n, "tank_l"]);
-  const addTrack = adder("addt", fuelAdd.tracks, [...known.tracks, ...lay.tracks],
-                         t => ["t", lay.tracks.find(x => low(x) === low(t)) || t, fuelLayout().rows[0]]);
-  document.getElementById("addmb").onclick = addCar;
-  document.getElementById("addtb").onclick = addTrack;
-  document.getElementById("addm").onkeydown = e => { if (e.key === "Enter") addCar(); };
-  document.getElementById("addt").onkeydown = e => { if (e.key === "Enter") addTrack(); };
-  document.getElementById("save").onclick = saveFuel;
-  if (focus) {
-    const el = [...form.querySelectorAll("input, select")].find(x => idOf(x) === focus);
-    if (el) { el.focus(); if (caret != null && el.setSelectionRange) try { el.setSelectionRange(caret, caret); } catch (e) {} }
+
+  combos.track = combo($id("ctrack"), {id: "pt", placeholder: "search a track, e.g. spa", noun: "track", value: fuelPick.track,
+    items: trackItems, onPick: k => { fuelPick.track = k; combos.car.refresh(); addHint(); if (!fuelPick.car) combos.car.input.focus(); else $id("afpl").focus(); }});
+  combos.car = combo($id("ccar"), {id: "pc", placeholder: "search a car, e.g. 296 gt3", noun: "car", value: fuelPick.car,
+    items: carItems, onPick: k => { fuelPick.car = k; prefillAdd(); addHint(); $id("afpl").focus(); }});
+  $id("afpl").value = keepAdd.fpl; $id("atank").value = keepAdd.tank;
+  if (!keepAdd.tank) prefillAdd();
+  addHint();
+  wireFuel();
+  if (focusKey) {
+    const el = [...$id("fuelform").querySelectorAll("input, select")].find(x => (x.id || x.dataset.fpl || x.dataset.model || x.dataset.id) === focusKey);
+    if (el && el.id !== "pt" && el.id !== "pc") el.focus();
   }
 }
-function fuelNote(text, cls){
-  fuelMsg = [text, cls];
-  const el = document.getElementById("fmsg");
-  if (el) { el.textContent = text; el.className = cls; }
+function shortDate(s){
+  const m = /([A-Z][a-z]{2}) (\d+), (\d{4})/.exec(s || "");
+  return m ? `${m[2]} ${m[1]} ${m[3]}` : "?";
 }
-async function saveFuel(){
-  // The grid shows all of the fuel data, so it is rebuilt from the grid (empty boxes drop out).
-  const doc = {defaults: {}, models: {}, tracks: {}};
-  let bad = false;
-  const num = el => {
-    const t = el.value.trim().replace(",", ".");
-    const v = t === "" ? null : Number(t);
-    el.classList.toggle("bad", v != null && !isFinite(v));
-    if (v != null && !isFinite(v)) bad = true;
-    return v;
+function prefillAdd(){
+  const c = fuelPick.car, m = (c && fuel.doc.models[c]) || {}, t = fuelPick.track;
+  $id("atank").value = m.tank_l != null ? m.tank_l : "";
+  $id("atank").placeholder = c && carOf(c).player ? "from iRacing" : "–";
+  const cur = t && c && (fuel.doc.tracks[t] || {})[c];
+  $id("afpl").value = fmtL(cur);
+}
+function addHint(){
+  const t = fuelPick.track, c = fuelPick.car, el = $id("addhint"), btn = $id("addbtn");
+  const cur = t && c ? (fuel.doc.tracks[t] || {})[c] : null;
+  btn.textContent = cur != null ? "Update" : "Add";
+  if (t && c) el.innerHTML = cur != null ? `${esc(carOf(c).name)} has ${f1(cur, 2)} L per lap at ${trackHtml(trackOf(t))}: saving replaces it.`
+    : `Fuel per lap of the ${esc(carOf(c).name)} at ${trackHtml(trackOf(t))}: the number from the car's VRS datapack for this track.`;
+  else el.textContent = "Pick the track and the car, then enter the fuel per lap from the car's VRS datapack for that track. The tank belongs to the car (same at every track); leave it empty if you don't know it.";
+}
+
+function overviewHtml(){
+  const I = fuelIdx, doc = fuel.doc, keys = Object.keys(doc.tracks);
+  if (I.now.track && !keys.includes(I.now.track)) keys.push(I.now.track);
+  keys.sort((a, b) => (b === I.now.track) - (a === I.now.track) || byText(trackOf(a).name, trackOf(b).name));
+  const n = Object.values(doc.tracks).reduce((s, cs) => s + Object.keys(cs).length, 0);
+  let h = `<h2>Overview <span class="h2sub">${plural(Object.keys(doc.tracks).length, "track")} · ${plural(n, "fuel number")}</span></h2>`;
+  if (!keys.length) return h + `<div class="card empty">No fuel data yet. Pick a track and a car above and enter the fuel per lap from the car's VRS datapack.</div>`;
+  return h + `<div class="tcards">${keys.map(trackCard).join("")}</div>`;
+}
+function trackCard(t){
+  const I = fuelIdx, doc = fuel.doc, T = trackOf(t), per = doc.tracks[t] || {}, isNow = t === I.now.track;
+  const order = (a, b) => (I.rank(carOf(a)) - I.rank(carOf(b))) || byText(carOf(a).name, carOf(b).name);
+  const have = Object.keys(per).sort(order), missing = isNow ? I.now.cars.filter(k => per[k] == null).sort(order) : [];
+  const row = (k, miss) => {
+    const c = carOf(k), m = doc.models[k] || {}, fpl = per[k], lpt = lapsPerTank(m, fpl), id = esc(JSON.stringify([t, k]));
+    const tank = m.usable_l ? `${f1(m.usable_l, 0)} L <span class="muted">usable</span>` : m.tank_l ? `${f1(m.tank_l, 0)} L` : '<span class="muted">–</span>';
+    return `<tr${miss ? ' class="miss"' : ""}><td class="l">${carDot(c)}${esc(c.name)}${c.player ? ' <span class="tag">us</span>' : ""}<div class="sub">${esc(c.cls || c.group || "")}${miss ? " · no fuel per lap: its stops aren't predicted" : ""}</div></td>
+      <td><input class="num cell${miss ? " need" : ""}" data-fpl="${id}" value="${esc(fmtL(fpl))}" inputmode="decimal" placeholder="add" title="fuel per lap (L): change it here, empty it to remove"> <span class="muted">L</span></td>
+      <td>${tank}</td><td>${lpt ? f1(lpt, 1) : '<span class="muted">–</span>'}</td>
+      <td>${miss ? "" : `<button class="x" data-del="${id}" title="Remove ${esc(c.name)} from this track">×</button>`}</td></tr>`;
   };
-  document.querySelectorAll("#fuelform [data-id]").forEach(el => {
-    const [kind, a, b] = JSON.parse(el.dataset.id);
-    if (kind === "d") {
-      const v = el.type === "checkbox" ? (el.checked || null) : el.tagName === "SELECT" ? (el.value === "middle" ? null : el.value) : num(el);
-      if (v != null) doc.defaults[a] = v;
-      return;
-    }
-    const v = num(el);
-    if (v == null) return;
-    if (kind === "m") (doc.models[a] = doc.models[a] || {})[b] = v;
-    else (doc.tracks[a] = doc.tracks[a] || {})[b] = v;
+  return `<section class="card tcard${isNow ? " now" : ""}"><header><div><div class="venue">${esc(T.venue)}</div><div class="layout">${esc(T.layout || "–")}</div></div>
+      <div class="meta">${isNow ? '<span class="tag nowtag">latest session</span>' : ""}<span class="muted">${plural(have.length, "car")}</span></div></header>
+    <div class="tw"><table class="ov"><tr><th class="l">Car</th><th>Fuel per lap</th><th>Tank</th><th title="laps on a full tank, before the event's fuel limit (BoP)">Laps / tank</th><th></th></tr>
+    ${have.map(k => row(k, false)).join("")}${missing.map(k => row(k, true)).join("")}</table></div></section>`;
+}
+function tanksHtml(){
+  const I = fuelIdx, doc = fuel.doc, keys = new Set(Object.keys(doc.models));
+  for (const cs of Object.values(doc.tracks)) for (const k of Object.keys(cs)) keys.add(k);
+  if (!keys.size) return "";
+  const tracksOf = k => Object.keys(doc.tracks).filter(t => doc.tracks[t][k] != null).length;
+  const rows = [...keys].sort((a, b) => (I.rank(carOf(a)) - I.rank(carOf(b))) || byText(carOf(a).name, carOf(b).name)).map(k => {
+    const c = carOf(k), m = doc.models[k] || {}, inp = (f, ph) => `<input class="num cell" data-model="${esc(JSON.stringify([k, f]))}" value="${m[f] != null ? esc(m[f]) : ""}" inputmode="decimal" placeholder="${esc(ph)}">`;
+    return `<tr><td class="l">${carDot(c)}${esc(c.name)}${c.player ? ' <span class="tag">us</span>' : ""}</td><td class="l muted">${esc(c.group || "")}</td>
+      <td>${inp("tank_l", c.player ? "from iRacing" : "–")}</td><td>${inp("usable_l", "optional")}</td><td>${inp("fill_rate_lps", "optional")}</td><td>${tracksOf(k) || '<span class="muted">0</span>'}</td></tr>`;
+  }).join("");
+  return `<h2>Tanks <span class="h2sub">per car model, the same at every track</span></h2><div class="card tw"><table class="ov tanks">
+    <tr><th class="l">Car</th><th class="l">Group</th><th>Tank (L)</th><th>Usable (L)</th><th>Fill rate (L/s)</th><th>Tracks</th></tr>${rows}</table>
+    <p class="note">The event's fuel limit (BoP) from iRacing is applied on top of the tank; <b>usable</b> overrides that (e.g. from the series' BoP table). Fill rate: only for a car that refuels at another speed than the rest.</p></div>`;
+}
+function settingsHtml(){
+  const d = fuel.doc.defaults, id = k => esc(JSON.stringify(["d", k]));
+  return `<h2>Settings</h2><div class="card tw"><table>` + FUEL_SETTINGS.map(([k, label, def, help]) =>
+    `<tr><td class="l">${esc(label)}</td><td><input class="num" data-id="${id(k)}" value="${esc(d[k] ?? "")}" inputmode="decimal" placeholder="${esc(def)}"></td><td class="l muted">${esc(help)}</td></tr>`).join("")
+    + `<tr><td class="l">Last stop of the race</td><td><select data-id="${id("final_stop_guess")}">${["middle", "latest"].map(v => `<option value="${v}"${(d.final_stop_guess || "middle") === v ? " selected" : ""}>${v}</option>`).join("")}</select></td><td class="l muted">predict it in the middle of the window (best in real races) or as late as possible</td></tr>`
+    + `<tr><td class="l">Track practice</td><td><input type="checkbox" data-id="${id("practice")}"${d.practice ? " checked" : ""}></td><td class="l muted">predict in practice and warm-up too (each car's fuel is known after its first stop)</td></tr>`
+    + `</table><p class="note">Empty = the default (in grey).</p><p><button class="primary" id="save">Save settings</button> <span id="fmsg"></span></p></div>`;
+}
+
+// ---- saving: every change goes to the hub at once, on top of the version it was made on
+function numOf(el){
+  const t = el.value.trim().replace(",", ".");
+  const v = t === "" ? null : Number(t);
+  const bad = v != null && (!isFinite(v) || v <= 0);
+  el.classList.toggle("bad", bad);
+  return bad ? undefined : v;
+}
+function setFpl(doc, t, c, v){
+  if (v == null) {
+    if (doc.tracks[t]) { delete doc.tracks[t][c]; if (!Object.keys(doc.tracks[t]).length) delete doc.tracks[t]; }
+  } else (doc.tracks[t] = doc.tracks[t] || {})[c] = v;
+}
+function setModel(doc, c, k, v){
+  const m = {...(doc.models[c] || {})};
+  if (v == null) delete m[k]; else m[k] = v;
+  if (Object.keys(m).length) doc.models[c] = m; else delete doc.models[c];
+}
+async function fuelSave(change, msg, undo){
+  for (let i = 0; i < 3; i++) {
+    const doc = JSON.parse(JSON.stringify(fuel.doc));
+    change(doc);
+    let r, res;
+    try {
+      r = await api("/api/fuel-config", {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify({doc, base: fuel.version})}, 10000);
+      res = await r.json();
+    } catch (e) { if (e.message !== "key") toast("Not saved: can't reach the hub.", "bad"); return false; }
+    if (r.ok) { await loadFuel(true); if (msg) toast(msg, "good", undo); return true; }
+    if (r.status !== 409) { toast(`Not saved: ${res.error || r.status}`, "bad"); return false; }
+    await loadFuel(true);                       // someone else saved in between: apply it to theirs
+  }
+  toast("Not saved: the fuel data keeps changing, try again.", "bad");
+  return false;
+}
+function toast(text, cls, undo){
+  let el = $id("toast");
+  if (!el) { el = document.createElement("div"); el.id = "toast"; document.body.appendChild(el); }
+  el.className = `toast ${cls || ""}`;
+  el.innerHTML = `<span>${esc(text)}</span>${undo ? ' <button class="linkbtn">Undo</button>' : ""}`;
+  if (undo) el.querySelector("button").onclick = () => { el.classList.remove("show"); undo(); };
+  requestAnimationFrame(() => el.classList.add("show"));
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), undo ? 8000 : 4000);
+}
+function restoreFpl(t, c){
+  const fpl = (fuel.doc.tracks[t] || {})[c], tank = (fuel.doc.models[c] || {}).tank_l;
+  return () => fuelSave(doc => { setFpl(doc, t, c, fpl); setModel(doc, c, "tank_l", tank); }, "Undone.");
+}
+async function addFuel(){
+  const t = fuelPick.track, c = fuelPick.car, fpl = numOf($id("afpl")), tank = numOf($id("atank"));
+  const hint = (text) => { const el = $id("addhint"); el.textContent = text; el.className = "note bad"; };
+  if (!t) return hint("Pick the track first.");
+  if (!c) return hint("Pick the car first.");
+  if (fpl === undefined || tank === undefined) return hint("The numbers marked red aren't numbers above zero.");
+  if (fpl == null) return hint("Enter the fuel per lap (litres), e.g. 3.10.");
+  const undo = restoreFpl(t, c), name = carOf(c).name;
+  const ok = await fuelSave(doc => { setFpl(doc, t, c, fpl); if (tank != null) setModel(doc, c, "tank_l", tank); },
+                            `Saved: ${name} at ${trackOf(t).name}, ${f1(fpl, 2)} L per lap.`, undo);
+  if (ok) {
+    fuelPick.car = null;
+    combos.car.pick(null);
+    $id("afpl").value = ""; $id("atank").value = "";
+    addHint();
+    combos.car.input.focus();                  // the next car for this track
+  }
+}
+function wireFuel(){
+  const form = $id("fuelform");
+  $id("addbtn").onclick = addFuel;
+  for (const id of ["afpl", "atank"]) $id(id).onkeydown = e => { if (e.key === "Enter") addFuel(); };
+  form.addEventListener("keydown", e => { if (e.key === "Enter" && (e.target.dataset.fpl || e.target.dataset.model)) e.target.blur(); });
+  form.addEventListener("input", e => {
+    if (e.target.dataset.id) { settingsDirty = true; $id("fmsg").textContent = "Not saved yet."; $id("fmsg").className = "warn"; }
   });
-  if (bad) { fuelNote("Some values aren't numbers (marked red): not saved.", "bad"); return; }
-  const reload = async msg => { fuelDirty = false; fuelAdd = {models: [], tracks: []}; fuelMsg = msg; fuel = null; app.innerHTML = ""; await loadFuel(); };
-  try {
-    const r = await api("/api/fuel-config", {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify({doc, base: fuel.version})}, 10000);
-    const res = await r.json();
-    if (r.ok) await reload(["Saved: the agents pick it up within 30 s.", "good"]);
-    else if (r.status === 409) await reload([`${res.error}. Your changes were not saved.`, "bad"]);
-    else fuelNote(`Not saved: ${res.error || r.status}`, "bad");
-  } catch (e) { if (e.message !== "key") fuelNote("Not saved: can't reach the hub.", "bad"); }
+  form.addEventListener("change", e => {
+    const el = e.target;
+    if (el.dataset.id && (el.type === "checkbox" || el.tagName === "SELECT")) { settingsDirty = true; $id("fmsg").textContent = "Not saved yet."; $id("fmsg").className = "warn"; }
+    if (el.dataset.fpl) {
+      const [t, c] = JSON.parse(el.dataset.fpl), v = numOf(el);
+      if (v === undefined) return toast("Not saved: the fuel per lap must be a number above zero.", "bad");
+      const name = carOf(c).name, where = trackOf(t).name;
+      fuelSave(doc => setFpl(doc, t, c, v), v == null ? `Removed ${name} from ${where}.` : `Saved: ${name} at ${where}, ${f1(v, 2)} L per lap.`, restoreFpl(t, c));
+    }
+    if (el.dataset.model) {
+      const [c, k] = JSON.parse(el.dataset.model), v = numOf(el), prev = (fuel.doc.models[c] || {})[k];
+      if (v === undefined) return toast("Not saved: it must be a number above zero.", "bad");
+      fuelSave(doc => setModel(doc, c, k, v), `Saved: ${carOf(c).name}.`, () => fuelSave(doc => setModel(doc, c, k, prev), "Undone."));
+    }
+  });
+  form.addEventListener("click", e => {
+    const b = e.target.closest("[data-del]");
+    if (!b) return;
+    const [t, c] = JSON.parse(b.dataset.del);
+    fuelSave(doc => setFpl(doc, t, c, null), `Removed ${carOf(c).name} from ${trackOf(t).name}.`, restoreFpl(t, c));
+  });
+  $id("save").onclick = saveSettings;
+}
+async function saveSettings(){
+  const d = {};
+  let bad = false;
+  document.querySelectorAll("#fuelform [data-id]").forEach(el => {
+    const k = JSON.parse(el.dataset.id)[1];
+    let v;
+    if (el.type === "checkbox") v = el.checked || null;
+    else if (el.tagName === "SELECT") v = el.value === "middle" ? null : el.value;
+    else {
+      const t = el.value.trim().replace(",", "."), n = t === "" ? null : Number(t);
+      el.classList.toggle("bad", n != null && !isFinite(n));
+      if (n != null && !isFinite(n)) bad = true;
+      v = n;
+    }
+    if (v != null) d[k] = v;
+  });
+  if (bad) { $id("fmsg").textContent = "Some values aren't numbers (marked red): not saved."; $id("fmsg").className = "bad"; return; }
+  const keep = {...fuel.doc.defaults};
+  for (const k of Object.keys(keep)) if (FUEL_SETTINGS.some(s => s[0] === k) || k === "final_stop_guess" || k === "practice") delete keep[k];
+  settingsDirty = false;
+  if (!await fuelSave(doc => { doc.defaults = {...keep, ...d}; }, "Settings saved: the agents pick them up within 30 s.")) settingsDirty = true;
 }
 
 if (!KEY) askKey(); else start();

@@ -89,7 +89,8 @@ class FakeIR:
     def __getitem__(self, key):
         n = 64
         if key == "WeekendInfo":
-            return {"TrackDisplayName": "Sim Raceway", "TrackConfigName": "GP", "TrackLength": "5.00 km",
+            return {"TrackDisplayName": "Sim Raceway", "TrackConfigName": "GP", "TrackName": "simraceway gp",
+                    "TrackLength": "5.00 km",
                     "SubSessionID": self.subsession}
         if key == "SessionInfo":
             return {"Sessions": [{"SessionNum": 0, "SessionType": "Practice"},

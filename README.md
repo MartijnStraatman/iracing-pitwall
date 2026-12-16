@@ -126,14 +126,13 @@ cluster (manifests for Talos + the Tailscale operator included) see
    switches by itself at every driver swap. Starting late is fine.
 3. **Dashboard** - open `http://100.101.102.103:8765/?key=bp10-misano` in any browser
    (on the hub PC: `http://localhost:8765/?key=bp10-misano`).
-4. **Fuel data** - open the *Fuel data* tab: a grid with one row per car model and one column
-   per track. Once the agents are in the session, its car models are at the top and its track
-   is the first column; an orange box still needs a number. Fill in each car's fuel per lap at
-   this track (the VRS number) and its tank, and save. The agents pick it up within 30
-   seconds, also during the race. Tanks are kept for every track, so after a few races only
-   the fuel per lap is new. It works without a session too, e.g. the week before: *Add car*
-   and *Add track* offer every car model and track the agents have seen, by iRacing's exact
-   name.
+4. **Fuel data** - open the *Fuel data* tab, pick the **track** and the **car** from the lists
+   (iRacing's own names; type a few letters, e.g. `spa` or `296`), enter the car's **fuel per
+   lap** from its VRS datapack for that track, and *Add*. The tank goes with the car and counts
+   at every track, so after a few races only the fuel per lap is new. It is saved at once (with
+   *Undo*) and the agents pick it up within 30 seconds, also during the race. Below, the
+   overview has a card per track; the latest session's track is on top and lists its cars
+   that still need a number. Works without a session too, e.g. the week before the race.
 
 Practice, qualifying and race are kept apart. The dashboard follows the newest session by
 itself; earlier sessions of the last 12 hours stay clickable at the top. The tab you are on is
@@ -188,8 +187,9 @@ picture (one that saw the green flag); when that PC goes quiet, it switches to a
   grows during the race; after the flag it is the final report. *download the events* gives
   the raw events for pitpredict's `analyze.py`.
 - **Team car** tab: *Rivals in our class*, two positions ahead and two behind, with their next stop.
-- **Fuel data** tab: car models down, tracks across: tank, usable and fill rate per car model,
-  fuel per lap per car per track (see *Race day*); empty a row or column and save to remove it. Plus the
+- **Fuel data** tab: add fuel per lap by picking a track and a car (see *Race day*); a card per
+  track with each car's fuel per lap, tank and laps per tank (change a number in place, × to
+  remove it); the tanks per car model (tank, usable, fill rate); and the
   model's settings (reserve, fill rate, caution burn, formation lap, last stop: middle or
   latest of the window, and *Track practice* to predict in practice and warm-up too;
   qualifying never). Car models without fuel data get their stops recorded but not
@@ -201,6 +201,13 @@ uv run agent.py --hub http://100.101.102.103:8765 --key bp10-misano --import-fue
 ```
 Tanks go to the car models, fuel per lap to that track (without `--track`: the track of the
 hub's current session). `--no-field` turns the predictor off on that PC.
+
+The lists of cars and tracks come from iRacing's support pages ("Filepath for active iRacing
+cars/tracks"), saved in `iracing_catalog.json`. When iRacing adds cars or tracks, refresh it
+with `uv run make_catalog.py` and commit it (until then, a new car shows up in the list once an
+agent has been in a session with it). The fuel data is stored under the name the sim uses
+internally (`ferrari296gt3`, `spa 2024 up`), which is spelled the same everywhere; iRacing's
+display names differ now and then (the list writes *Huracán*, the sim *Huracan*).
 
 ## Try it without iRacing
 
@@ -267,7 +274,8 @@ on the code with Claude Code.
 | `teamcore.py` | merges the agents' data: laps, stints, stops, fuel plan |
 | `pitcore.py` | pitpredict's model of the opponents' fuel and stops |
 | `fieldwatch.py` | runs that model in the agent and sends its results |
-| `fieldstore.py` | on the hub: the predictions per agent, the fuel data |
+| `fieldstore.py` | on the hub: the predictions per agent, the fuel data, iRacing's car and track names |
+| `iracing_catalog.json`, `make_catalog.py` | iRacing's cars and tracks for the picklists, and the script that makes it |
 | `fieldreport.py` | on the hub: the report's numbers |
 | `dashboard.html` | the dashboard page |
 | `simulate_team.py` | fake team race for testing |

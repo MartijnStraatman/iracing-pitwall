@@ -36,13 +36,16 @@ RACE_S = 3 * 3600
 GREEN_T = 30.0
 CAUTION = (5400.0, 5700.0)
 PIT_IN, PIT_OUT, STALL = 0.955, 0.035, 0.985
-TRACK = "Misano World Circuit - GP"
+TRACK = "Misano World Circuit Marco Simoncelli - Grand Prix"     # as iRacing names it
+TRACK_PATH = "misano gp"
 TEAM_MODEL = "Ferrari 296 GT3"
 # opponents: idx, lap s, model, tank, BoP fuel limit, VRS fuel/lap, true factor (field on)
 OPPONENTS = [(1, 94.6, "Porsche 911 GT3 R (992)", 100.0, 1.00, 2.70, 1.00),
              (2, 95.4, "BMW M4 GT3", 100.0, 0.95, 2.80, 0.97),            # saves fuel
              (4, 97.2, "Ferrari 296 GT3", 104.0, 1.00, 2.76, 1.03),       # thirsty
              (5, 98.5, "Mercedes-AMG GT3 2020", 106.0, 1.00, 2.78, 1.00)]  # not in DEMO_FUEL
+CAR_PATHS = {"Ferrari 296 GT3": "ferrari296gt3", "Porsche 911 GT3 R (992)": "porsche992rgt3",
+             "BMW M4 GT3": "bmwm4gt3", "Mercedes-AMG GT3 2020": "mercedesamgevogt3"}      # the sim's CarPath
 # the fake race has no formation lap, and its teams make their last stop as late as possible
 DEMO_FUEL = {"defaults": {"fill_rate_lps": FILL_RATE, "reserve_laps": 0.3, "formation_fuel_laps": 0,
                           "final_stop_guess": "latest"},
@@ -205,7 +208,8 @@ class View:
         team = r.team
         driving = DRIVERS[r.driver][0] == self.uid
         if key == "WeekendInfo":
-            return {"TrackDisplayName": "Misano World Circuit", "TrackConfigName": "GP",
+            return {"TrackDisplayName": "Misano World Circuit Marco Simoncelli", "TrackConfigName": "Grand Prix",
+                    "TrackName": TRACK_PATH,
                     "TrackLength": "4.23 km", "SubSessionID": 777}
         if key == "SessionInfo":
             return {"Sessions": [{"SessionNum": 0, "SessionType": "Race"}]}
@@ -216,7 +220,8 @@ class View:
                 drivers.append({"CarIdx": c.idx, "UserName": name, "UserID": uid,
                                 "TeamName": "BP-Racing" if c.team else f"Team {c.idx}",
                                 "CarNumber": "10" if c.team else str(20 + c.idx),
-                                "CarScreenName": c.model, "CarClassShortName": "GT3", "CarClassColor": 0xffda59,
+                                "CarScreenName": c.model, "CarPath": CAR_PATHS[c.model],
+                                "CarClassShortName": "GT3", "CarClassColor": 0xffda59,
                                 "CarClassMaxFuelPct": f"{c.fuel_pct:.3f} %"})
             return {"DriverCarIdx": TEAM, "DriverUserID": self.uid, "DriverCarFuelMaxLtr": "104.000",
                     "DriverCarMaxFuelPct": "1.000 %", "Drivers": drivers}
@@ -286,10 +291,10 @@ def run(fast=True, speed=20.0, data_dir="sim_hub_data", port=8765, key="demo", h
                 # the fuel data: through the HubClient over HTTP, else straight from the hub
                 fc = None
                 if clients:
-                    clients[i].track = w.track
+                    clients[i].track, clients[i].track_path = w.track, w.track_path
                     fc = clients[i].fuel_config
                 elif w.track and (fetch or w.cfg_version is None):
-                    fc = hub.fuel_for(w.track)
+                    fc = hub.fuel_for(w.track, w.track_path)
                 if fc and fc[0] != w.cfg_version:
                     w.set_config(fc[1], fc[0])
                 msgs += w.tick(view, race.t, agent.driving)

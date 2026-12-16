@@ -19,6 +19,7 @@ import json
 import os
 import re
 import time
+import unicodedata
 
 from pitcore import evaluate, summarize
 
@@ -240,7 +241,7 @@ class FieldStore:
         same = (m.get("sub"), m.get("session_num"))
         agents = [{"name": x.get("from"), "cfg_version": x.get("cfg_version"), "age": round(now - t, 1)}
                   for t, x in live if (x.get("sub"), x.get("session_num")) == same and now - t < fresh_s]
-        return {"at": at, "key": f"{same[0]}_{same[1]}", "track": m.get("track"),
+        return {"at": at, "key": f"{same[0]}_{same[1]}", "track": m.get("track"), "track_path": m.get("track_path"),
                 "session_type": m.get("session_type"), "cars": m["cars"], "agents": agents}
 
     def known(self):
@@ -250,12 +251,15 @@ class FieldStore:
         metas = [s.first_meta for s in self.sessions.values() if s.first_meta]
         for m in metas + [m for _, m in sorted(self.lineups.values(), key=lambda x: x[0])]:
             if m.get("track"):
-                tracks.setdefault(m["track"].lower(), m["track"])
+                t = tracks.setdefault(m["track"].lower(), {"name": m["track"], "path": None})
+                t["path"] = m.get("track_path") or t["path"]          # sent by agents since the catalog
             for c in m.get("cars") or []:
                 n = c.get("car_name")
                 if n:
-                    models[n.lower()] = {"name": n, "class": c.get("class"), "color": c.get("class_color")}
-        return {"tracks": sorted(tracks.values(), key=str.lower),
+                    old = models.get(n.lower(), {})
+                    models[n.lower()] = {"name": n, "path": c.get("car_path") or old.get("path"),
+                                         "class": c.get("class"), "color": c.get("class_color")}
+        return {"tracks": sorted(tracks.values(), key=lambda t: t["name"].lower()),
                 "models": sorted(models.values(), key=lambda m: (str(m["class"]), m["name"].lower()))}
 
     def get(self, key=None, recent_s=None, now=None):
@@ -370,6 +374,60 @@ def _hash(obj):
     return hashlib.sha256(json.dumps(obj, sort_keys=True).encode()).hexdigest()[:12]
 
 
+def fold(s):
+    """A name for matching: no accents, no case, words only ('Huracán GT3 EVO' = 'huracan gt3 evo')."""
+    s = unicodedata.normalize("NFKD", str(s))
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    return re.sub(r"[^0-9a-z]+", " ", s.casefold()).strip()
+
+
+class Catalog:
+    """iRacing's cars and track layouts (iracing_catalog.json, made by make_catalog.py): the
+    picklists' names, and the key every entry of the fuel data is stored under: the path the sim
+    reports (CarPath, WeekendInfo.TrackName). Names differ between iRacing's list and the sim
+    (the list writes 'Huracán', the sim 'Huracan'; the list has typos), paths don't."""
+
+    def __init__(self, path=None):
+        data = {"cars": [], "tracks": [], "groups": [], "source": {}}
+        if path and os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        self.data = data
+        self.etag = '"' + _hash(data) + '"'
+        self.cars = {c["path"]: c for c in data["cars"]}
+        self.tracks = {t["path"]: t for t in data["tracks"]}
+        self._car_names, self._track_names = {}, {}
+        for c in sorted(data["cars"], key=lambda c: not c["legacy"]):    # current cars win
+            self._car_names[fold(c["name"])] = c["path"]
+            self._car_names.setdefault(fold(c["name"].replace("[Legacy] ", "")), c["path"])
+        for t in sorted(data["tracks"], key=lambda t: not t["legacy"]):
+            self._track_names[fold(t["name"])] = t["path"]
+
+    def car_key(self, name):
+        """A car's key: its path when the name (or path) is iRacing's, else the name as given."""
+        if name in self.cars:
+            return name
+        return self._car_names.get(fold(name)) or self._path_of(name, self.cars) or name
+
+    def track_key(self, name):
+        if name in self.tracks:
+            return name
+        return self._track_names.get(fold(name)) or self._path_of(name, self.tracks) or name
+
+    @staticmethod
+    def _path_of(name, entries):
+        low = str(name).strip().lower()
+        return low if low in entries else None
+
+    def car_name(self, key):
+        c = self.cars.get(key)
+        return c["name"] if c else None
+
+    def track_name(self, key):
+        t = self.tracks.get(key)
+        return t["name"] if t else None
+
+
 def _lookup(d, name):
     if name in d:
         return d[name]
@@ -378,23 +436,38 @@ def _lookup(d, name):
 
 
 class FuelConfig:
-    """<data>/fuel_config.json: {defaults, models: {car: {tank_l, ...}}, tracks: {track: {car: fpl}}}."""
+    """<data>/fuel_config.json: {defaults, models: {car: {tank_l, ...}}, tracks: {track: {car: fpl}}}.
 
-    def __init__(self, data_dir):
+    Cars and tracks are stored under their key (Catalog.car_key/track_key: the sim's path when
+    iRacing's list knows the name); older files with names are converted when loaded or saved."""
+
+    def __init__(self, data_dir, catalog=None):
         self.path = os.path.join(data_dir, "fuel_config.json")
+        self.catalog = catalog or Catalog()
         self.doc = {"defaults": {}, "models": {}, "tracks": {}}
         if os.path.exists(self.path):
             with open(self.path, encoding="utf-8") as f:
-                self.doc = validate(json.load(f))
+                self.doc = self.canonical(validate(json.load(f)))
 
     @property
     def version(self):
         return _hash(self.doc)
 
+    def canonical(self, doc):
+        """Names -> keys. Two spellings of one car (a name and its path) are merged."""
+        cat, out = self.catalog, {"defaults": doc["defaults"], "models": {}, "tracks": {}}
+        for k, m in doc["models"].items():
+            out["models"].setdefault(cat.car_key(k), {}).update(m)
+        for t, cars in doc["tracks"].items():
+            per = out["tracks"].setdefault(cat.track_key(t), {})
+            for k, v in cars.items():
+                per[cat.car_key(k)] = v
+        return out
+
     def set(self, doc, base=None):
         """Replace the fuel data. base: the version the editor started from (None: don't check).
         Returns the new version; ValueError for bad data, LookupError if someone saved in between."""
-        clean = validate(doc)
+        clean = self.canonical(validate(doc))
         if base is not None and base != self.version:
             raise LookupError("the fuel data was changed in the meantime: reload and try again")
         tmp = self.path + ".tmp"
@@ -404,11 +477,26 @@ class FuelConfig:
         self.doc = clean
         return self.version
 
-    def resolve(self, track):
-        """pitcore's config for one track: every car model with a fuel/lap there, plus its tank."""
-        per_track = (_lookup(self.doc["tracks"], track) or {}) if track else {}
+    def track_entry(self, track, path=None):
+        """The key of a session's track in the fuel data: by the sim's path (agents since the
+        catalog send it), else by its name (iRacing's or as stored, without accents or case)."""
+        tracks, cat = self.doc["tracks"], self.catalog
+        if path and path in tracks:
+            return path
+        want = {fold(x) for x in (path, track, cat.track_key(track) if track else None) if x}
+        return next((k for k in tracks if fold(k) in want or fold(cat.track_name(k) or "") in want), None)
+
+    def resolve(self, track, path=None):
+        """pitcore's config for one track: every car model with a fuel/lap there, plus its tank.
+        A car is listed under its key (the sim's CarPath) and under iRacing's name, so pitcore's
+        lookup (CarScreenName, CarPath, short name) finds it either way."""
+        key = self.track_entry(track, path) if track or path else None
         cars = {}
-        for name, fpl in per_track.items():
-            cars[name] = {"fuel_per_lap": fpl, **(_lookup(self.doc["models"], name) or {})}
+        for k, fpl in (self.doc["tracks"].get(key) or {}).items():
+            entry = {"fuel_per_lap": fpl, **(_lookup(self.doc["models"], k) or {})}
+            cars[k] = entry
+            name = self.catalog.car_name(k)
+            if name and name not in cars:
+                cars[name] = entry
         cfg = {"defaults": dict(self.doc["defaults"]), "cars": cars}
         return _hash(cfg), cfg

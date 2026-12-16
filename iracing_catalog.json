@@ -1,0 +1,4185 @@
+{
+ "groups": [
+  "GTP / Hypercar",
+  "LMP2",
+  "LMP3",
+  "GT3",
+  "GTE",
+  "GT4",
+  "TCR",
+  "Dirt and off-road",
+  "Oval",
+  "Cup and one-make",
+  "Formula",
+  "Other road",
+  "Legacy"
+ ],
+ "source": {
+  "cars": "https://support.iracing.com/support/solutions/articles/31000172625-filepath-for-active-iracing-cars",
+  "cars_modified": "Fri, May 1, 2026 at  9:04 AM",
+  "tracks": "https://support.iracing.com/support/solutions/articles/31000176962-filepath-for-active-iracing-tracks",
+  "tracks_modified": "Tue, Dec 9, 2025 at  4:08 PM",
+  "built": "2026-12-16"
+ },
+ "cars": [
+  {
+   "name": "Acura ARX-06 GTP",
+   "path": "acuraarx06gtp",
+   "group": "GTP / Hypercar",
+   "legacy": false
+  },
+  {
+   "name": "BMW M Hybrid V8",
+   "path": "bmwlmdh",
+   "group": "GTP / Hypercar",
+   "legacy": false
+  },
+  {
+   "name": "Cadillac V-Series.R GTP",
+   "path": "cadillacvseriesgtp",
+   "group": "GTP / Hypercar",
+   "legacy": false
+  },
+  {
+   "name": "Ferrari 499P",
+   "path": "ferrari499p",
+   "group": "GTP / Hypercar",
+   "legacy": false
+  },
+  {
+   "name": "Porsche 963 GTP",
+   "path": "porsche963gtp",
+   "group": "GTP / Hypercar",
+   "legacy": false
+  },
+  {
+   "name": "Dallara P217",
+   "path": "dallarap217",
+   "group": "LMP2",
+   "legacy": false
+  },
+  {
+   "name": "Ligier JS P320",
+   "path": "ligierjsp320",
+   "group": "LMP3",
+   "legacy": false
+  },
+  {
+   "name": "Acura NSX GT3 EVO 22",
+   "path": "acuransxevo22gt3",
+   "group": "GT3",
+   "legacy": false
+  },
+  {
+   "name": "Aston Martin Vantage GT3 EVO",
+   "path": "amvantageevogt3",
+   "group": "GT3",
+   "legacy": false
+  },
+  {
+   "name": "Audi R8 LMS EVO II GT3",
+   "path": "audir8lmsevo2gt3",
+   "group": "GT3",
+   "legacy": false
+  },
+  {
+   "name": "BMW M4 GT3",
+   "path": "bmwm4gt3",
+   "group": "GT3",
+   "legacy": false
+  },
+  {
+   "name": "Chevrolet Corvette Z06 GT3.R",
+   "path": "chevyvettez06rgt3",
+   "group": "GT3",
+   "legacy": false
+  },
+  {
+   "name": "Ferrari 296 GT3",
+   "path": "ferrari296gt3",
+   "group": "GT3",
+   "legacy": false
+  },
+  {
+   "name": "Ferrari 488 GT3 Evo 2020",
+   "path": "ferrarievogt3",
+   "group": "GT3",
+   "legacy": false
+  },
+  {
+   "name": "Ford GT GT3",
+   "path": "fordgt gt3",
+   "group": "GT3",
+   "legacy": false
+  },
+  {
+   "name": "Ford Mustang GT3",
+   "path": "fordmustanggt3",
+   "group": "GT3",
+   "legacy": false
+  },
+  {
+   "name": "Lamborghini Huracán GT3 EVO",
+   "path": "lamborghinievogt3",
+   "group": "GT3",
+   "legacy": false
+  },
+  {
+   "name": "McLaren 720S GT3 EVO",
+   "path": "mclaren720sgt3",
+   "group": "GT3",
+   "legacy": false
+  },
+  {
+   "name": "McLaren MP4-12C GT3",
+   "path": "mclarenmp4",
+   "group": "GT3",
+   "legacy": false
+  },
+  {
+   "name": "Mercedes-AMG GT3 2020",
+   "path": "mercedesamgevogt3",
+   "group": "GT3",
+   "legacy": false
+  },
+  {
+   "name": "Porsche 911 GT3 R (992)",
+   "path": "porsche992rgt3",
+   "group": "GT3",
+   "legacy": false
+  },
+  {
+   "name": "BMW M8 GTE",
+   "path": "bmwm8gte",
+   "group": "GTE",
+   "legacy": false
+  },
+  {
+   "name": "Chevrolet Corvette C8.R GTE",
+   "path": "c8rvettegte",
+   "group": "GTE",
+   "legacy": false
+  },
+  {
+   "name": "Ferrari 488 GTE",
+   "path": "ferrari488gte",
+   "group": "GTE",
+   "legacy": false
+  },
+  {
+   "name": "Ford GTE",
+   "path": "fordgt2017",
+   "group": "GTE",
+   "legacy": false
+  },
+  {
+   "name": "Porsche 911 RSR",
+   "path": "porsche991rsr",
+   "group": "GTE",
+   "legacy": false
+  },
+  {
+   "name": "Aston Martin Vantage GT4",
+   "path": "amvantagegt4",
+   "group": "GT4",
+   "legacy": false
+  },
+  {
+   "name": "BMW M4 F82 GT4 - 2018",
+   "path": "bmwm4gt4",
+   "group": "GT4",
+   "legacy": false
+  },
+  {
+   "name": "BMW M4 G82 GT4",
+   "path": "bmwm4evogt4",
+   "group": "GT4",
+   "legacy": false
+  },
+  {
+   "name": "Ford Mustang GT4",
+   "path": "fordmustanggt4",
+   "group": "GT4",
+   "legacy": false
+  },
+  {
+   "name": "McLaren 570S GT4",
+   "path": "mclaren570sgt4",
+   "group": "GT4",
+   "legacy": false
+  },
+  {
+   "name": "Mercedes-AMG GT4",
+   "path": "mercedesamggt4",
+   "group": "GT4",
+   "legacy": false
+  },
+  {
+   "name": "Porsche 718 Cayman GT4 Clubsport MR",
+   "path": "porsche718gt4",
+   "group": "GT4",
+   "legacy": false
+  },
+  {
+   "name": "Audi RS3 LMS TCR",
+   "path": "audirs3lms",
+   "group": "TCR",
+   "legacy": false
+  },
+  {
+   "name": "Honda Civic Type R TCR",
+   "path": "hondacivictyper",
+   "group": "TCR",
+   "legacy": false
+  },
+  {
+   "name": "Hyundai Elantra N TCR",
+   "path": "hyundaielantracn7",
+   "group": "TCR",
+   "legacy": false
+  },
+  {
+   "name": "Hyundai Veloster N TCR",
+   "path": "hyundaivelostern",
+   "group": "TCR",
+   "legacy": false
+  },
+  {
+   "name": "Dirt 358 Modified",
+   "path": "dirtmodified 358",
+   "group": "Dirt and off-road",
+   "legacy": false
+  },
+  {
+   "name": "Dirt Big Block Modified",
+   "path": "dirtmodified bigblock",
+   "group": "Dirt and off-road",
+   "legacy": false
+  },
+  {
+   "name": "Dirt Micro Sprint Car - Non-Winged",
+   "path": "dirtmicrosprint nonwinged",
+   "group": "Dirt and off-road",
+   "legacy": false
+  },
+  {
+   "name": "Dirt Micro Sprint Car - Winged",
+   "path": "dirtmicrosprint winged",
+   "group": "Dirt and off-road",
+   "legacy": false
+  },
+  {
+   "name": "Dirt Midget",
+   "path": "dirtmidget",
+   "group": "Dirt and off-road",
+   "legacy": false
+  },
+  {
+   "name": "Dirt Mini Stock",
+   "path": "dirtministock",
+   "group": "Dirt and off-road",
+   "legacy": false
+  },
+  {
+   "name": "Dirt Sprint Car - 305",
+   "path": "dirtsprint winged 305",
+   "group": "Dirt and off-road",
+   "legacy": false
+  },
+  {
+   "name": "Dirt Sprint Car - 360",
+   "path": "dirtsprint winged 360",
+   "group": "Dirt and off-road",
+   "legacy": false
+  },
+  {
+   "name": "Dirt Sprint Car - 410",
+   "path": "dirtsprint winged 410",
+   "group": "Dirt and off-road",
+   "legacy": false
+  },
+  {
+   "name": "Dirt Sprint Car Non-Winged - 360",
+   "path": "dirtsprint nonwinged 360",
+   "group": "Dirt and off-road",
+   "legacy": false
+  },
+  {
+   "name": "Dirt Sprint Car Non-Winged - 410",
+   "path": "dirtsprint nonwinged 410",
+   "group": "Dirt and off-road",
+   "legacy": false
+  },
+  {
+   "name": "Dirt Street Stock",
+   "path": "dirtstreetstock",
+   "group": "Dirt and off-road",
+   "legacy": false
+  },
+  {
+   "name": "Dirt UMP Modified",
+   "path": "dirtumpmod",
+   "group": "Dirt and off-road",
+   "legacy": false
+  },
+  {
+   "name": "FIA Cross Car",
+   "path": "crosscartn11",
+   "group": "Dirt and off-road",
+   "legacy": false
+  },
+  {
+   "name": "Ford Fiesta RS WRC",
+   "path": "fordfiestarswrc",
+   "group": "Dirt and off-road",
+   "legacy": false
+  },
+  {
+   "name": "Limited Dirt Late Model",
+   "path": "dirtlatemodel 350",
+   "group": "Dirt and off-road",
+   "legacy": false
+  },
+  {
+   "name": "Lucas Oil Off Road Pro 2 Lite",
+   "path": "protrucks pro2lite",
+   "group": "Dirt and off-road",
+   "legacy": false
+  },
+  {
+   "name": "Lucas Oil Off Road Pro 2 Truck",
+   "path": "protrucks pro2truck",
+   "group": "Dirt and off-road",
+   "legacy": false
+  },
+  {
+   "name": "Lucas Oil Off Road Pro 4 Truck",
+   "path": "protrucks pro4truck",
+   "group": "Dirt and off-road",
+   "legacy": false
+  },
+  {
+   "name": "Pro Dirt Late Model",
+   "path": "dirtlatemodel 358",
+   "group": "Dirt and off-road",
+   "legacy": false
+  },
+  {
+   "name": "Subaru WRX STI",
+   "path": "subaruwrxsti",
+   "group": "Dirt and off-road",
+   "legacy": false
+  },
+  {
+   "name": "Super Dirt Late Model",
+   "path": "dirtlatemodel 438",
+   "group": "Dirt and off-road",
+   "legacy": false
+  },
+  {
+   "name": "VW Beetle",
+   "path": "vwbeetlegrc",
+   "group": "Dirt and off-road",
+   "legacy": false
+  },
+  {
+   "name": "VW Beetle Lite",
+   "path": "vwbeetlegrc lite",
+   "group": "Dirt and off-road",
+   "legacy": false
+  },
+  {
+   "name": "ARCA Chevrolet SS",
+   "path": "stockcars2 arcachevy25",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "ARCA Ford Mustang",
+   "path": "stockcars2 arcaford25",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "ARCA Toyota Camry",
+   "path": "stockcars2 arcatoyota25",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "Late Model Stock",
+   "path": "latemodel2023",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "Legends Ford '34 Coupe",
+   "path": "legends ford34c",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "Legends Ford '34 Coupe - Rookie",
+   "path": "legends ford34c rookie",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "Mini Stock",
+   "path": "ministock",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "Modified - SK",
+   "path": "skmodified",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "NASCAR Cup Series Chevrolet Camaro ZL1",
+   "path": "stockcars camarozl12018",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "NASCAR Cup Series Ford Mustang",
+   "path": "stockcars fordmustang2019",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "NASCAR Cup Series Next Gen Chevrolet Camaro ZL1",
+   "path": "stockcars camarozl12022",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "NASCAR Cup Series Next Gen Ford Mustang",
+   "path": "stockcars fordmustang2022",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "NASCAR Cup Series Next Gen Toyota Camry",
+   "path": "stockcars toyotacamry2022",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "NASCAR Cup Series Toyota Camry",
+   "path": "stockcars toyotacamry",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "NASCAR Gen 4 Chevrolet Monte Carlo - 2003",
+   "path": "stockcars chevymontecarlo03",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "NASCAR Gen 4 Ford Taurus - 2003",
+   "path": "stockcars fordtaurus03",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "NASCAR Legends Buick LeSabre - 1987",
+   "path": "stockcars buicklesabre87",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "NASCAR Legends Chevrolet Monte Carlo - 1987",
+   "path": "stockcars chevymontecarlo87",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "NASCAR Legends Ford Thunderbird - 1987",
+   "path": "stockcars fordthunderbird87",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "NASCAR Legends Pontiac Grand Prix - 1987",
+   "path": "stockcars pontiacgrandprix87",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "NASCAR Truck Chevrolet Silverado",
+   "path": "trucks silverado2019",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "NASCAR Truck Ford F150",
+   "path": "trucks fordf150",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "NASCAR Truck Toyota Tundra TRD Pro",
+   "path": "trucks toyotatundra2022",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "NASCAR Whelen Tour Modified",
+   "path": "skmodified tour",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "NASCAR Xfinity Chevrolet Camaro",
+   "path": "stockcars2 camaro2019",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "NASCAR Xfinity Ford Mustang",
+   "path": "stockcars2 mustang2019",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "NASCAR Xfinity Toyota Supra",
+   "path": "stockcars2 supra2019",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "Silver Crown",
+   "path": "silvercrown",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "Sprint Car",
+   "path": "sprint",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "Street Stock",
+   "path": "streetstock",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "Street Stock - Casino",
+   "path": "streetstock streetstock2",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "Street Stock - Eagle",
+   "path": "streetstock streetstock3",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "Super Late Model",
+   "path": "superlatemodel",
+   "group": "Oval",
+   "legacy": false
+  },
+  {
+   "name": "BMW M2 CSR",
+   "path": "bmwrn2csr",
+   "group": "Cup and one-make",
+   "legacy": false
+  },
+  {
+   "name": "Ferrari 296 Challenge",
+   "path": "ferrari296challenge",
+   "group": "Cup and one-make",
+   "legacy": false
+  },
+  {
+   "name": "Global Mazda MX-5 Cup",
+   "path": "mx5 mx52016",
+   "group": "Cup and one-make",
+   "legacy": false
+  },
+  {
+   "name": "Kia Optima",
+   "path": "kiaoptima",
+   "group": "Cup and one-make",
+   "legacy": false
+  },
+  {
+   "name": "Pontiac Solstice",
+   "path": "solstice",
+   "group": "Cup and one-make",
+   "legacy": false
+  },
+  {
+   "name": "Pontiac Solstice - Rookie",
+   "path": "solstice rookie",
+   "group": "Cup and one-make",
+   "legacy": false
+  },
+  {
+   "name": "Porsche 911 Cup (992.2)",
+   "path": "porsche9922cup",
+   "group": "Cup and one-make",
+   "legacy": false
+  },
+  {
+   "name": "Porsche Mission R",
+   "path": "porschemissionr",
+   "group": "Cup and one-make",
+   "legacy": false
+  },
+  {
+   "name": "Renault Clio",
+   "path": "renaultcliocup",
+   "group": "Cup and one-make",
+   "legacy": false
+  },
+  {
+   "name": "SCCA Spec Racer Ford",
+   "path": "specracer",
+   "group": "Cup and one-make",
+   "legacy": false
+  },
+  {
+   "name": "Toyota GR86",
+   "path": "toyotagr86",
+   "group": "Cup and one-make",
+   "legacy": false
+  },
+  {
+   "name": "VW Jetta TDI Cup",
+   "path": "jettatdi",
+   "group": "Cup and one-make",
+   "legacy": false
+  },
+  {
+   "name": "Dallara F3",
+   "path": "dallaraf3",
+   "group": "Formula",
+   "legacy": false
+  },
+  {
+   "name": "Dallara IL-15 (INDY NXT)",
+   "path": "dallarail15",
+   "group": "Formula",
+   "legacy": false
+  },
+  {
+   "name": "Dallara iR-01",
+   "path": "dallarair01",
+   "group": "Formula",
+   "legacy": false
+  },
+  {
+   "name": "Dallara IR18",
+   "path": "dallarair18",
+   "group": "Formula",
+   "legacy": false
+  },
+  {
+   "name": "FIA F4",
+   "path": "formulair04",
+   "group": "Formula",
+   "legacy": false
+  },
+  {
+   "name": "Formula Renault 2.0",
+   "path": "formularenault20",
+   "group": "Formula",
+   "legacy": false
+  },
+  {
+   "name": "Formula Renault 3.5",
+   "path": "formularenault35",
+   "group": "Formula",
+   "legacy": false
+  },
+  {
+   "name": "Formula Vee",
+   "path": "formulavee",
+   "group": "Formula",
+   "legacy": false
+  },
+  {
+   "name": "Indy Pro 2000 PM-18",
+   "path": "indypropm18",
+   "group": "Formula",
+   "legacy": false
+  },
+  {
+   "name": "Lotus 49",
+   "path": "lotus49",
+   "group": "Formula",
+   "legacy": false
+  },
+  {
+   "name": "Lotus 79",
+   "path": "lotus79",
+   "group": "Formula",
+   "legacy": false
+  },
+  {
+   "name": "McLaren MP4-30",
+   "path": "mclarenmp430",
+   "group": "Formula",
+   "legacy": false
+  },
+  {
+   "name": "Mercedes-AMG W12 E Performance",
+   "path": "mercedesw12",
+   "group": "Formula",
+   "legacy": false
+  },
+  {
+   "name": "Mercedes-AMG W13 E Performance",
+   "path": "mercedesw13",
+   "group": "Formula",
+   "legacy": false
+  },
+  {
+   "name": "Ray FF1600",
+   "path": "raygr22",
+   "group": "Formula",
+   "legacy": false
+  },
+  {
+   "name": "Skip Barber Formula 2000",
+   "path": "rt2000",
+   "group": "Formula",
+   "legacy": false
+  },
+  {
+   "name": "Super Formula Lights",
+   "path": "superformulalights324",
+   "group": "Formula",
+   "legacy": false
+  },
+  {
+   "name": "Super Formula SF23 - Honda",
+   "path": "superformulasf23 honda",
+   "group": "Formula",
+   "legacy": false
+  },
+  {
+   "name": "Super Formula SF23 - Toyota",
+   "path": "superformulasf23 toyota",
+   "group": "Formula",
+   "legacy": false
+  },
+  {
+   "name": "USF 2000",
+   "path": "usf2000usf17",
+   "group": "Formula",
+   "legacy": false
+  },
+  {
+   "name": "Williams FW31",
+   "path": "williamsfw31",
+   "group": "Formula",
+   "legacy": false
+  },
+  {
+   "name": "Aston Martin DBR9 GT1",
+   "path": "astonmartin dbr9",
+   "group": "Other road",
+   "legacy": false
+  },
+  {
+   "name": "Audi 90 GTO",
+   "path": "audi90gto",
+   "group": "Other road",
+   "legacy": false
+  },
+  {
+   "name": "Audi R18",
+   "path": "audir18",
+   "group": "Other road",
+   "legacy": false
+  },
+  {
+   "name": "Cadillac CTS-V Racecar",
+   "path": "cadillacctsvr",
+   "group": "Other road",
+   "legacy": false
+  },
+  {
+   "name": "Chevrolet Corvette C6.R GT1",
+   "path": "c6r",
+   "group": "Other road",
+   "legacy": false
+  },
+  {
+   "name": "Chevrolet Corvette C7 Daytona Prototype",
+   "path": "c7vettedp",
+   "group": "Other road",
+   "legacy": false
+  },
+  {
+   "name": "Ford GT GT2",
+   "path": "fordgt",
+   "group": "Other road",
+   "legacy": false
+  },
+  {
+   "name": "Ford Mustang FR500S",
+   "path": "fr500s",
+   "group": "Other road",
+   "legacy": false
+  },
+  {
+   "name": "HPD ARX-01c",
+   "path": "hpdarx01c",
+   "group": "Other road",
+   "legacy": false
+  },
+  {
+   "name": "Nissan GTP ZXT",
+   "path": "nissangtpzxt",
+   "group": "Other road",
+   "legacy": false
+  },
+  {
+   "name": "Porsche 919",
+   "path": "porsche919",
+   "group": "Other road",
+   "legacy": false
+  },
+  {
+   "name": "Radical SR10",
+   "path": "radical radicalsr10",
+   "group": "Other road",
+   "legacy": false
+  },
+  {
+   "name": "Radical SR8",
+   "path": "radical sr8",
+   "group": "Other road",
+   "legacy": false
+  },
+  {
+   "name": "Ruf RT 12R AWD",
+   "path": "rufrt12r awd",
+   "group": "Other road",
+   "legacy": false
+  },
+  {
+   "name": "Ruf RT 12R C-Spec",
+   "path": "rufrt12r track cspec",
+   "group": "Other road",
+   "legacy": false
+  },
+  {
+   "name": "Ruf RT 12R RWD",
+   "path": "rufrt12r rwd",
+   "group": "Other road",
+   "legacy": false
+  },
+  {
+   "name": "Ruf RT 12R Track",
+   "path": "rufrt12r track",
+   "group": "Other road",
+   "legacy": false
+  },
+  {
+   "name": "Stock Car Pro Series Chevrolet Cruze",
+   "path": "stockcarbrasil cruze",
+   "group": "Other road",
+   "legacy": false
+  },
+  {
+   "name": "Stock Car Pro Series Toyota Corolla",
+   "path": "stockcarbrasil corolla",
+   "group": "Other road",
+   "legacy": false
+  },
+  {
+   "name": "Supercars Ford Mustang Gen 3",
+   "path": "supercars fordmustanggen3",
+   "group": "Other road",
+   "legacy": false
+  },
+  {
+   "name": "Supercars Ford Mustang GT",
+   "path": "v8supercars fordmustanggt",
+   "group": "Other road",
+   "legacy": false
+  },
+  {
+   "name": "Supercars Holden ZB Commodore",
+   "path": "v8supercars holden2019",
+   "group": "Other road",
+   "legacy": false
+  },
+  {
+   "name": "[Legacy] ARCA Menards Chevrolet Impala",
+   "path": "stockcars2 chevy",
+   "group": "Legacy",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Audi R8 LMS GT3",
+   "path": "audir8gt3",
+   "group": "Legacy",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] BMW Z4 GT3",
+   "path": "bmwz4gt3",
+   "group": "Legacy",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Dallara DW12",
+   "path": "dallaradw12",
+   "group": "Legacy",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Dallara IR-05",
+   "path": "dallara",
+   "group": "Legacy",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Ferrari 488 GT3",
+   "path": "ferrari488gt3",
+   "group": "Legacy",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Gen 4 Cup",
+   "path": "stockcars2 chevy gen4cup",
+   "group": "Legacy",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Mazda MX-5 Cup - 2010",
+   "path": "mx5 cup",
+   "group": "Legacy",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Mazda MX-5 Roadster - 2010",
+   "path": "mx5 roadster",
+   "group": "Legacy",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] McLaren MP4-12C GT3",
+   "path": "mclarenmp4",
+   "group": "Legacy",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Mercedes-AMG GT3",
+   "path": "mercedesamggt3",
+   "group": "Legacy",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] NASCAR Cup Chevrolet Impala COT - 2009",
+   "path": "stockcars impala",
+   "group": "Legacy",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] NASCAR Cup Chevrolet SS - 2013",
+   "path": "stockcars chevyss",
+   "group": "Legacy",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] NASCAR Cup Ford Fusion - 2016",
+   "path": "stockcars fordfusion",
+   "group": "Legacy",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] NASCAR Nationwide Chevrolet Impala - 2012",
+   "path": "stockcars2 chevy cot",
+   "group": "Legacy",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] NASCAR Truck Chevrolet Silverado - 2008",
+   "path": "trucks silverado",
+   "group": "Legacy",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] NASCAR Xfinity Chevrolet Camaro - 2014",
+   "path": "stockcars2 nwcamaro2014",
+   "group": "Legacy",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] NASCAR Xfinity Ford Mustang - 2016",
+   "path": "stockcars2 nwford2013",
+   "group": "Legacy",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] NASCAR Xfinity Toyota Camry - 2015",
+   "path": "stockcars2 camry2015",
+   "group": "Legacy",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Porsche 911 GT3 Cup (991)",
+   "path": "porsche911cup",
+   "group": "Legacy",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Porsche 911 GT3 Cup (992.1)",
+   "path": "porsche992cup",
+   "group": "Legacy",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Porsche 911 GT3 R",
+   "path": "porsche911rgt3",
+   "group": "Legacy",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Pro Mazda",
+   "path": "formulamazda",
+   "group": "Legacy",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Riley MkXX Daytona Prototype - 2008",
+   "path": "rileydp",
+   "group": "Legacy",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] V8 Supercar Ford Falcon - 2009",
+   "path": "fordv8sc",
+   "group": "Legacy",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] V8 Supercar Ford FG Falcon - 2014",
+   "path": "v8supercars ford2014",
+   "group": "Legacy",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] V8 Supercar Holden VF Commodore - 2014",
+   "path": "v8supercars holden2014",
+   "group": "Legacy",
+   "legacy": true
+  }
+ ],
+ "tracks": [
+  {
+   "name": "Algarve International Circuit - Grand Prix",
+   "venue": "Algarve International Circuit",
+   "layout": "Grand Prix",
+   "path": "algarve gp",
+   "legacy": false
+  },
+  {
+   "name": "Algarve International Circuit - Grand Prix - Chicanes",
+   "venue": "Algarve International Circuit",
+   "layout": "Grand Prix - Chicanes",
+   "path": "algarve gpchicane",
+   "legacy": false
+  },
+  {
+   "name": "Algarve International Circuit - Moto",
+   "venue": "Algarve International Circuit",
+   "layout": "Moto",
+   "path": "algarve moto",
+   "legacy": false
+  },
+  {
+   "name": "Algarve International Circuit - Moto - Chicanes",
+   "venue": "Algarve International Circuit",
+   "layout": "Moto - Chicanes",
+   "path": "algarve motochicane",
+   "legacy": false
+  },
+  {
+   "name": "Auto Club Speedway - Oval",
+   "venue": "Auto Club Speedway",
+   "layout": "Oval",
+   "path": "california oval",
+   "legacy": false
+  },
+  {
+   "name": "Auto Club Speedway - Competition",
+   "venue": "Auto Club Speedway",
+   "layout": "Competition",
+   "path": "california competition",
+   "legacy": false
+  },
+  {
+   "name": "Auto Club Speedway - Interior",
+   "venue": "Auto Club Speedway",
+   "layout": "Interior",
+   "path": "california interior",
+   "legacy": false
+  },
+  {
+   "name": "Auto Club Speedway - Moto",
+   "venue": "Auto Club Speedway",
+   "layout": "Moto",
+   "path": "california moto",
+   "legacy": false
+  },
+  {
+   "name": "Autódromo Hermanos Rodríguez (Mexico City) - Grand Prix",
+   "venue": "Autódromo Hermanos Rodríguez (Mexico City)",
+   "layout": "Grand Prix",
+   "path": "mexicocity gp",
+   "legacy": false
+  },
+  {
+   "name": "Autódromo Hermanos Rodríguez (Mexico City) - Grand Prix Historic",
+   "venue": "Autódromo Hermanos Rodríguez (Mexico City)",
+   "layout": "Grand Prix Historic",
+   "path": "mexicocity gphistoric",
+   "legacy": false
+  },
+  {
+   "name": "Autódromo Hermanos Rodríguez (Mexico City) - National",
+   "venue": "Autódromo Hermanos Rodríguez (Mexico City)",
+   "layout": "National",
+   "path": "mexicocity national",
+   "legacy": false
+  },
+  {
+   "name": "Autódromo Hermanos Rodríguez (Mexico City) - National Historic",
+   "venue": "Autódromo Hermanos Rodríguez (Mexico City)",
+   "layout": "National Historic",
+   "path": "mexicocity nationalhistoric",
+   "legacy": false
+  },
+  {
+   "name": "Autódromo Hermanos Rodríguez (Mexico City) - EV Circuit",
+   "venue": "Autódromo Hermanos Rodríguez (Mexico City)",
+   "layout": "EV Circuit",
+   "path": "mexicocity ev",
+   "legacy": false
+  },
+  {
+   "name": "Autódromo Hermanos Rodríguez (Mexico City) - Oval",
+   "venue": "Autódromo Hermanos Rodríguez (Mexico City)",
+   "layout": "Oval",
+   "path": "mexicocity oval",
+   "legacy": false
+  },
+  {
+   "name": "Autódromo Hermanos Rodríguez (Mexico City) - Oval Stadium",
+   "venue": "Autódromo Hermanos Rodríguez (Mexico City)",
+   "layout": "Oval Stadium",
+   "path": "mexicocity ovalstadium",
+   "legacy": false
+  },
+  {
+   "name": "Autodromo Internazionale del Mugello - Short",
+   "venue": "Autodromo Internazionale del Mugello",
+   "layout": "Short",
+   "path": "mugello short",
+   "legacy": false
+  },
+  {
+   "name": "Autodromo Internazionale Enzo e Dino Ferrari - Grand Prix",
+   "venue": "Autodromo Internazionale Enzo e Dino Ferrari",
+   "layout": "Grand Prix",
+   "path": "imola gp",
+   "legacy": false
+  },
+  {
+   "name": "Autodromo Internazionale Enzo e Dino Ferrari - Moto",
+   "venue": "Autodromo Internazionale Enzo e Dino Ferrari",
+   "layout": "Moto",
+   "path": "imola moto",
+   "legacy": false
+  },
+  {
+   "name": "Autódromo José Carlos Pace - Grand Prix",
+   "venue": "Autódromo José Carlos Pace",
+   "layout": "Grand Prix",
+   "path": "interlagos gp",
+   "legacy": false
+  },
+  {
+   "name": "Autódromo José Carlos Pace - Moto",
+   "venue": "Autódromo José Carlos Pace",
+   "layout": "Moto",
+   "path": "interlagos moto",
+   "legacy": false
+  },
+  {
+   "name": "Autodromo Nazionale Monza - Grand Prix",
+   "venue": "Autodromo Nazionale Monza",
+   "layout": "Grand Prix",
+   "path": "monza full",
+   "legacy": false
+  },
+  {
+   "name": "Autodromo Nazionale Monza - GP without chicanes",
+   "venue": "Autodromo Nazionale Monza",
+   "layout": "GP without chicanes",
+   "path": "monza nochicane",
+   "legacy": false
+  },
+  {
+   "name": "Autodromo Nazionale Monza - GP without first chicane",
+   "venue": "Autodromo Nazionale Monza",
+   "layout": "GP without first chicane",
+   "path": "monza gpsecondchicane",
+   "legacy": false
+  },
+  {
+   "name": "Autodromo Nazionale Monza - Combined",
+   "venue": "Autodromo Nazionale Monza",
+   "layout": "Combined",
+   "path": "monza combinedchicanes",
+   "legacy": false
+  },
+  {
+   "name": "Autodromo Nazionale Monza - Combined without chicanes",
+   "venue": "Autodromo Nazionale Monza",
+   "layout": "Combined without chicanes",
+   "path": "monza historic",
+   "legacy": false
+  },
+  {
+   "name": "Autodromo Nazionale Monza - Combined without first chicane",
+   "venue": "Autodromo Nazionale Monza",
+   "layout": "Combined without first chicane",
+   "path": "monza historicsecondchicane",
+   "legacy": false
+  },
+  {
+   "name": "Autodromo Nazionale Monza - Junior",
+   "venue": "Autodromo Nazionale Monza",
+   "layout": "Junior",
+   "path": "monza junior",
+   "legacy": false
+  },
+  {
+   "name": "Autodromo Nazionale Monza - Oval - Left turning",
+   "venue": "Autodromo Nazionale Monza",
+   "layout": "Oval - Left turning",
+   "path": "monza ovalleft",
+   "legacy": false
+  },
+  {
+   "name": "Autodromo Nazionale Monza - Oval - Right turning",
+   "venue": "Autodromo Nazionale Monza",
+   "layout": "Oval - Right turning",
+   "path": "monza oval",
+   "legacy": false
+  },
+  {
+   "name": "Barber Motorsports Park - Full Course",
+   "venue": "Barber Motorsports Park",
+   "layout": "Full Course",
+   "path": "barber full",
+   "legacy": false
+  },
+  {
+   "name": "Barber Motorsports Park - Short A",
+   "venue": "Barber Motorsports Park",
+   "layout": "Short A",
+   "path": "barber shorta",
+   "legacy": false
+  },
+  {
+   "name": "Barber Motorsports Park - Short B",
+   "venue": "Barber Motorsports Park",
+   "layout": "Short B",
+   "path": "barber shortb",
+   "legacy": false
+  },
+  {
+   "name": "Brands Hatch Circuit - Grand Prix",
+   "venue": "Brands Hatch Circuit",
+   "layout": "Grand Prix",
+   "path": "brandshatch grandprix",
+   "legacy": false
+  },
+  {
+   "name": "Brands Hatch Circuit - Indy",
+   "venue": "Brands Hatch Circuit",
+   "layout": "Indy",
+   "path": "brandshatch indy",
+   "legacy": false
+  },
+  {
+   "name": "Brands Hatch Circuit - Rallycross",
+   "venue": "Brands Hatch Circuit",
+   "layout": "Rallycross",
+   "path": "brandshatch rallycross",
+   "legacy": false
+  },
+  {
+   "name": "Bristol Motor Speedway - Dual Pit Roads",
+   "venue": "Bristol Motor Speedway",
+   "layout": "Dual Pit Roads",
+   "path": "bristol",
+   "legacy": false
+  },
+  {
+   "name": "Bristol Motor Speedway - Single Pit Road",
+   "venue": "Bristol Motor Speedway",
+   "layout": "Single Pit Road",
+   "path": "bristol fullpit",
+   "legacy": false
+  },
+  {
+   "name": "Bristol Motor Speedway - Dirt",
+   "venue": "Bristol Motor Speedway",
+   "layout": "Dirt",
+   "path": "bristol dirt 2022",
+   "legacy": false
+  },
+  {
+   "name": "Bristol Motor Speedway - Dirt - 2021",
+   "venue": "Bristol Motor Speedway",
+   "layout": "Dirt - 2021",
+   "path": "bristol dirt",
+   "legacy": false
+  },
+  {
+   "name": "Cadwell Park Circuit - Full",
+   "venue": "Cadwell Park Circuit",
+   "layout": "Full",
+   "path": "cadwell full",
+   "legacy": false
+  },
+  {
+   "name": "Cadwell Park Circuit - Club",
+   "venue": "Cadwell Park Circuit",
+   "layout": "Club",
+   "path": "cadwell club",
+   "legacy": false
+  },
+  {
+   "name": "Cadwell Park Circuit - Moto",
+   "venue": "Cadwell Park Circuit",
+   "layout": "Moto",
+   "path": "cadwell moto",
+   "legacy": false
+  },
+  {
+   "name": "Cadwell Park Circuit - Woodlands",
+   "venue": "Cadwell Park Circuit",
+   "layout": "Woodlands",
+   "path": "cadwell woodlands",
+   "legacy": false
+  },
+  {
+   "name": "Charlotte Motor Speedway - Oval - 2018",
+   "venue": "Charlotte Motor Speedway",
+   "layout": "Oval - 2018",
+   "path": "charlotte 2018 oval",
+   "legacy": false
+  },
+  {
+   "name": "Charlotte Motor Speedway - Roval",
+   "venue": "Charlotte Motor Speedway",
+   "layout": "Roval",
+   "path": "charlotte 2018 2019 roval",
+   "legacy": false
+  },
+  {
+   "name": "Charlotte Motor Speedway - Roval Long",
+   "venue": "Charlotte Motor Speedway",
+   "layout": "Roval Long",
+   "path": "charlotte 2018 rovallong",
+   "legacy": false
+  },
+  {
+   "name": "Charlotte Motor Speedway - Roval - 2018",
+   "venue": "Charlotte Motor Speedway",
+   "layout": "Roval - 2018",
+   "path": "charlotte 2018 roval",
+   "legacy": false
+  },
+  {
+   "name": "Charlotte Motor Speedway - Legends Oval",
+   "venue": "Charlotte Motor Speedway",
+   "layout": "Legends Oval",
+   "path": "charlotte 2018 legendsoval",
+   "legacy": false
+  },
+  {
+   "name": "Charlotte Motor Speedway - Legends RC Oval Long",
+   "venue": "Charlotte Motor Speedway",
+   "layout": "Legends RC Oval Long",
+   "path": "charlotte 2018 legendsrclong",
+   "legacy": false
+  },
+  {
+   "name": "Charlotte Motor Speedway - Legends RC Oval Medium",
+   "venue": "Charlotte Motor Speedway",
+   "layout": "Legends RC Oval Medium",
+   "path": "charlotte 2018 legendsrcmed",
+   "legacy": false
+  },
+  {
+   "name": "Charlotte Motor Speedway - Legends RC Oval Short",
+   "venue": "Charlotte Motor Speedway",
+   "layout": "Legends RC Oval Short",
+   "path": "charlotte 2018 legendsrcshort",
+   "legacy": false
+  },
+  {
+   "name": "Charlotte Motor Speedway - Rallycross",
+   "venue": "Charlotte Motor Speedway",
+   "layout": "Rallycross",
+   "path": "charlotte 2018 2019 rallycrosslong",
+   "legacy": false
+  },
+  {
+   "name": "Charlotte Motor Speedway - Oval - 2018",
+   "venue": "Charlotte Motor Speedway",
+   "layout": "Oval - 2018",
+   "path": "charlotte 2025 oval",
+   "legacy": false
+  },
+  {
+   "name": "Charlotte Motor Speedway - Roval",
+   "venue": "Charlotte Motor Speedway",
+   "layout": "Roval",
+   "path": "charlotte 2025 roval2025",
+   "legacy": false
+  },
+  {
+   "name": "Charlotte Motor Speedway - Roval Long",
+   "venue": "Charlotte Motor Speedway",
+   "layout": "Roval Long",
+   "path": "charlotte 2025 rovalnochicanes",
+   "legacy": false
+  },
+  {
+   "name": "Charlotte Motor Speedway - Roval - 2018",
+   "venue": "Charlotte Motor Speedway",
+   "layout": "Roval - 2018",
+   "path": "charlotte 2025 roval2019",
+   "legacy": false
+  },
+  {
+   "name": "Charlotte Motor Speedway - Legends Oval",
+   "venue": "Charlotte Motor Speedway",
+   "layout": "Legends Oval",
+   "path": "charlotte 2025 legendsoval",
+   "legacy": false
+  },
+  {
+   "name": "Charlotte Motor Speedway - Legends RC Oval Long",
+   "venue": "Charlotte Motor Speedway",
+   "layout": "Legends RC Oval Long",
+   "path": "charlotte 2025 legendsrclong",
+   "legacy": false
+  },
+  {
+   "name": "Charlotte Motor Speedway - Legends RC Oval Medium",
+   "venue": "Charlotte Motor Speedway",
+   "layout": "Legends RC Oval Medium",
+   "path": "charlotte 2025 legendsrc2025",
+   "legacy": false
+  },
+  {
+   "name": "Charlotte Motor Speedway - Legends RC Oval Short",
+   "venue": "Charlotte Motor Speedway",
+   "layout": "Legends RC Oval Short",
+   "path": "charlotte 2025 legendsrcshort",
+   "legacy": false
+  },
+  {
+   "name": "Charlotte Motor Speedway - Rallycross",
+   "venue": "Charlotte Motor Speedway",
+   "layout": "Rallycross",
+   "path": "charlotte 2025 rallycrosslong",
+   "legacy": false
+  },
+  {
+   "name": "Chicago Street Course - 2023 Cup",
+   "venue": "Chicago Street Course",
+   "layout": "2023 Cup",
+   "path": "chicago 2023",
+   "legacy": false
+  },
+  {
+   "name": "Chicago Street Course - Prototype",
+   "venue": "Chicago Street Course",
+   "layout": "Prototype",
+   "path": "chicago",
+   "legacy": false
+  },
+  {
+   "name": "Circuit de Barcelona-Catalunya - Grand Prix",
+   "venue": "Circuit de Barcelona-Catalunya",
+   "layout": "Grand Prix",
+   "path": "barcelona gp",
+   "legacy": false
+  },
+  {
+   "name": "Circuit de Barcelona-Catalunya - National",
+   "venue": "Circuit de Barcelona-Catalunya",
+   "layout": "National",
+   "path": "barcelona national",
+   "legacy": false
+  },
+  {
+   "name": "Circuit de Barcelona-Catalunya - Moto",
+   "venue": "Circuit de Barcelona-Catalunya",
+   "layout": "Moto",
+   "path": "barcelona moto",
+   "legacy": false
+  },
+  {
+   "name": "Circuit de Barcelona-Catalunya - Club",
+   "venue": "Circuit de Barcelona-Catalunya",
+   "layout": "Club",
+   "path": "barcelona club",
+   "legacy": false
+  },
+  {
+   "name": "Circuit de Barcelona-Catalunya - Historic",
+   "venue": "Circuit de Barcelona-Catalunya",
+   "layout": "Historic",
+   "path": "barcelona historic",
+   "legacy": false
+  },
+  {
+   "name": "Circuit de Barcelona-Catalunya - Rallycross",
+   "venue": "Circuit de Barcelona-Catalunya",
+   "layout": "Rallycross",
+   "path": "barcelona rallycross",
+   "legacy": false
+  },
+  {
+   "name": "Circuit de Nevers Magny-Cours - Grand Prix",
+   "venue": "Circuit de Nevers Magny-Cours",
+   "layout": "Grand Prix",
+   "path": "magnycours grandprix",
+   "legacy": false
+  },
+  {
+   "name": "Circuit de Spa-Francorchamps - Grand Prix Pits",
+   "venue": "Circuit de Spa-Francorchamps",
+   "layout": "Grand Prix Pits",
+   "path": "spa 2024 up",
+   "legacy": false
+  },
+  {
+   "name": "Circuit de Spa-Francorchamps - Classic Pits",
+   "venue": "Circuit de Spa-Francorchamps",
+   "layout": "Classic Pits",
+   "path": "spa 2024 low",
+   "legacy": false
+  },
+  {
+   "name": "Circuit de Spa-Francorchamps - Endurance",
+   "venue": "Circuit de Spa-Francorchamps",
+   "layout": "Endurance",
+   "path": "spa 2024 combined",
+   "legacy": false
+  },
+  {
+   "name": "Circuit de Spa-Francorchamps - Bike",
+   "venue": "Circuit de Spa-Francorchamps",
+   "layout": "Bike",
+   "path": "spa 2024 bike",
+   "legacy": false
+  },
+  {
+   "name": "Circuit de Spa-Francorchamps - Grand Prix Pits - 2010",
+   "venue": "Circuit de Spa-Francorchamps",
+   "layout": "Grand Prix Pits - 2010",
+   "path": "spa up",
+   "legacy": false
+  },
+  {
+   "name": "Circuit de Spa-Francorchamps - Classic Pits - 2010",
+   "venue": "Circuit de Spa-Francorchamps",
+   "layout": "Classic Pits - 2010",
+   "path": "spa low",
+   "legacy": false
+  },
+  {
+   "name": "Circuit de Spa-Francorchamps - Endurance - 2010",
+   "venue": "Circuit de Spa-Francorchamps",
+   "layout": "Endurance - 2010",
+   "path": "spa combined",
+   "legacy": false
+  },
+  {
+   "name": "Circuit des 24 Heures du Mans - 24 Heures du Man",
+   "venue": "Circuit des 24 Heures du Mans",
+   "layout": "24 Heures du Man",
+   "path": "lemans full",
+   "legacy": false
+  },
+  {
+   "name": "Circuit des 24 Heures du Mans - Historic",
+   "venue": "Circuit des 24 Heures du Mans",
+   "layout": "Historic",
+   "path": "lemans nochicane",
+   "legacy": false
+  },
+  {
+   "name": "Circuit of the Americas - Grand Prix",
+   "venue": "Circuit of the Americas",
+   "layout": "Grand Prix",
+   "path": "cota gp",
+   "legacy": false
+  },
+  {
+   "name": "Circuit of the Americas - East",
+   "venue": "Circuit of the Americas",
+   "layout": "East",
+   "path": "cota east",
+   "legacy": false
+  },
+  {
+   "name": "Circuit of the Americas - West",
+   "venue": "Circuit of the Americas",
+   "layout": "West",
+   "path": "cota west",
+   "legacy": false
+  },
+  {
+   "name": "Circuit Park Zandvoort - Grand Prix - 2009",
+   "venue": "Circuit Park Zandvoort",
+   "layout": "Grand Prix - 2009",
+   "path": "zandvoort grandprix",
+   "legacy": false
+  },
+  {
+   "name": "Circuit Park Zandvoort - National - 2009",
+   "venue": "Circuit Park Zandvoort",
+   "layout": "National - 2009",
+   "path": "zandvoort national",
+   "legacy": false
+  },
+  {
+   "name": "Circuit Park Zandvoort - Chicane - 2009",
+   "venue": "Circuit Park Zandvoort",
+   "layout": "Chicane - 2009",
+   "path": "zandvoort chicane",
+   "legacy": false
+  },
+  {
+   "name": "Circuit Park Zandvoort - Club - 2009",
+   "venue": "Circuit Park Zandvoort",
+   "layout": "Club - 2009",
+   "path": "zandvoort club",
+   "legacy": false
+  },
+  {
+   "name": "Circuit Park Zandvoort - Oostelijk - 2009",
+   "venue": "Circuit Park Zandvoort",
+   "layout": "Oostelijk - 2009",
+   "path": "zandvoort oostelijk",
+   "legacy": false
+  },
+  {
+   "name": "Circuit Zandvoort - Grand Prix",
+   "venue": "Circuit Zandvoort",
+   "layout": "Grand Prix",
+   "path": "zandvoort 2023 gp",
+   "legacy": false
+  },
+  {
+   "name": "Circuit Zandvoort - Grand Prix w/2 Chicane",
+   "venue": "Circuit Zandvoort",
+   "layout": "Grand Prix w/2 Chicane",
+   "path": "zandvoort 2023 gpchicane",
+   "legacy": false
+  },
+  {
+   "name": "Circuit Zandvoort - Nationaal",
+   "venue": "Circuit Zandvoort",
+   "layout": "Nationaal",
+   "path": "zandvoort 2023 nationaal",
+   "legacy": false
+  },
+  {
+   "name": "Circuit Zandvoort - Oostelijk",
+   "venue": "Circuit Zandvoort",
+   "layout": "Oostelijk",
+   "path": "zandvoort 2023 ostelijk",
+   "legacy": false
+  },
+  {
+   "name": "Circuit Zolder - Grand Prix",
+   "venue": "Circuit Zolder",
+   "layout": "Grand Prix",
+   "path": "zolder gp",
+   "legacy": false
+  },
+  {
+   "name": "Circuit Zolder - Alternate",
+   "venue": "Circuit Zolder",
+   "layout": "Alternate",
+   "path": "zolder alt",
+   "legacy": false
+  },
+  {
+   "name": "Circuit Zolder - Grand Prix",
+   "venue": "Circuit Zolder",
+   "layout": "Grand Prix",
+   "path": "zolder 2024 gp",
+   "legacy": false
+  },
+  {
+   "name": "Circuit Zolder - Alternate",
+   "venue": "Circuit Zolder",
+   "layout": "Alternate",
+   "path": "zolder 2024 alt",
+   "legacy": false
+  },
+  {
+   "name": "Circuito de Jerez - Ángel Nieto - Grand Prix",
+   "venue": "Circuito de Jerez",
+   "layout": "Ángel Nieto - Grand Prix",
+   "path": "jerez gp",
+   "legacy": false
+  },
+  {
+   "name": "Circuito de Jerez - Ángel Nieto - Moto",
+   "venue": "Circuito de Jerez",
+   "layout": "Ángel Nieto - Moto",
+   "path": "jerez moto",
+   "legacy": false
+  },
+  {
+   "name": "Circuito de Navarra - Speed Circuit",
+   "venue": "Circuito de Navarra",
+   "layout": "Speed Circuit",
+   "path": "navarra speedlong",
+   "legacy": false
+  },
+  {
+   "name": "Circuito de Navarra - Speed Circuit - Medium",
+   "venue": "Circuito de Navarra",
+   "layout": "Speed Circuit - Medium",
+   "path": "navarra speedmedium",
+   "legacy": false
+  },
+  {
+   "name": "Circuito de Navarra - Speed Circuit - Short",
+   "venue": "Circuito de Navarra",
+   "layout": "Speed Circuit - Short",
+   "path": "navarra speedshort",
+   "legacy": false
+  },
+  {
+   "name": "Crandon International Raceway - Full",
+   "venue": "Crandon International Raceway",
+   "layout": "Full",
+   "path": "crandon",
+   "legacy": false
+  },
+  {
+   "name": "Crandon International Raceway - Short",
+   "venue": "Crandon International Raceway",
+   "layout": "Short",
+   "path": "crandon short",
+   "legacy": false
+  },
+  {
+   "name": "Daytona International Speedway - Oval",
+   "venue": "Daytona International Speedway",
+   "layout": "Oval",
+   "path": "daytona 2011 oval",
+   "legacy": false
+  },
+  {
+   "name": "Daytona International Speedway - Road Course",
+   "venue": "Daytona International Speedway",
+   "layout": "Road Course",
+   "path": "daytona 2011 road",
+   "legacy": false
+  },
+  {
+   "name": "Daytona International Speedway - NASCAR Road Course",
+   "venue": "Daytona International Speedway",
+   "layout": "NASCAR Road Course",
+   "path": "daytona 2011 roadnascar2020",
+   "legacy": false
+  },
+  {
+   "name": "Daytona International Speedway - Moto",
+   "venue": "Daytona International Speedway",
+   "layout": "Moto",
+   "path": "daytona 2011 bike",
+   "legacy": false
+  },
+  {
+   "name": "Daytona International Speedway - Short",
+   "venue": "Daytona International Speedway",
+   "layout": "Short",
+   "path": "daytona 2011 short",
+   "legacy": false
+  },
+  {
+   "name": "Daytona International Speedway - Oval - 2008",
+   "venue": "Daytona International Speedway",
+   "layout": "Oval - 2008",
+   "path": "daytona oval",
+   "legacy": false
+  },
+  {
+   "name": "Daytona International Speedway - Road Course - 2008",
+   "venue": "Daytona International Speedway",
+   "layout": "Road Course - 2008",
+   "path": "daytona road",
+   "legacy": false
+  },
+  {
+   "name": "Daytona International Speedway - Moto - 2008",
+   "venue": "Daytona International Speedway",
+   "layout": "Moto - 2008",
+   "path": "daytona bike",
+   "legacy": false
+  },
+  {
+   "name": "Daytona International Speedway - Short - 2008",
+   "venue": "Daytona International Speedway",
+   "layout": "Short - 2008",
+   "path": "daytona short",
+   "legacy": false
+  },
+  {
+   "name": "Daytona Rallycross and Dirt Road - Dirt Road Long",
+   "venue": "Daytona Rallycross and Dirt Road",
+   "layout": "Dirt Road Long",
+   "path": "daytona rallycross long nojoker",
+   "legacy": false
+  },
+  {
+   "name": "Daytona Rallycross and Dirt Road - Dirt Road Short",
+   "venue": "Daytona Rallycross and Dirt Road",
+   "layout": "Dirt Road Short",
+   "path": "daytona rallycross short nojoker",
+   "legacy": false
+  },
+  {
+   "name": "Daytona Rallycross and Dirt Road - Rallycross Long",
+   "venue": "Daytona Rallycross and Dirt Road",
+   "layout": "Rallycross Long",
+   "path": "daytona rallycross long",
+   "legacy": false
+  },
+  {
+   "name": "Daytona Rallycross and Dirt Road - Rallycross Short",
+   "venue": "Daytona Rallycross and Dirt Road",
+   "layout": "Rallycross Short",
+   "path": "daytona rallycross short",
+   "legacy": false
+  },
+  {
+   "name": "Donington Park Racing Circuit - Grand Prix",
+   "venue": "Donington Park Racing Circuit",
+   "layout": "Grand Prix",
+   "path": "donington gp",
+   "legacy": false
+  },
+  {
+   "name": "Donington Park Racing Circuit - National",
+   "venue": "Donington Park Racing Circuit",
+   "layout": "National",
+   "path": "donington national",
+   "legacy": false
+  },
+  {
+   "name": "EchoPark Speedway (Atlanta) - Oval",
+   "venue": "EchoPark Speedway (Atlanta)",
+   "layout": "Oval",
+   "path": "atlanta 2022 oval",
+   "legacy": false
+  },
+  {
+   "name": "EchoPark Speedway (Atlanta) - Rallycross Long",
+   "venue": "EchoPark Speedway (Atlanta)",
+   "layout": "Rallycross Long",
+   "path": "atlanta rallycross long",
+   "legacy": false
+  },
+  {
+   "name": "EchoPark Speedway (Atlanta) - Rallycross Short",
+   "venue": "EchoPark Speedway (Atlanta)",
+   "layout": "Rallycross Short",
+   "path": "atlanta rallycross short",
+   "legacy": false
+  },
+  {
+   "name": "EchoPark Speedway (Atlanta) - Oval - 2008",
+   "venue": "EchoPark Speedway (Atlanta)",
+   "layout": "Oval - 2008",
+   "path": "atlanta quadoval",
+   "legacy": false
+  },
+  {
+   "name": "EchoPark Speedway (Atlanta) - Legends Oval - 2008",
+   "venue": "EchoPark Speedway (Atlanta)",
+   "layout": "Legends Oval - 2008",
+   "path": "atlanta legendsoval",
+   "legacy": false
+  },
+  {
+   "name": "EchoPark Speedway (Atlanta) - Road Course - 2008",
+   "venue": "EchoPark Speedway (Atlanta)",
+   "layout": "Road Course - 2008",
+   "path": "atlanta roadcourse",
+   "legacy": false
+  },
+  {
+   "name": "Fuji International Speedway - Grand Prix",
+   "venue": "Fuji International Speedway",
+   "layout": "Grand Prix",
+   "path": "fuji gp",
+   "legacy": false
+  },
+  {
+   "name": "Fuji International Speedway - No Chicane",
+   "venue": "Fuji International Speedway",
+   "layout": "No Chicane",
+   "path": "fuji nochicane",
+   "legacy": false
+  },
+  {
+   "name": "Hockenheimring Baden-Württemberg - Grand Prix",
+   "venue": "Hockenheimring Baden-Württemberg",
+   "layout": "Grand Prix",
+   "path": "hockenheim gp",
+   "legacy": false
+  },
+  {
+   "name": "Hockenheimring Baden-Württemberg - National A",
+   "venue": "Hockenheimring Baden-Württemberg",
+   "layout": "National A",
+   "path": "hockenheim nationala",
+   "legacy": false
+  },
+  {
+   "name": "Hockenheimring Baden-Württemberg - National B",
+   "venue": "Hockenheimring Baden-Württemberg",
+   "layout": "National B",
+   "path": "hockenheim nationalb",
+   "legacy": false
+  },
+  {
+   "name": "Hockenheimring Baden-Württemberg - Outer",
+   "venue": "Hockenheimring Baden-Württemberg",
+   "layout": "Outer",
+   "path": "hockenheim outer",
+   "legacy": false
+  },
+  {
+   "name": "Hockenheimring Baden-Württemberg - PEC - East",
+   "venue": "Hockenheimring Baden-Württemberg",
+   "layout": "PEC - East",
+   "path": "hockenheim peceast",
+   "legacy": false
+  },
+  {
+   "name": "Hockenheimring Baden-Württemberg - PEC - Handling",
+   "venue": "Hockenheimring Baden-Württemberg",
+   "layout": "PEC - Handling",
+   "path": "hockenheim pechandling",
+   "legacy": false
+  },
+  {
+   "name": "Hockenheimring Baden-Württemberg - PEC - Outer",
+   "venue": "Hockenheimring Baden-Württemberg",
+   "layout": "PEC - Outer",
+   "path": "hockenheim pecouter",
+   "legacy": false
+  },
+  {
+   "name": "Hockenheimring Baden-Württemberg - PEC - West",
+   "venue": "Hockenheimring Baden-Württemberg",
+   "layout": "PEC - West",
+   "path": "hockenheim pecwest",
+   "legacy": false
+  },
+  {
+   "name": "Hockenheimring Baden-Württemberg - Short A",
+   "venue": "Hockenheimring Baden-Württemberg",
+   "layout": "Short A",
+   "path": "hockenheim shorta",
+   "legacy": false
+  },
+  {
+   "name": "Hockenheimring Baden-Württemberg - Short B",
+   "venue": "Hockenheimring Baden-Württemberg",
+   "layout": "Short B",
+   "path": "hockenheim shortb",
+   "legacy": false
+  },
+  {
+   "name": "Homestead Miami Speedway - Oval",
+   "venue": "Homestead Miami Speedway",
+   "layout": "Oval",
+   "path": "homestead oval",
+   "legacy": false
+  },
+  {
+   "name": "Homestead Miami Speedway - Open Wheel Oval",
+   "venue": "Homestead Miami Speedway",
+   "layout": "Open Wheel Oval",
+   "path": "homestead ovalindy",
+   "legacy": false
+  },
+  {
+   "name": "Homestead Miami Speedway - Road Course A",
+   "venue": "Homestead Miami Speedway",
+   "layout": "Road Course A",
+   "path": "homestead roada",
+   "legacy": false
+  },
+  {
+   "name": "Homestead Miami Speedway - Road Course B",
+   "venue": "Homestead Miami Speedway",
+   "layout": "Road Course B",
+   "path": "homestead roadb",
+   "legacy": false
+  },
+  {
+   "name": "Indianapolis Motor Speedway - Oval",
+   "venue": "Indianapolis Motor Speedway",
+   "layout": "Oval",
+   "path": "indianapolis 2022 ovalnascar",
+   "legacy": false
+  },
+  {
+   "name": "Indianapolis Motor Speedway - Open Wheel Oval",
+   "venue": "Indianapolis Motor Speedway",
+   "layout": "Open Wheel Oval",
+   "path": "indianapolis 2022 oval",
+   "legacy": false
+  },
+  {
+   "name": "Indianapolis Motor Speedway - Road Course",
+   "venue": "Indianapolis Motor Speedway",
+   "layout": "Road Course",
+   "path": "indianapolis 2022 road",
+   "legacy": false
+  },
+  {
+   "name": "Indianapolis Motor Speedway - Bike",
+   "venue": "Indianapolis Motor Speedway",
+   "layout": "Bike",
+   "path": "indianapolis motogp",
+   "legacy": false
+  },
+  {
+   "name": "Indianapolis Motor Speedway - Oval - 2009",
+   "venue": "Indianapolis Motor Speedway",
+   "layout": "Oval - 2009",
+   "path": "indianapolis oval",
+   "legacy": false
+  },
+  {
+   "name": "Indianapolis Motor Speedway - Open Wheel Oval - 2009",
+   "venue": "Indianapolis Motor Speedway",
+   "layout": "Open Wheel Oval - 2009",
+   "path": "indianapolis ovalindypit",
+   "legacy": false
+  },
+  {
+   "name": "Indianapolis Motor Speedway - Road Course - 2009",
+   "venue": "Indianapolis Motor Speedway",
+   "layout": "Road Course - 2009",
+   "path": "indianapolis road",
+   "legacy": false
+  },
+  {
+   "name": "Iowa Speedway - Oval",
+   "venue": "Iowa Speedway",
+   "layout": "Oval",
+   "path": "iowa 2025 oval",
+   "legacy": false
+  },
+  {
+   "name": "Iowa Speedway - Oval - 2011",
+   "venue": "Iowa Speedway",
+   "layout": "Oval - 2011",
+   "path": "iowa oval",
+   "legacy": false
+  },
+  {
+   "name": "Iowa Speedway - Road Course",
+   "venue": "Iowa Speedway",
+   "layout": "Road Course",
+   "path": "iowa road",
+   "legacy": false
+  },
+  {
+   "name": "Iowa Speedway - Infield Road Course",
+   "venue": "Iowa Speedway",
+   "layout": "Infield Road Course",
+   "path": "iowa infroad",
+   "legacy": false
+  },
+  {
+   "name": "Iowa Speedway - Legends",
+   "venue": "Iowa Speedway",
+   "layout": "Legends",
+   "path": "iowa legends",
+   "legacy": false
+  },
+  {
+   "name": "Iowa Speedway - Infield Legends",
+   "venue": "Iowa Speedway",
+   "layout": "Infield Legends",
+   "path": "iowa inflegends",
+   "legacy": false
+  },
+  {
+   "name": "Iowa Speedway - Rallycross",
+   "venue": "Iowa Speedway",
+   "layout": "Rallycross",
+   "path": "iowa rallycross",
+   "legacy": false
+  },
+  {
+   "name": "Irwindale Speedway - Outer",
+   "venue": "Irwindale Speedway",
+   "layout": "Outer",
+   "path": "irwindale outer",
+   "legacy": false
+  },
+  {
+   "name": "Irwindale Speedway - Inner",
+   "venue": "Irwindale Speedway",
+   "layout": "Inner",
+   "path": "irwindale inner",
+   "legacy": false
+  },
+  {
+   "name": "Irwindale Speedway - Outer - Inner",
+   "venue": "Irwindale Speedway",
+   "layout": "Outer - Inner",
+   "path": "irwindale outerinner",
+   "legacy": false
+  },
+  {
+   "name": "Irwindale Speedway - Figure Eight",
+   "venue": "Irwindale Speedway",
+   "layout": "Figure Eight",
+   "path": "irwindale figureeight",
+   "legacy": false
+  },
+  {
+   "name": "Irwindale Speedway - Figure Eight Jump",
+   "venue": "Irwindale Speedway",
+   "layout": "Figure Eight Jump",
+   "path": "irwindale figureeightjump",
+   "legacy": false
+  },
+  {
+   "name": "Kansas Speedway - Oval",
+   "venue": "Kansas Speedway",
+   "layout": "Oval",
+   "path": "kansas oval",
+   "legacy": false
+  },
+  {
+   "name": "Kansas Speedway - Road Course",
+   "venue": "Kansas Speedway",
+   "layout": "Road Course",
+   "path": "kansas full",
+   "legacy": false
+  },
+  {
+   "name": "Kansas Speedway - Infield Road Course",
+   "venue": "Kansas Speedway",
+   "layout": "Infield Road Course",
+   "path": "kansas short",
+   "legacy": false
+  },
+  {
+   "name": "Kentucky Speedway - Oval",
+   "venue": "Kentucky Speedway",
+   "layout": "Oval",
+   "path": "kentucky 2020 oval",
+   "legacy": false
+  },
+  {
+   "name": "Kevin Harvick's Kern Raceway - Asphalt Track",
+   "venue": "Kevin Harvick's Kern Raceway",
+   "layout": "Asphalt Track",
+   "path": "kern oval",
+   "legacy": false
+  },
+  {
+   "name": "Kevin Harvick's Kern Raceway - Legends",
+   "venue": "Kevin Harvick's Kern Raceway",
+   "layout": "Legends",
+   "path": "kern legends",
+   "legacy": false
+  },
+  {
+   "name": "Kevin Harvick's Kern Raceway - Dirt Track",
+   "venue": "Kevin Harvick's Kern Raceway",
+   "layout": "Dirt Track",
+   "path": "kern dirt",
+   "legacy": false
+  },
+  {
+   "name": "Kevin Harvick's Kern Raceway - Dirt Mini Oval",
+   "venue": "Kevin Harvick's Kern Raceway",
+   "layout": "Dirt Mini Oval",
+   "path": "kern dirtmini",
+   "legacy": false
+  },
+  {
+   "name": "Knockhill Racing Circuit - International",
+   "venue": "Knockhill Racing Circuit",
+   "layout": "International",
+   "path": "knockhill international",
+   "legacy": false
+  },
+  {
+   "name": "Knockhill Racing Circuit - International Reverse",
+   "venue": "Knockhill Racing Circuit",
+   "layout": "International Reverse",
+   "path": "knockhill internationalrev",
+   "legacy": false
+  },
+  {
+   "name": "Knockhill Racing Circuit - National",
+   "venue": "Knockhill Racing Circuit",
+   "layout": "National",
+   "path": "knockhill national",
+   "legacy": false
+  },
+  {
+   "name": "Knockhill Racing Circuit - National Reverse",
+   "venue": "Knockhill Racing Circuit",
+   "layout": "National Reverse",
+   "path": "knockhill nationalrev",
+   "legacy": false
+  },
+  {
+   "name": "Knockhill Racing Circuit - Tri-Oval",
+   "venue": "Knockhill Racing Circuit",
+   "layout": "Tri-Oval",
+   "path": "knockhill trioval",
+   "legacy": false
+  },
+  {
+   "name": "Knockhill Racing Circuit - Rallycross",
+   "venue": "Knockhill Racing Circuit",
+   "layout": "Rallycross",
+   "path": "knockhill rallycross",
+   "legacy": false
+  },
+  {
+   "name": "Kokomo Speedway - Tires In",
+   "venue": "Kokomo Speedway",
+   "layout": "Tires In",
+   "path": "kokomo",
+   "legacy": false
+  },
+  {
+   "name": "Kokomo Speedway - Tires Out",
+   "venue": "Kokomo Speedway",
+   "layout": "Tires Out",
+   "path": "kokomo tiresout",
+   "legacy": false
+  },
+  {
+   "name": "Lanier National Speedway - Asphalt",
+   "venue": "Lanier National Speedway",
+   "layout": "Asphalt",
+   "path": "lanier",
+   "legacy": false
+  },
+  {
+   "name": "Lanier National Speedway - Dirt",
+   "venue": "Lanier National Speedway",
+   "layout": "Dirt",
+   "path": "lanier dirt",
+   "legacy": false
+  },
+  {
+   "name": "Lånkebanen (Hell RX) - Club",
+   "venue": "Lånkebanen (Hell RX)",
+   "layout": "Club",
+   "path": "lankebanen club",
+   "legacy": false
+  },
+  {
+   "name": "Lånkebanen (Hell RX) - Hell Rallycross",
+   "venue": "Lånkebanen (Hell RX)",
+   "layout": "Hell Rallycross",
+   "path": "lankebanen hellrx",
+   "legacy": false
+  },
+  {
+   "name": "Lånkebanen (Hell RX) - Rallycross Short",
+   "venue": "Lånkebanen (Hell RX)",
+   "layout": "Rallycross Short",
+   "path": "lankebanen rallyshort",
+   "legacy": false
+  },
+  {
+   "name": "Lånkebanen (Hell RX) - Road Long",
+   "venue": "Lånkebanen (Hell RX)",
+   "layout": "Road Long",
+   "path": "lankebanen road roadlong",
+   "legacy": false
+  },
+  {
+   "name": "Lånkebanen (Hell RX) - Road Short",
+   "venue": "Lånkebanen (Hell RX)",
+   "layout": "Road Short",
+   "path": "lankebanen road roadshort",
+   "legacy": false
+  },
+  {
+   "name": "Las Vegas Motor Speedway - Infield Legends Oval",
+   "venue": "Las Vegas Motor Speedway",
+   "layout": "Infield Legends Oval",
+   "path": "vegas inflegends",
+   "legacy": false
+  },
+  {
+   "name": "Las Vegas Motor Speedway - Legends Oval",
+   "venue": "Las Vegas Motor Speedway",
+   "layout": "Legends Oval",
+   "path": "vegas legends",
+   "legacy": false
+  },
+  {
+   "name": "Las Vegas Motor Speedway - Oval",
+   "venue": "Las Vegas Motor Speedway",
+   "layout": "Oval",
+   "path": "vegas oval",
+   "legacy": false
+  },
+  {
+   "name": "Las Vegas Motor Speedway - Road Course Combined",
+   "venue": "Las Vegas Motor Speedway",
+   "layout": "Road Course Combined",
+   "path": "vegas roadcombined",
+   "legacy": false
+  },
+  {
+   "name": "Las Vegas Motor Speedway - Road Course Long",
+   "venue": "Las Vegas Motor Speedway",
+   "layout": "Road Course Long",
+   "path": "vegas roadlong",
+   "legacy": false
+  },
+  {
+   "name": "Las Vegas Motor Speedway - Road Course Short",
+   "venue": "Las Vegas Motor Speedway",
+   "layout": "Road Course Short",
+   "path": "vegas roadshort",
+   "legacy": false
+  },
+  {
+   "name": "Lime Rock Park - Chicanes",
+   "venue": "Lime Rock Park",
+   "layout": "Chicanes",
+   "path": "limerock 2019 chicanes",
+   "legacy": false
+  },
+  {
+   "name": "Lime Rock Park - Classic",
+   "venue": "Lime Rock Park",
+   "layout": "Classic",
+   "path": "limerock 2019 classic",
+   "legacy": false
+  },
+  {
+   "name": "Lime Rock Park - Grand Prix",
+   "venue": "Lime Rock Park",
+   "layout": "Grand Prix",
+   "path": "limerock 2019 gp",
+   "legacy": false
+  },
+  {
+   "name": "Lime Rock Park - School",
+   "venue": "Lime Rock Park",
+   "layout": "School",
+   "path": "limerock 2019 school",
+   "legacy": false
+  },
+  {
+   "name": "Lime Rock Park - West Bend Chicane",
+   "venue": "Lime Rock Park",
+   "layout": "West Bend Chicane",
+   "path": "limerock 2019 chicanewestb",
+   "legacy": false
+  },
+  {
+   "name": "Lucas Oil Indianapolis Raceway Park - Oval",
+   "venue": "Lucas Oil Indianapolis Raceway Park",
+   "layout": "Oval",
+   "path": "irp",
+   "legacy": false
+  },
+  {
+   "name": "Lucas Oil Indianapolis Raceway Park - Rallycross",
+   "venue": "Lucas Oil Indianapolis Raceway Park",
+   "layout": "Rallycross",
+   "path": "irp rallycross",
+   "legacy": false
+  },
+  {
+   "name": "Lucas Oil Speedway - Dirt Oval",
+   "venue": "Lucas Oil Speedway",
+   "layout": "Dirt Oval",
+   "path": "wheatland",
+   "legacy": false
+  },
+  {
+   "name": "Lucas Oil Speedway - Off Road",
+   "venue": "Lucas Oil Speedway",
+   "layout": "Off Road",
+   "path": "wheatland road",
+   "legacy": false
+  },
+  {
+   "name": "Miami International Autodrome - Grand Prix",
+   "venue": "Miami International Autodrome",
+   "layout": "Grand Prix",
+   "path": "miami gp",
+   "legacy": false
+  },
+  {
+   "name": "Miami International Autodrome - Marina Loop",
+   "venue": "Miami International Autodrome",
+   "layout": "Marina Loop",
+   "path": "miami marinaloop",
+   "legacy": false
+  },
+  {
+   "name": "Miami International Autodrome - MIA Loop",
+   "venue": "Miami International Autodrome",
+   "layout": "MIA Loop",
+   "path": "miami mialoop",
+   "legacy": false
+  },
+  {
+   "name": "Miami International Autodrome - Extended MIA Loop",
+   "venue": "Miami International Autodrome",
+   "layout": "Extended MIA Loop",
+   "path": "miami extendedmialoop",
+   "legacy": false
+  },
+  {
+   "name": "Miami International Autodrome - Extended Marina Loop",
+   "venue": "Miami International Autodrome",
+   "layout": "Extended Marina Loop",
+   "path": "miami exmarinaloop",
+   "legacy": false
+  },
+  {
+   "name": "Mid-Ohio Sports Car Course - Alt Oval",
+   "venue": "Mid-Ohio Sports Car Course",
+   "layout": "Alt Oval",
+   "path": "midohio altoval",
+   "legacy": false
+  },
+  {
+   "name": "Mid-Ohio Sports Car Course - Chicane",
+   "venue": "Mid-Ohio Sports Car Course",
+   "layout": "Chicane",
+   "path": "midohio chicane",
+   "legacy": false
+  },
+  {
+   "name": "Mid-Ohio Sports Car Course - Full Course",
+   "venue": "Mid-Ohio Sports Car Course",
+   "layout": "Full Course",
+   "path": "midohio full",
+   "legacy": false
+  },
+  {
+   "name": "Mid-Ohio Sports Car Course - Oval",
+   "venue": "Mid-Ohio Sports Car Course",
+   "layout": "Oval",
+   "path": "midohio oval",
+   "legacy": false
+  },
+  {
+   "name": "Mid-Ohio Sports Car Course - Short",
+   "venue": "Mid-Ohio Sports Car Course",
+   "layout": "Short",
+   "path": "midohio short",
+   "legacy": false
+  },
+  {
+   "name": "Misano World Circuit Marco Simoncelli - Club",
+   "venue": "Misano World Circuit Marco Simoncelli",
+   "layout": "Club",
+   "path": "misano club",
+   "legacy": false
+  },
+  {
+   "name": "Misano World Circuit Marco Simoncelli - Grand Prix",
+   "venue": "Misano World Circuit Marco Simoncelli",
+   "layout": "Grand Prix",
+   "path": "misano gp",
+   "legacy": false
+  },
+  {
+   "name": "Misano World Circuit Marco Simoncelli - Grand Prix - Historic",
+   "venue": "Misano World Circuit Marco Simoncelli",
+   "layout": "Grand Prix - Historic",
+   "path": "misano historicgp",
+   "legacy": false
+  },
+  {
+   "name": "Misano World Circuit Marco Simoncelli - Grand Prix 2007",
+   "venue": "Misano World Circuit Marco Simoncelli",
+   "layout": "Grand Prix 2007",
+   "path": "misano gp2007",
+   "legacy": false
+  },
+  {
+   "name": "Misano World Circuit Marco Simoncelli - Truck",
+   "venue": "Misano World Circuit Marco Simoncelli",
+   "layout": "Truck",
+   "path": "misano truck",
+   "legacy": false
+  },
+  {
+   "name": "Mobility Resort Motegi - East",
+   "venue": "Mobility Resort Motegi",
+   "layout": "East",
+   "path": "twinring east",
+   "legacy": false
+  },
+  {
+   "name": "Mobility Resort Motegi - Grand Prix",
+   "venue": "Mobility Resort Motegi",
+   "layout": "Grand Prix",
+   "path": "twinring fullrc",
+   "legacy": false
+  },
+  {
+   "name": "Mobility Resort Motegi - Oval",
+   "venue": "Mobility Resort Motegi",
+   "layout": "Oval",
+   "path": "twinring oval",
+   "legacy": false
+  },
+  {
+   "name": "Mobility Resort Motegi - West",
+   "venue": "Mobility Resort Motegi",
+   "layout": "West",
+   "path": "twinring west",
+   "legacy": false
+  },
+  {
+   "name": "MotorLand Aragón - Grand Prix",
+   "venue": "MotorLand Aragón",
+   "layout": "Grand Prix",
+   "path": "aragon gp",
+   "legacy": false
+  },
+  {
+   "name": "MotorLand Aragón - Motorcycle Grand Prix",
+   "venue": "MotorLand Aragón",
+   "layout": "Motorcycle Grand Prix",
+   "path": "aragon moto",
+   "legacy": false
+  },
+  {
+   "name": "MotorLand Aragón - Motorcycle National",
+   "venue": "MotorLand Aragón",
+   "layout": "Motorcycle National",
+   "path": "aragon nationalmoto",
+   "legacy": false
+  },
+  {
+   "name": "MotorLand Aragón - National",
+   "venue": "MotorLand Aragón",
+   "layout": "National",
+   "path": "aragon national",
+   "legacy": false
+  },
+  {
+   "name": "MotorLand Aragón - Outer",
+   "venue": "MotorLand Aragón",
+   "layout": "Outer",
+   "path": "aragon outer",
+   "legacy": false
+  },
+  {
+   "name": "MotorLand Aragón - Touring Car",
+   "venue": "MotorLand Aragón",
+   "layout": "Touring Car",
+   "path": "aragon tc",
+   "legacy": false
+  },
+  {
+   "name": "MotorLand Aragón - West",
+   "venue": "MotorLand Aragón",
+   "layout": "West",
+   "path": "aragon west",
+   "legacy": false
+  },
+  {
+   "name": "Motorsport Arena Oschersleben - Alternate",
+   "venue": "Motorsport Arena Oschersleben",
+   "layout": "Alternate",
+   "path": "oschersleben alt",
+   "legacy": false
+  },
+  {
+   "name": "Motorsport Arena Oschersleben - B Course",
+   "venue": "Motorsport Arena Oschersleben",
+   "layout": "B Course",
+   "path": "oschersleben bcourse",
+   "legacy": false
+  },
+  {
+   "name": "Motorsport Arena Oschersleben - C Course",
+   "venue": "Motorsport Arena Oschersleben",
+   "layout": "C Course",
+   "path": "oschersleben ccourse",
+   "legacy": false
+  },
+  {
+   "name": "Motorsport Arena Oschersleben - Grand Prix",
+   "venue": "Motorsport Arena Oschersleben",
+   "layout": "Grand Prix",
+   "path": "oschersleben gp",
+   "legacy": false
+  },
+  {
+   "name": "Mount Washington Auto Road - Descent",
+   "venue": "Mount Washington Auto Road",
+   "layout": "Descent",
+   "path": "mtwashington reverse",
+   "legacy": false
+  },
+  {
+   "name": "Mount Washington Auto Road - Hillclimb",
+   "venue": "Mount Washington Auto Road",
+   "layout": "Hillclimb",
+   "path": "mtwashington climb",
+   "legacy": false
+  },
+  {
+   "name": "Nashville Fairgrounds Speedway - Mini",
+   "venue": "Nashville Fairgrounds Speedway",
+   "layout": "Mini",
+   "path": "nashville mini",
+   "legacy": false
+  },
+  {
+   "name": "Nashville Fairgrounds Speedway - Oval",
+   "venue": "Nashville Fairgrounds Speedway",
+   "layout": "Oval",
+   "path": "nashville oval",
+   "legacy": false
+  },
+  {
+   "name": "New Hampshire Motor Speedway - Legends",
+   "venue": "New Hampshire Motor Speedway",
+   "layout": "Legends",
+   "path": "newhampshire legends",
+   "legacy": false
+  },
+  {
+   "name": "New Hampshire Motor Speedway - Oval",
+   "venue": "New Hampshire Motor Speedway",
+   "layout": "Oval",
+   "path": "newhampshire oval",
+   "legacy": false
+  },
+  {
+   "name": "New Hampshire Motor Speedway - Road Course",
+   "venue": "New Hampshire Motor Speedway",
+   "layout": "Road Course",
+   "path": "newhampshire chicane",
+   "legacy": false
+  },
+  {
+   "name": "New Hampshire Motor Speedway - Road Course with North Oval",
+   "venue": "New Hampshire Motor Speedway",
+   "layout": "Road Course with North Oval",
+   "path": "newhampshire northoval",
+   "legacy": false
+  },
+  {
+   "name": "New Hampshire Motor Speedway - Road Course with South Oval",
+   "venue": "New Hampshire Motor Speedway",
+   "layout": "Road Course with South Oval",
+   "path": "newhampshire southoval",
+   "legacy": false
+  },
+  {
+   "name": "New Jersey Motorsports Park - Thunderbolt",
+   "venue": "New Jersey Motorsports Park",
+   "layout": "Thunderbolt",
+   "path": "newjersey full",
+   "legacy": false
+  },
+  {
+   "name": "New Jersey Motorsports Park - Thunderbolt w/both chicanes",
+   "venue": "New Jersey Motorsports Park",
+   "layout": "Thunderbolt w/both chicanes",
+   "path": "newjersey chicane",
+   "legacy": false
+  },
+  {
+   "name": "New Jersey Motorsports Park - Thunderbolt w/first chicane",
+   "venue": "New Jersey Motorsports Park",
+   "layout": "Thunderbolt w/first chicane",
+   "path": "newjersey firstchicane",
+   "legacy": false
+  },
+  {
+   "name": "New Jersey Motorsports Park - Thunderbolt w/second chicane",
+   "venue": "New Jersey Motorsports Park",
+   "layout": "Thunderbolt w/second chicane",
+   "path": "newjersey secondchicane",
+   "legacy": false
+  },
+  {
+   "name": "North Wilkesboro Speedway",
+   "venue": "North Wilkesboro Speedway",
+   "layout": "",
+   "path": "northwilkesboro 2025",
+   "legacy": false
+  },
+  {
+   "name": "North Wilkesboro Speedway - 1987",
+   "venue": "North Wilkesboro Speedway",
+   "layout": "1987",
+   "path": "northwilkesboro",
+   "legacy": false
+  },
+  {
+   "name": "Nürburgring Combined - Gesamtstrecke 24h",
+   "venue": "Nürburgring Combined",
+   "layout": "Gesamtstrecke 24h",
+   "path": "nurburgring combined",
+   "legacy": false
+  },
+  {
+   "name": "Nürburgring Combined - Gesamtstrecke Long",
+   "venue": "Nürburgring Combined",
+   "layout": "Gesamtstrecke Long",
+   "path": "nurburgring combinedlong",
+   "legacy": false
+  },
+  {
+   "name": "Nürburgring Combined - Gesamtstrecke Short w/o Arena",
+   "venue": "Nürburgring Combined",
+   "layout": "Gesamtstrecke Short w/o Arena",
+   "path": "nurburgring combinedshorta",
+   "legacy": false
+  },
+  {
+   "name": "Nürburgring Combined - Gesamtstrecke VLN",
+   "venue": "Nürburgring Combined",
+   "layout": "Gesamtstrecke VLN",
+   "path": "nurburgring combinedshortb",
+   "legacy": false
+  },
+  {
+   "name": "Nürburgring Grand-Prix-Strecke - BES/WEC",
+   "venue": "Nürburgring Grand-Prix-Strecke",
+   "layout": "BES/WEC",
+   "path": "nurburgring gpnochicane",
+   "legacy": false
+  },
+  {
+   "name": "Nürburgring Grand-Prix-Strecke - Grand Prix",
+   "venue": "Nürburgring Grand-Prix-Strecke",
+   "layout": "Grand Prix",
+   "path": "nurburgring gp",
+   "legacy": false
+  },
+  {
+   "name": "Nürburgring Grand-Prix-Strecke - Grand Prix w/out Arena",
+   "venue": "Nürburgring Grand-Prix-Strecke",
+   "layout": "Grand Prix w/out Arena",
+   "path": "nurburgring gpshort",
+   "legacy": false
+  },
+  {
+   "name": "Nürburgring Grand-Prix-Strecke - Kurzanbindung w/out Arena",
+   "venue": "Nürburgring Grand-Prix-Strecke",
+   "layout": "Kurzanbindung w/out Arena",
+   "path": "nurburgring sprintshort",
+   "legacy": false
+  },
+  {
+   "name": "Nürburgring Grand-Prix-Strecke - Müllenbachschleife",
+   "venue": "Nürburgring Grand-Prix-Strecke",
+   "layout": "Müllenbachschleife",
+   "path": "nurburgring mullenbachschleife",
+   "legacy": false
+  },
+  {
+   "name": "Nürburgring Grand-Prix-Strecke - Sprintstrecke",
+   "venue": "Nürburgring Grand-Prix-Strecke",
+   "layout": "Sprintstrecke",
+   "path": "nurburgring sprintchicane",
+   "legacy": false
+  },
+  {
+   "name": "Nürburgring Nordschleife - Industriefahrten",
+   "venue": "Nürburgring Nordschleife",
+   "layout": "Industriefahrten",
+   "path": "nurburgring nordschleife",
+   "legacy": false
+  },
+  {
+   "name": "Nürburgring Nordschleife - Touristenfahrten",
+   "venue": "Nürburgring Nordschleife",
+   "layout": "Touristenfahrten",
+   "path": "nurburgring nordschleifetourist",
+   "legacy": false
+  },
+  {
+   "name": "Okayama International Circuit - Full Course",
+   "venue": "Okayama International Circuit",
+   "layout": "Full Course",
+   "path": "okayama full",
+   "legacy": false
+  },
+  {
+   "name": "Okayama International Circuit - Short",
+   "venue": "Okayama International Circuit",
+   "layout": "Short",
+   "path": "okayama short",
+   "legacy": false
+  },
+  {
+   "name": "Oran Park Raceway - Grand Prix",
+   "venue": "Oran Park Raceway",
+   "layout": "Grand Prix",
+   "path": "oran gp",
+   "legacy": false
+  },
+  {
+   "name": "Oran Park Raceway - Moto",
+   "venue": "Oran Park Raceway",
+   "layout": "Moto",
+   "path": "oran moto",
+   "legacy": false
+  },
+  {
+   "name": "Oran Park Raceway - North",
+   "venue": "Oran Park Raceway",
+   "layout": "North",
+   "path": "oran north",
+   "legacy": false
+  },
+  {
+   "name": "Oran Park Raceway - North A",
+   "venue": "Oran Park Raceway",
+   "layout": "North A",
+   "path": "oran northa",
+   "legacy": false
+  },
+  {
+   "name": "Oran Park Raceway - North B",
+   "venue": "Oran Park Raceway",
+   "layout": "North B",
+   "path": "oran northb",
+   "legacy": false
+  },
+  {
+   "name": "Oran Park Raceway - South",
+   "venue": "Oran Park Raceway",
+   "layout": "South",
+   "path": "oran south",
+   "legacy": false
+  },
+  {
+   "name": "Oswego Speedway - Dirt",
+   "venue": "Oswego Speedway",
+   "layout": "Dirt",
+   "path": "oswego dirtoval",
+   "legacy": false
+  },
+  {
+   "name": "Oswego Speedway - Mini Oval",
+   "venue": "Oswego Speedway",
+   "layout": "Mini Oval",
+   "path": "oswego mini",
+   "legacy": false
+  },
+  {
+   "name": "Oswego Speedway - Oval",
+   "venue": "Oswego Speedway",
+   "layout": "Oval",
+   "path": "oswego oval",
+   "legacy": false
+  },
+  {
+   "name": "Oulton Park Circuit - Fosters",
+   "venue": "Oulton Park Circuit",
+   "layout": "Fosters",
+   "path": "oulton fosters",
+   "legacy": false
+  },
+  {
+   "name": "Oulton Park Circuit - Fosters w/Hislop",
+   "venue": "Oulton Park Circuit",
+   "layout": "Fosters w/Hislop",
+   "path": "oulton fosterswithhislop",
+   "legacy": false
+  },
+  {
+   "name": "Oulton Park Circuit - International",
+   "venue": "Oulton Park Circuit",
+   "layout": "International",
+   "path": "oulton international",
+   "legacy": false
+  },
+  {
+   "name": "Oulton Park Circuit - Intl w/out Brittens",
+   "venue": "Oulton Park Circuit",
+   "layout": "Intl w/out Brittens",
+   "path": "oulton intbrittens",
+   "legacy": false
+  },
+  {
+   "name": "Oulton Park Circuit - Intl w/out Chicane",
+   "venue": "Oulton Park Circuit",
+   "layout": "Intl w/out Chicane",
+   "path": "oulton intnochicane",
+   "legacy": false
+  },
+  {
+   "name": "Oulton Park Circuit - Intl w/out Hislop",
+   "venue": "Oulton Park Circuit",
+   "layout": "Intl w/out Hislop",
+   "path": "oulton inthislop",
+   "legacy": false
+  },
+  {
+   "name": "Oulton Park Circuit - Island",
+   "venue": "Oulton Park Circuit",
+   "layout": "Island",
+   "path": "oulton island",
+   "legacy": false
+  },
+  {
+   "name": "Oulton Park Circuit - Island Historic",
+   "venue": "Oulton Park Circuit",
+   "layout": "Island Historic",
+   "path": "oulton islandhistoric",
+   "legacy": false
+  },
+  {
+   "name": "Phoenix Raceway - Oval",
+   "venue": "Phoenix Raceway",
+   "layout": "Oval",
+   "path": "phoenix 2021 oval",
+   "legacy": false
+  },
+  {
+   "name": "Phoenix Raceway - Oval w/open Dogleg",
+   "venue": "Phoenix Raceway",
+   "layout": "Oval w/open Dogleg",
+   "path": "phoenix 2021 ovalopen",
+   "legacy": false
+  },
+  {
+   "name": "Portland International Raceway - Full",
+   "venue": "Portland International Raceway",
+   "layout": "Full",
+   "path": "portland full",
+   "legacy": false
+  },
+  {
+   "name": "Portland International Raceway - No Chicane",
+   "venue": "Portland International Raceway",
+   "layout": "No Chicane",
+   "path": "portland nochicane",
+   "legacy": false
+  },
+  {
+   "name": "Red Bull Ring - Grand Prix",
+   "venue": "Red Bull Ring",
+   "layout": "Grand Prix",
+   "path": "spielberg gp",
+   "legacy": false
+  },
+  {
+   "name": "Red Bull Ring - National",
+   "venue": "Red Bull Ring",
+   "layout": "National",
+   "path": "spielberg national",
+   "legacy": false
+  },
+  {
+   "name": "Red Bull Ring - North",
+   "venue": "Red Bull Ring",
+   "layout": "North",
+   "path": "spielberg north",
+   "legacy": false
+  },
+  {
+   "name": "Road America - Bend",
+   "venue": "Road America",
+   "layout": "Bend",
+   "path": "roadamerica bend",
+   "legacy": false
+  },
+  {
+   "name": "Road America - Full",
+   "venue": "Road America",
+   "layout": "Full",
+   "path": "roadamerica full",
+   "legacy": false
+  },
+  {
+   "name": "Road Atlanta - Club",
+   "venue": "Road Atlanta",
+   "layout": "Club",
+   "path": "roadatlanta club",
+   "legacy": false
+  },
+  {
+   "name": "Road Atlanta - Full Course",
+   "venue": "Road Atlanta",
+   "layout": "Full Course",
+   "path": "roadatlanta full",
+   "legacy": false
+  },
+  {
+   "name": "Road Atlanta - Short",
+   "venue": "Road Atlanta",
+   "layout": "Short",
+   "path": "roadatlanta short",
+   "legacy": false
+  },
+  {
+   "name": "Rockingham Speedway - Oval",
+   "venue": "Rockingham Speedway",
+   "layout": "Oval",
+   "path": "rockingham 2025 oval",
+   "legacy": false
+  },
+  {
+   "name": "Rockingham Speedway - Infield Road Course",
+   "venue": "Rockingham Speedway",
+   "layout": "Infield Road Course",
+   "path": "rockingham infroad",
+   "legacy": false
+  },
+  {
+   "name": "Rockingham Speedway - Oval",
+   "venue": "Rockingham Speedway",
+   "layout": "Oval",
+   "path": "rockingham oval",
+   "legacy": false
+  },
+  {
+   "name": "Rockingham Speedway - Road Course",
+   "venue": "Rockingham Speedway",
+   "layout": "Road Course",
+   "path": "rockingham road",
+   "legacy": false
+  },
+  {
+   "name": "Rockingham Speedway - Short Road Course",
+   "venue": "Rockingham Speedway",
+   "layout": "Short Road Course",
+   "path": "rockingham shortroad",
+   "legacy": false
+  },
+  {
+   "name": "Sebring International Raceway - Club",
+   "venue": "Sebring International Raceway",
+   "layout": "Club",
+   "path": "sebring club",
+   "legacy": false
+  },
+  {
+   "name": "Sebring International Raceway - International",
+   "venue": "Sebring International Raceway",
+   "layout": "International",
+   "path": "sebring international",
+   "legacy": false
+  },
+  {
+   "name": "Sebring International Raceway - Modified",
+   "venue": "Sebring International Raceway",
+   "layout": "Modified",
+   "path": "sebring modified",
+   "legacy": false
+  },
+  {
+   "name": "Silverstone Circuit - Grand Prix",
+   "venue": "Silverstone Circuit",
+   "layout": "Grand Prix",
+   "path": "silverstone 2019 gp",
+   "legacy": false
+  },
+  {
+   "name": "Silverstone Circuit - International",
+   "venue": "Silverstone Circuit",
+   "layout": "International",
+   "path": "silverstone 2019 international",
+   "legacy": false
+  },
+  {
+   "name": "Silverstone Circuit - National",
+   "venue": "Silverstone Circuit",
+   "layout": "National",
+   "path": "silverstone 2019 national",
+   "legacy": false
+  },
+  {
+   "name": "Slinger Speedway - Figure Eight",
+   "venue": "Slinger Speedway",
+   "layout": "Figure Eight",
+   "path": "slinger figure8",
+   "legacy": false
+  },
+  {
+   "name": "Slinger Speedway - Oval",
+   "venue": "Slinger Speedway",
+   "layout": "Oval",
+   "path": "slinger oval",
+   "legacy": false
+  },
+  {
+   "name": "Snetterton Circuit - 100",
+   "venue": "Snetterton Circuit",
+   "layout": "100",
+   "path": "snetterton 100",
+   "legacy": false
+  },
+  {
+   "name": "Snetterton Circuit - 200",
+   "venue": "Snetterton Circuit",
+   "layout": "200",
+   "path": "snetterton 200",
+   "legacy": false
+  },
+  {
+   "name": "Snetterton Circuit - 300",
+   "venue": "Snetterton Circuit",
+   "layout": "300",
+   "path": "snetterton 300",
+   "legacy": false
+  },
+  {
+   "name": "Sonoma Raceway - NASCAR Long",
+   "venue": "Sonoma Raceway",
+   "layout": "NASCAR Long",
+   "path": "sonoma long",
+   "legacy": false
+  },
+  {
+   "name": "Sonoma Raceway - NASCAR Short",
+   "venue": "Sonoma Raceway",
+   "layout": "NASCAR Short",
+   "path": "sonoma cup",
+   "legacy": false
+  },
+  {
+   "name": "Sonoma Raceway - Open Wheel 2008-2011",
+   "venue": "Sonoma Raceway",
+   "layout": "Open Wheel 2008-2011",
+   "path": "sonoma irl2",
+   "legacy": false
+  },
+  {
+   "name": "Sonoma Raceway - Open Wheel 2012-2018",
+   "venue": "Sonoma Raceway",
+   "layout": "Open Wheel 2012-2018",
+   "path": "sonoma indycar",
+   "legacy": false
+  },
+  {
+   "name": "Sonoma Raceway - Open Wheel pre-2008",
+   "venue": "Sonoma Raceway",
+   "layout": "Open Wheel pre-2008",
+   "path": "sonoma irl",
+   "legacy": false
+  },
+  {
+   "name": "Sonoma Raceway - Rallycross",
+   "venue": "Sonoma Raceway",
+   "layout": "Rallycross",
+   "path": "sonoma rallycross",
+   "legacy": false
+  },
+  {
+   "name": "Sonoma Raceway - NASCAR Long",
+   "venue": "Sonoma Raceway",
+   "layout": "NASCAR Long",
+   "path": "sonoma 2025 nascarlong",
+   "legacy": false
+  },
+  {
+   "name": "Sonoma Raceway - NASCAR Short",
+   "venue": "Sonoma Raceway",
+   "layout": "NASCAR Short",
+   "path": "sonoma 2025 nascarshort",
+   "legacy": false
+  },
+  {
+   "name": "Sonoma Raceway - Open Wheel 2008-2011",
+   "venue": "Sonoma Raceway",
+   "layout": "Open Wheel 2008-2011",
+   "path": "sonoma 2025 irl08",
+   "legacy": false
+  },
+  {
+   "name": "Sonoma Raceway - Open Wheel 2012-2018",
+   "venue": "Sonoma Raceway",
+   "layout": "Open Wheel 2012-2018",
+   "path": "sonoma 2025 irl12",
+   "legacy": false
+  },
+  {
+   "name": "Sonoma Raceway - Open Wheel pre-2008",
+   "venue": "Sonoma Raceway",
+   "layout": "Open Wheel pre-2008",
+   "path": "sonoma 2025 irl05",
+   "legacy": false
+  },
+  {
+   "name": "Stafford Motor Speedway - Full Course",
+   "venue": "Stafford Motor Speedway",
+   "layout": "Full Course",
+   "path": "stafford oval",
+   "legacy": false
+  },
+  {
+   "name": "Stafford Motor Speedway - Mini Mile",
+   "venue": "Stafford Motor Speedway",
+   "layout": "Mini Mile",
+   "path": "stafford short",
+   "legacy": false
+  },
+  {
+   "name": "Summit Point Raceway - Jefferson Circuit",
+   "venue": "Summit Point Raceway",
+   "layout": "Jefferson Circuit",
+   "path": "summit jefferson",
+   "legacy": false
+  },
+  {
+   "name": "Summit Point Raceway - Jefferson Reverse",
+   "venue": "Summit Point Raceway",
+   "layout": "Jefferson Reverse",
+   "path": "summit jefferson rev",
+   "legacy": false
+  },
+  {
+   "name": "Summit Point Raceway - Oval",
+   "venue": "Summit Point Raceway",
+   "layout": "Oval",
+   "path": "summit summit oval",
+   "legacy": false
+  },
+  {
+   "name": "Summit Point Raceway - School",
+   "venue": "Summit Point Raceway",
+   "layout": "School",
+   "path": "summit summit raceway school",
+   "legacy": false
+  },
+  {
+   "name": "Summit Point Raceway - Short",
+   "venue": "Summit Point Raceway",
+   "layout": "Short",
+   "path": "summit summit short",
+   "legacy": false
+  },
+  {
+   "name": "Summit Point Raceway - Summit Point Raceway",
+   "venue": "Summit Point Raceway",
+   "layout": "Summit Point Raceway",
+   "path": "summit summit raceway",
+   "legacy": false
+  },
+  {
+   "name": "Suzuka International Racing Course - East",
+   "venue": "Suzuka International Racing Course",
+   "layout": "East",
+   "path": "suzuka east",
+   "legacy": false
+  },
+  {
+   "name": "Suzuka International Racing Course - Grand Prix",
+   "venue": "Suzuka International Racing Course",
+   "layout": "Grand Prix",
+   "path": "suzuka grandprix",
+   "legacy": false
+  },
+  {
+   "name": "Suzuka International Racing Course - Moto",
+   "venue": "Suzuka International Racing Course",
+   "layout": "Moto",
+   "path": "suzuka moto",
+   "legacy": false
+  },
+  {
+   "name": "Suzuka International Racing Course - West",
+   "venue": "Suzuka International Racing Course",
+   "layout": "West",
+   "path": "suzuka west",
+   "legacy": false
+  },
+  {
+   "name": "Suzuka International Racing Course - West w/chicane",
+   "venue": "Suzuka International Racing Course",
+   "layout": "West w/chicane",
+   "path": "suzuka westchicane",
+   "legacy": false
+  },
+  {
+   "name": "Texas Motor Speedway - Legends Oval",
+   "venue": "Texas Motor Speedway",
+   "layout": "Legends Oval",
+   "path": "texas 2020 legendsoval",
+   "legacy": false
+  },
+  {
+   "name": "Texas Motor Speedway - Oval",
+   "venue": "Texas Motor Speedway",
+   "layout": "Oval",
+   "path": "texas 2020 oval",
+   "legacy": false
+  },
+  {
+   "name": "Shell V-Power Motorsport Park at The Bend - International Circuit",
+   "venue": "Shell V-Power Motorsport Park at The Bend",
+   "layout": "International Circuit",
+   "path": "thebend international",
+   "legacy": false
+  },
+  {
+   "name": "Shell V-Power Motorsport Park at The Bend - GT Circuit",
+   "venue": "Shell V-Power Motorsport Park at The Bend",
+   "layout": "GT Circuit",
+   "path": "thebend gt",
+   "legacy": false
+  },
+  {
+   "name": "Shell V-Power Motorsport Park at The Bend - Sprint Circuit",
+   "venue": "Shell V-Power Motorsport Park at The Bend",
+   "layout": "Sprint Circuit",
+   "path": "thebend sprint",
+   "legacy": false
+  },
+  {
+   "name": "Shell V-Power Motorsport Park at The Bend - East Circuit",
+   "venue": "Shell V-Power Motorsport Park at The Bend",
+   "layout": "East Circuit",
+   "path": "thebend east",
+   "legacy": false
+  },
+  {
+   "name": "Shell V-Power Motorsport Park at The Bend - South-West Circuit",
+   "venue": "Shell V-Power Motorsport Park at The Bend",
+   "layout": "South-West Circuit",
+   "path": "thebend southwest",
+   "legacy": false
+  },
+  {
+   "name": "Shell V-Power Motorsport Park at The Bend - West Circuit",
+   "venue": "Shell V-Power Motorsport Park at The Bend",
+   "layout": "West Circuit",
+   "path": "thebend west",
+   "legacy": false
+  },
+  {
+   "name": "Shell V-Power Motorsport Park at The Bend - West Plus Circuit",
+   "venue": "Shell V-Power Motorsport Park at The Bend",
+   "layout": "West Plus Circuit",
+   "path": "thebend westplus",
+   "legacy": false
+  },
+  {
+   "name": "Tsukuba Circuit - 1000 - Chicane",
+   "venue": "Tsukuba Circuit",
+   "layout": "1000 - Chicane",
+   "path": "tsukuba 1kchicane",
+   "legacy": false
+  },
+  {
+   "name": "Tsukuba Circuit - 1000 - Full",
+   "venue": "Tsukuba Circuit",
+   "layout": "1000 - Full",
+   "path": "tsukuba 1kfull",
+   "legacy": false
+  },
+  {
+   "name": "Tsukuba Circuit - 1000 - Outer",
+   "venue": "Tsukuba Circuit",
+   "layout": "1000 - Outer",
+   "path": "tsukuba 1kouter",
+   "legacy": false
+  },
+  {
+   "name": "Tsukuba Circuit - 1000 - Reverse",
+   "venue": "Tsukuba Circuit",
+   "layout": "1000 - Reverse",
+   "path": "tsukuba 1kreverse",
+   "legacy": false
+  },
+  {
+   "name": "Tsukuba Circuit - 2000 - Full",
+   "venue": "Tsukuba Circuit",
+   "layout": "2000 - Full",
+   "path": "tsukuba 2kfull",
+   "legacy": false
+  },
+  {
+   "name": "Tsukuba Circuit - 2000 - Moto",
+   "venue": "Tsukuba Circuit",
+   "layout": "2000 - Moto",
+   "path": "tsukuba 2kchicane",
+   "legacy": false
+  },
+  {
+   "name": "Tsukuba Circuit - 2000 - Short",
+   "venue": "Tsukuba Circuit",
+   "layout": "2000 - Short",
+   "path": "tsukuba 2kshort",
+   "legacy": false
+  },
+  {
+   "name": "USA International Speedway - Asphalt",
+   "venue": "USA International Speedway",
+   "layout": "Asphalt",
+   "path": "lakeland",
+   "legacy": false
+  },
+  {
+   "name": "USA International Speedway - Dirt",
+   "venue": "USA International Speedway",
+   "layout": "Dirt",
+   "path": "lakeland dirt",
+   "legacy": false
+  },
+  {
+   "name": "Virginia International Raceway - Full Course",
+   "venue": "Virginia International Raceway",
+   "layout": "Full Course",
+   "path": "virginia 2022 full",
+   "legacy": false
+  },
+  {
+   "name": "Virginia International Raceway - Grand Course",
+   "venue": "Virginia International Raceway",
+   "layout": "Grand Course",
+   "path": "virginia 2022 grand",
+   "legacy": false
+  },
+  {
+   "name": "Virginia International Raceway - North Course",
+   "venue": "Virginia International Raceway",
+   "layout": "North Course",
+   "path": "virginia 2022 north",
+   "legacy": false
+  },
+  {
+   "name": "Virginia International Raceway - Patriot Course",
+   "venue": "Virginia International Raceway",
+   "layout": "Patriot Course",
+   "path": "virginia 2022 patriot",
+   "legacy": false
+  },
+  {
+   "name": "Virginia International Raceway - South Course",
+   "venue": "Virginia International Raceway",
+   "layout": "South Course",
+   "path": "virginia 2022 south",
+   "legacy": false
+  },
+  {
+   "name": "Watkins Glen International - Boot",
+   "venue": "Watkins Glen International",
+   "layout": "Boot",
+   "path": "watkinsglen 2021 fullcourse",
+   "legacy": false
+  },
+  {
+   "name": "Watkins Glen International - Classic",
+   "venue": "Watkins Glen International",
+   "layout": "Classic",
+   "path": "watkinsglen 2021 classic",
+   "legacy": false
+  },
+  {
+   "name": "Watkins Glen International - Classic Boot",
+   "venue": "Watkins Glen International",
+   "layout": "Classic Boot",
+   "path": "watkinsglen 2021 fullnoloop",
+   "legacy": false
+  },
+  {
+   "name": "Watkins Glen International - Cup",
+   "venue": "Watkins Glen International",
+   "layout": "Cup",
+   "path": "watkinsglen 2021 cupcircuit",
+   "legacy": false
+  },
+  {
+   "name": "WeatherTech Raceway Laguna Seca",
+   "venue": "WeatherTech Raceway Laguna Seca",
+   "layout": "",
+   "path": "lagunaseca",
+   "legacy": false
+  },
+  {
+   "name": "WeatherTech Raceway Laguna Seca - School",
+   "venue": "WeatherTech Raceway Laguna Seca",
+   "layout": "School",
+   "path": "lagunaseca school",
+   "legacy": false
+  },
+  {
+   "name": "Winton Motor Raceway - Club",
+   "venue": "Winton Motor Raceway",
+   "layout": "Club",
+   "path": "winton club",
+   "legacy": false
+  },
+  {
+   "name": "Winton Motor Raceway - National",
+   "venue": "Winton Motor Raceway",
+   "layout": "National",
+   "path": "winton national",
+   "legacy": false
+  },
+  {
+   "name": "Winton Motor Raceway - Rallycross",
+   "venue": "Winton Motor Raceway",
+   "layout": "Rallycross",
+   "path": "winton rallycross",
+   "legacy": false
+  },
+  {
+   "name": "World Wide Technology Raceway (Gateway) - Oval",
+   "venue": "World Wide Technology Raceway (Gateway)",
+   "layout": "Oval",
+   "path": "gateway oval",
+   "legacy": false
+  },
+  {
+   "name": "World Wide Technology Raceway (Gateway) - Road Course",
+   "venue": "World Wide Technology Raceway (Gateway)",
+   "layout": "Road Course",
+   "path": "gateway road",
+   "legacy": false
+  },
+  {
+   "name": "World Wide Technology Raceway (Gateway) - 2025 - Oval",
+   "venue": "World Wide Technology Raceway (Gateway)",
+   "layout": "2025 - Oval",
+   "path": "gateway 2025 oval",
+   "legacy": false
+  },
+  {
+   "name": "[Legacy] Charlotte Motor Speedway - 2008 - Infield Road Course",
+   "venue": "[Legacy] Charlotte Motor Speedway",
+   "layout": "2008 - Infield Road Course",
+   "path": "charlotte infieldrc",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Charlotte Motor Speedway - 2008 - Legends Oval",
+   "venue": "[Legacy] Charlotte Motor Speedway",
+   "layout": "2008 - Legends Oval",
+   "path": "charlotte legendsoval",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Charlotte Motor Speedway - 2008 - Oval",
+   "venue": "[Legacy] Charlotte Motor Speedway",
+   "layout": "2008 - Oval",
+   "path": "charlotte quadoval",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Charlotte Motor Speedway - 2008 - Road Course",
+   "venue": "[Legacy] Charlotte Motor Speedway",
+   "layout": "2008 - Road Course",
+   "path": "charlotte fullroadcourse",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Kentucky Speedway - Legends",
+   "venue": "[Legacy] Kentucky Speedway",
+   "layout": "Legends",
+   "path": "kentucky legend",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Kentucky Speedway - Oval",
+   "venue": "[Legacy] Kentucky Speedway",
+   "layout": "Oval",
+   "path": "kentucky oval",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Phoenix Raceway - 2008 - Dirt Road",
+   "venue": "[Legacy] Phoenix Raceway",
+   "layout": "2008 - Dirt Road",
+   "path": "phoenix rallycross nojoker",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Phoenix Raceway - 2008 - Oval",
+   "venue": "[Legacy] Phoenix Raceway",
+   "layout": "2008 - Oval",
+   "path": "phoenix oval",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Phoenix Raceway - 2008 - Rallycross",
+   "venue": "[Legacy] Phoenix Raceway",
+   "layout": "2008 - Rallycross",
+   "path": "phoenix rallycross",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Phoenix Raceway - 2008 - Road Course",
+   "venue": "[Legacy] Phoenix Raceway",
+   "layout": "2008 - Road Course",
+   "path": "phoenix road",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Pocono Raceway - 2009 - East",
+   "venue": "[Legacy] Pocono Raceway",
+   "layout": "2009 - East",
+   "path": "pocono east",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Pocono Raceway - 2009 - International",
+   "venue": "[Legacy] Pocono Raceway",
+   "layout": "2009 - International",
+   "path": "pocono international",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Pocono Raceway - 2009 - North",
+   "venue": "[Legacy] Pocono Raceway",
+   "layout": "2009 - North",
+   "path": "pocono north",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Pocono Raceway - 2009 - Oval",
+   "venue": "[Legacy] Pocono Raceway",
+   "layout": "2009 - Oval",
+   "path": "pocono oval",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Pocono Raceway - 2009 - South",
+   "venue": "[Legacy] Pocono Raceway",
+   "layout": "2009 - South",
+   "path": "pocono south",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Silverstone Circuit - 2008 - Grand Prix",
+   "venue": "[Legacy] Silverstone Circuit",
+   "layout": "2008 - Grand Prix",
+   "path": "silverstone gp",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Silverstone Circuit - 2008 - Historical Grand Prix",
+   "venue": "[Legacy] Silverstone Circuit",
+   "layout": "2008 - Historical Grand Prix",
+   "path": "silverstone historicgp",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Silverstone Circuit - 2008 - International",
+   "venue": "[Legacy] Silverstone Circuit",
+   "layout": "2008 - International",
+   "path": "silverstone international",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Silverstone Circuit - 2008 - National",
+   "venue": "[Legacy] Silverstone Circuit",
+   "layout": "2008 - National",
+   "path": "silverstone national",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Silverstone Circuit - 2008 - Southern",
+   "venue": "[Legacy] Silverstone Circuit",
+   "layout": "2008 - Southern",
+   "path": "silverstone southern",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Texas Motor Speedway - 2009 - Legends Oval",
+   "venue": "[Legacy] Texas Motor Speedway",
+   "layout": "2009 - Legends Oval",
+   "path": "texas legendsoval",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Texas Motor Speedway - 2009 - Oval",
+   "venue": "[Legacy] Texas Motor Speedway",
+   "layout": "2009 - Oval",
+   "path": "texas oval",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Texas Motor Speedway - 2009 - Road Course Combined",
+   "venue": "[Legacy] Texas Motor Speedway",
+   "layout": "2009 - Road Course Combined",
+   "path": "texas roadcourse",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Texas Motor Speedway - 2009 - Road Course Long",
+   "venue": "[Legacy] Texas Motor Speedway",
+   "layout": "2009 - Road Course Long",
+   "path": "texas infieldrclong",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Texas Motor Speedway - 2009 - Road Course Short A",
+   "venue": "[Legacy] Texas Motor Speedway",
+   "layout": "2009 - Road Course Short A",
+   "path": "texas infieldrcshorta",
+   "legacy": true
+  },
+  {
+   "name": "[Legacy] Texas Motor Speedway - 2009 - Road Course Short B",
+   "venue": "[Legacy] Texas Motor Speedway",
+   "layout": "2009 - Road Course Short B",
+   "path": "texas infieldrcshortb",
+   "legacy": true
+  },
+  {
+   "name": "Adelaide Street Circuit",
+   "venue": "Adelaide Street Circuit",
+   "layout": "",
+   "path": "adelaide",
+   "legacy": false
+  },
+  {
+   "name": "Bark River International Raceway",
+   "venue": "Bark River International Raceway",
+   "layout": "",
+   "path": "barkriver",
+   "legacy": false
+  },
+  {
+   "name": "Canadian Tire Motorsports Park",
+   "venue": "Canadian Tire Motorsports Park",
+   "layout": "",
+   "path": "mosport",
+   "legacy": false
+  },
+  {
+   "name": "Cedar Lake Speedway",
+   "venue": "Cedar Lake Speedway",
+   "layout": "",
+   "path": "cedarlake",
+   "legacy": false
+  },
+  {
+   "name": "Centripetal Circuit",
+   "venue": "Centripetal Circuit",
+   "layout": "",
+   "path": "skidpad",
+   "legacy": false
+  },
+  {
+   "name": "Chicagoland Speedway",
+   "venue": "Chicagoland Speedway",
+   "layout": "",
+   "path": "chicagoland",
+   "legacy": false
+  },
+  {
+   "name": "Chili Bowl",
+   "venue": "Chili Bowl",
+   "layout": "",
+   "path": "chilibowl",
+   "legacy": false
+  },
+  {
+   "name": "Circuit de Lédenon",
+   "venue": "Circuit de Lédenon",
+   "layout": "",
+   "path": "ledenon",
+   "legacy": false
+  },
+  {
+   "name": "Circuit Gilles Villeneuve",
+   "venue": "Circuit Gilles Villeneuve",
+   "layout": "",
+   "path": "montreal",
+   "legacy": false
+  },
+  {
+   "name": "Concord Speedway",
+   "venue": "Concord Speedway",
+   "layout": "",
+   "path": "concordhalf",
+   "legacy": false
+  },
+  {
+   "name": "Darlington Raceway",
+   "venue": "Darlington Raceway",
+   "layout": "",
+   "path": "darlington",
+   "legacy": false
+  },
+  {
+   "name": "Detroit Grand Prix at Belle Isle",
+   "venue": "Detroit Grand Prix at Belle Isle",
+   "layout": "",
+   "path": "belleisle",
+   "legacy": false
+  },
+  {
+   "name": "Dover Motor Speedway",
+   "venue": "Dover Motor Speedway",
+   "layout": "",
+   "path": "dover",
+   "legacy": false
+  },
+  {
+   "name": "Eldora Speedway",
+   "venue": "Eldora Speedway",
+   "layout": "",
+   "path": "eldora",
+   "legacy": false
+  },
+  {
+   "name": "Fairbury Speedway",
+   "venue": "Fairbury Speedway",
+   "layout": "",
+   "path": "fairbury",
+   "legacy": false
+  },
+  {
+   "name": "Federated Auto Parts Raceway at I-55",
+   "venue": "Federated Auto Parts Raceway at I-55",
+   "layout": "",
+   "path": "pevely",
+   "legacy": false
+  },
+  {
+   "name": "Firebird Motorsports Park",
+   "venue": "Firebird Motorsports Park",
+   "layout": "",
+   "path": "wildhorse",
+   "legacy": false
+  },
+  {
+   "name": "Five Flags Speedway",
+   "venue": "Five Flags Speedway",
+   "layout": "",
+   "path": "fiveflags",
+   "legacy": false
+  },
+  {
+   "name": "Hickory Motor Speedway",
+   "venue": "Hickory Motor Speedway",
+   "layout": "",
+   "path": "hickory",
+   "legacy": false
+  },
+  {
+   "name": "Hungaroring Circuit",
+   "venue": "Hungaroring Circuit",
+   "layout": "",
+   "path": "hungaroring",
+   "legacy": false
+  },
+  {
+   "name": "Huset's Speedway",
+   "venue": "Huset's Speedway",
+   "layout": "",
+   "path": "husets",
+   "legacy": false
+  },
+  {
+   "name": "iRacing Superspeedway",
+   "venue": "iRacing Superspeedway",
+   "layout": "",
+   "path": "iracingss",
+   "legacy": false
+  },
+  {
+   "name": "Knoxville Raceway",
+   "venue": "Knoxville Raceway",
+   "layout": "",
+   "path": "knoxville",
+   "legacy": false
+  },
+  {
+   "name": "Langley Speedway",
+   "venue": "Langley Speedway",
+   "layout": "",
+   "path": "langley",
+   "legacy": false
+  },
+  {
+   "name": "Lernerville Speedway",
+   "venue": "Lernerville Speedway",
+   "layout": "",
+   "path": "lernerville",
+   "legacy": false
+  },
+  {
+   "name": "Limaland Motorsports Park",
+   "venue": "Limaland Motorsports Park",
+   "layout": "",
+   "path": "limaland",
+   "legacy": false
+  },
+  {
+   "name": "Lincoln Speedway",
+   "venue": "Lincoln Speedway",
+   "layout": "",
+   "path": "lincoln",
+   "legacy": false
+  },
+  {
+   "name": "Long Beach Street Circuit",
+   "venue": "Long Beach Street Circuit",
+   "layout": "",
+   "path": "longbeach",
+   "legacy": false
+  },
+  {
+   "name": "Los Angeles Memorial Coliseum",
+   "venue": "Los Angeles Memorial Coliseum",
+   "layout": "",
+   "path": "lacoliseum",
+   "legacy": false
+  },
+  {
+   "name": "Martinsville Speedway",
+   "venue": "Martinsville Speedway",
+   "layout": "",
+   "path": "martinsville",
+   "legacy": false
+  },
+  {
+   "name": "Michigan International Speedway",
+   "venue": "Michigan International Speedway",
+   "layout": "",
+   "path": "michigan2018",
+   "legacy": false
+  },
+  {
+   "name": "Millbridge Speedway",
+   "venue": "Millbridge Speedway",
+   "layout": "",
+   "path": "millbridge",
+   "legacy": false
+  },
+  {
+   "name": "Mount Panorama Circuit",
+   "venue": "Mount Panorama Circuit",
+   "layout": "",
+   "path": "bathurst",
+   "legacy": false
+  },
+  {
+   "name": "Myrtle Beach Speedway",
+   "venue": "Myrtle Beach Speedway",
+   "layout": "",
+   "path": "myrtlebeach",
+   "legacy": false
+  },
+  {
+   "name": "Nashville Superspeedway",
+   "venue": "Nashville Superspeedway",
+   "layout": "",
+   "path": "nashvilless",
+   "legacy": false
+  },
+  {
+   "name": "New Smyrna Speedway",
+   "venue": "New Smyrna Speedway",
+   "layout": "",
+   "path": "newsmyrna",
+   "legacy": false
+  },
+  {
+   "name": "Oxford Plains Speedway",
+   "venue": "Oxford Plains Speedway",
+   "layout": "",
+   "path": "oxford oval",
+   "legacy": false
+  },
+  {
+   "name": "Phillip Island Circuit",
+   "venue": "Phillip Island Circuit",
+   "layout": "",
+   "path": "phillipisland",
+   "legacy": false
+  },
+  {
+   "name": "Pocono Raceway",
+   "venue": "Pocono Raceway",
+   "layout": "",
+   "path": "pocono 2016",
+   "legacy": false
+  },
+  {
+   "name": "Port Royal Speedway",
+   "venue": "Port Royal Speedway",
+   "layout": "",
+   "path": "portroyal",
+   "legacy": false
+  },
+  {
+   "name": "Richmond Raceway",
+   "venue": "Richmond Raceway",
+   "layout": "",
+   "path": "richmond 2025",
+   "legacy": false
+  },
+  {
+   "name": "Rudskogen Motorsenter",
+   "venue": "Rudskogen Motorsenter",
+   "layout": "",
+   "path": "rudskogen",
+   "legacy": false
+  },
+  {
+   "name": "Sachsenring",
+   "venue": "Sachsenring",
+   "layout": "",
+   "path": "sachsenring",
+   "legacy": false
+  },
+  {
+   "name": "Sandown International Motor Raceway",
+   "venue": "Sandown International Motor Raceway",
+   "layout": "",
+   "path": "sandown",
+   "legacy": false
+  },
+  {
+   "name": "South Boston Speedway",
+   "venue": "South Boston Speedway",
+   "layout": "",
+   "path": "southboston",
+   "legacy": false
+  },
+  {
+   "name": "Southern National Motorsports Park",
+   "venue": "Southern National Motorsports Park",
+   "layout": "",
+   "path": "southernnational",
+   "legacy": false
+  },
+  {
+   "name": "Talladega Superspeedway",
+   "venue": "Talladega Superspeedway",
+   "layout": "",
+   "path": "talladega",
+   "legacy": false
+  },
+  {
+   "name": "The Bullring",
+   "venue": "The Bullring",
+   "layout": "",
+   "path": "bullring",
+   "legacy": false
+  },
+  {
+   "name": "The Dirt Track at Charlotte",
+   "venue": "The Dirt Track at Charlotte",
+   "layout": "",
+   "path": "charlottedirt",
+   "legacy": false
+  },
+  {
+   "name": "The Milwaukee Mile",
+   "venue": "The Milwaukee Mile",
+   "layout": "",
+   "path": "milwaukee",
+   "legacy": false
+  },
+  {
+   "name": "Thompson Speedway Motorsports Park",
+   "venue": "Thompson Speedway Motorsports Park",
+   "layout": "",
+   "path": "thompson",
+   "legacy": false
+  },
+  {
+   "name": "Thruxton Circuit",
+   "venue": "Thruxton Circuit",
+   "layout": "",
+   "path": "thruxton",
+   "legacy": false
+  },
+  {
+   "name": "Volusia Speedway Park",
+   "venue": "Volusia Speedway Park",
+   "layout": "",
+   "path": "volusia",
+   "legacy": false
+  },
+  {
+   "name": "Weedsport Speedway",
+   "venue": "Weedsport Speedway",
+   "layout": "",
+   "path": "weedsport",
+   "legacy": false
+  },
+  {
+   "name": "Wild West Motorsports Park",
+   "venue": "Wild West Motorsports Park",
+   "layout": "",
+   "path": "wildwest",
+   "legacy": false
+  },
+  {
+   "name": "Williams Grove Speedway",
+   "venue": "Williams Grove Speedway",
+   "layout": "",
+   "path": "williamsgrove",
+   "legacy": false
+  },
+  {
+   "name": "Willow Springs International Raceway",
+   "venue": "Willow Springs International Raceway",
+   "layout": "",
+   "path": "willow",
+   "legacy": false
+  },
+  {
+   "name": "[Legacy] Michigan International Speedway - 2009",
+   "venue": "[Legacy] Michigan International Speedway",
+   "layout": "2009",
+   "path": "michigan2014",
+   "legacy": true
+  }
+ ]
+}

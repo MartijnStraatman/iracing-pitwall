@@ -222,6 +222,7 @@ class SessionMeta:
     subsession_id: int = 0 # unique per event: a new event never reuses old data
     player_fuel_max_l: float | None = None   # your car's physical tank (DriverCarFuelMaxLtr)
     player_max_fuel_pct: float | None = None # your car's fuel limit this event (DriverCarMaxFuelPct)
+    track_path: str | None = None            # teamdash: WeekendInfo.TrackName ("spa 2024 up")
 
     @property
     def key(self):
@@ -249,7 +250,8 @@ def read_session_meta(ir, session_num) -> SessionMeta | None:
         drivers[int(d["CarIdx"])] = d
     return SessionMeta(track, parse_num(wi.get("TrackLength"), 5.0) * 1000.0,
                        session_num, stype, drivers, int(wi.get("SubSessionID") or 0),
-                       parse_num(di.get("DriverCarFuelMaxLtr")), norm_pct(di.get("DriverCarMaxFuelPct")))
+                       parse_num(di.get("DriverCarFuelMaxLtr")), norm_pct(di.get("DriverCarMaxFuelPct")),
+                       wi.get("TrackName"))
 
 
 # ---------------------------------------------------------------------------
@@ -262,6 +264,7 @@ class CarState:
     driver: str = ""
     team: str = ""
     car: str = ""
+    car_path: str = ""              # teamdash: CarPath, the fuel data's key
     car_class: str = ""
     class_color: str = ""
     is_player: bool = False
@@ -391,6 +394,7 @@ class Tracker:
             car.driver = d.get("UserName", "")          # changes on driver swaps
             car.team = d.get("TeamName", "") if d.get("TeamName") != car.driver else ""
             car.car = d.get("CarScreenName", "?")
+            car.car_path = d.get("CarPath") or ""
             car.car_class = d.get("CarClassShortName") or car.car
             col = d.get("CarClassColor")
             car.class_color = f"#{int(col):06x}" if isinstance(col, int) else str(col or "")
@@ -406,7 +410,8 @@ class Tracker:
                     car.fill_rate = parse_num(ccfg.get("fill_rate_lps"))
                     self._set_tank(car, d, ccfg, meta, player_idx)
         if first:
-            self.log.write({"type": "meta", "track": meta.track, "track_len_m": meta.track_len_m,
+            self.log.write({"type": "meta", "track": meta.track, "track_path": meta.track_path,
+                            "track_len_m": meta.track_len_m,
                             "session_num": meta.session_num, "session_type": meta.session_type,
                             "subsession_id": meta.subsession_id,
                             "config": self.cfg.defaults,
@@ -497,7 +502,7 @@ class Tracker:
 
     def _car_meta(self, c):
         return {"car": c.idx, "number": c.number, "driver": c.driver, "team": c.team,
-                "car_name": c.car, "class": c.car_class, "class_color": c.class_color,
+                "car_name": c.car, "car_path": c.car_path, "class": c.car_class, "class_color": c.class_color,
                 "player": c.is_player, "fpl": c.fpl, "tank": r3(c.tank), "cfg_key": c.cfg_key,
                 "tank_raw": r3(c.tank_raw), "max_fuel_pct": c.max_fuel_pct,
                 "tank_source": c.tank_source}

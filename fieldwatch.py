@@ -46,6 +46,7 @@ class FieldWatcher:
         self.tracker = None
         self.session = None              # (sub, session_num) of the open tracker
         self.track = None                # the track of the current session (for the fuel data)
+        self.track_path = None           # its path as the sim reports it (WeekendInfo.TrackName)
         self.player_idx = None           # the team car: DriverInfo.DriverCarIdx
         self.seq = 0
         self.out = []
@@ -84,7 +85,7 @@ class FieldWatcher:
             meta = read_session_meta(ir, snap.session_num)
             if meta is None:
                 return self._flush()
-            self.track = meta.track
+            self.track, self.track_path = meta.track, meta.track_path
             car = (_get(ir, "DriverInfo") or {}).get("DriverCarIdx")
             self.player_idx = int(car) if car is not None and int(car) >= 0 else None
             tracked = is_race_type(meta.session_type) or (self.practice and is_practice_type(meta.session_type))
@@ -168,10 +169,12 @@ def lineup(meta, player_idx, cfg_version):
     for idx, d in sorted(meta.drivers.items()):
         name = d.get("CarScreenName", "?")
         col = d.get("CarClassColor")
-        cars.append({"car": idx, "car_name": name, "class": d.get("CarClassShortName") or name,
+        cars.append({"car": idx, "car_name": name, "car_path": d.get("CarPath") or "",
+                     "class": d.get("CarClassShortName") or name,
                      "class_color": f"#{int(col):06x}" if isinstance(col, int) else str(col or ""),
                      "player": idx == player_idx})
-    return {"type": "cars", "track": meta.track, "session_type": meta.session_type, "cars": cars,
+    return {"type": "cars", "track": meta.track, "track_path": meta.track_path,
+            "session_type": meta.session_type, "cars": cars,
             "cfg_version": cfg_version}
 
 

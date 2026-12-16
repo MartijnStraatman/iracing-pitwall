@@ -18,13 +18,14 @@ import simulate_field as F                    # noqa: E402
 import simulate_team as S                     # noqa: E402
 from agent import HubClient, TeamAgent, cap_backlog, import_fuel    # noqa: E402
 from fieldreport import report_data           # noqa: E402
-from fieldstore import FieldSession, FuelConfig, validate          # noqa: E402
+from fieldstore import Catalog, FieldSession, FuelConfig, validate  # noqa: E402
 from fieldwatch import FieldWatcher           # noqa: E402
 from hub import Hub, serve                    # noqa: E402
 from pitcore import (STOP_KINDS, Config, EventLog, Tracker, evaluate, is_race_type,   # noqa: E402
                      read_session_meta, read_snapshot, summarize)
 
 MERCEDES = "Mercedes-AMG GT4"                # in the fake race, not in its fuel data
+CATALOG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "iracing_catalog.json")
 
 
 def reference_events(seed=7, meta_every_s=5.0):
@@ -163,8 +164,10 @@ class FieldRace(unittest.TestCase):
     def test_fuel_data_editor_offers_every_model_and_track_seen(self):
         meta = self.sess.meta()
         known = self.hub.fuel_doc()["known"]
-        self.assertEqual(known["tracks"], [meta["track"]])
+        self.assertEqual(known["tracks"], [{"name": meta["track"], "path": "simraceway gp", "key": "simraceway gp"}])
         self.assertEqual({m["name"] for m in known["models"]}, {c["car_name"] for c in meta["cars"]})
+        bmw = next(m for m in known["models"] if m["name"] == "BMW M4 GT3")
+        self.assertEqual((bmw["path"], bmw["key"]), ("bmwm4gt3", "bmwm4gt3"))     # the sim's CarPath, in iRacing's list
         merc = next(m for m in known["models"] if m["name"] == MERCEDES)
         car = next(c for c in meta["cars"] if c["car_name"] == MERCEDES)
         self.assertEqual((merc["class"], merc["color"]), (car["class"], car["class_color"]))
@@ -176,11 +179,15 @@ class FieldRace(unittest.TestCase):
             again = Hub("k", self.tmp.name)
         try:
             self.assertEqual(again.fuel_doc()["known"], known)
-            again.field.ingest_cars({"type": "cars", "agent_id": "a9", "sub": 99, "session_num": 0, "track": "spa - gp",
+            again.field.ingest_cars({"type": "cars", "agent_id": "a9", "sub": 99, "session_num": 0,       # an older agent:
+                                     "track": "Circuit de Spa-Francorchamps - Grand Prix Pits",       # names only
                                      "session_type": "Practice", "cars": [{"car_name": "Ford Mustang GT3", "class": "GT3"}]}, time.time())
             known2 = again.fuel_doc()["known"]
-            self.assertEqual(known2["tracks"], sorted([meta["track"], "spa - gp"], key=str.lower))
-            self.assertIn({"name": "Ford Mustang GT3", "class": "GT3", "color": None}, known2["models"])
+            self.assertEqual([(t["name"], t["key"]) for t in known2["tracks"]],
+                             [("Circuit de Spa-Francorchamps - Grand Prix Pits", "spa 2024 up"), (meta["track"], "simraceway gp")])
+            self.assertIn({"name": "Ford Mustang GT3", "path": None, "key": "fordmustanggt3", "class": "GT3", "color": None},
+                          known2["models"])
+            self.assertEqual(again.fuel_doc()["session"]["track_key"], "spa 2024 up")
         finally:
             again.close()
 
@@ -369,6 +376,58 @@ class FuelData(unittest.TestCase):
                 fc.set(doc, base=v0)                                          # someone saved in between
             self.assertEqual(FuelConfig(tmp).doc, fc.doc)                     # saved to disk
 
+    def test_catalog_from_iracings_pages(self):
+        import make_catalog as M
+        td = '<td style="font-weight:{w};">{t}</td>'
+        row = lambda name, path, bold=False: "<tr>" + td.format(w="bold" if bold else "normal", t=name) + td.format(w="normal", t=path) + "<td></td></tr>"
+        cars = M.parse_cars("<table>" + row("Official Car Name", "Filepath") + row("Ferrari 296 GT3", "\\ferrari296gt3")
+                            + row("Global Mazda MX-5 Cup", "\\mx5\\mx52016") + row("NASCAR Cup Series Ford Mustang", "\\stockcars\\fordmustang2019")
+                            + row("[Legacy] Porsche 911 GT3 R", "\\porsche911rgt3") + row("Ferrari 296 GT3", "\\ferrari296gt3") + "</table>")
+        self.assertEqual([(c["name"], c["path"], c["group"]) for c in cars],
+                         [("Ferrari 296 GT3", "ferrari296gt3", "GT3"), ("Global Mazda MX-5 Cup", "mx5 mx52016", "Cup and one-make"),
+                          ("NASCAR Cup Series Ford Mustang", "stockcars fordmustang2019", "Oval"),
+                          ("[Legacy] Porsche 911 GT3 R", "porsche911rgt3", "Legacy")])
+        tracks = M.parse_tracks("<table>" + row("Circuit de Spa-Francorchamps", "\\spa", True)
+                                + row("Circuit de Spa-Francorchamps - Grand Prix Pits", "\\spa\\2024\\up")
+                                + row("Mount Panorama Circuit", "\\bathurst", True)           # one layout: the heading
+                                + row("Nürburgring", "\\nurburgring", True)                   # a parent folder
+                                + row("Nürburgring Combined", "\\nurburgring\\combined", True)
+                                + row("Nürburgring Combined - Gesamtstrecke 24h", "nurburgring\\combined") + "</table>")
+        self.assertEqual([(t["venue"], t["layout"], t["path"]) for t in tracks],
+                         [("Circuit de Spa-Francorchamps", "Grand Prix Pits", "spa 2024 up"),
+                          ("Nürburgring Combined", "Gesamtstrecke 24h", "nurburgring combined"),
+                          ("Mount Panorama Circuit", "", "bathurst")])
+
+    def test_catalog_keys_match_what_the_sim_reports(self):
+        cat = Catalog(CATALOG)
+        # iRacing's list writes "Huracán", the sim "Huracan": both are the car with path lamborghinievogt3
+        for name in ("Lamborghini Huracan GT3 EVO", "lamborghini huracán gt3 evo", "lamborghinievogt3", "LAMBORGHINIEVOGT3"):
+            self.assertEqual(cat.car_key(name), "lamborghinievogt3", name)
+        self.assertEqual(cat.car_key("Mercedes-AMG GT3"), "mercedesamggt3")             # the [Legacy] one, by its name
+        self.assertEqual(cat.car_key("Some New Car"), "Some New Car")                   # not in the list: as given
+        self.assertEqual(cat.track_key("Red Bull Ring - Grand Prix"), "spielberg gp")   # a real .ibt's TrackName
+        self.assertEqual(cat.track_key("Virginia International Raceway - Full Course"), "virginia 2022 full")
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "fuel_config.json"), "w", encoding="utf-8") as f:   # a file from before
+                json.dump({"defaults": {}, "models": {"Lamborghini Huracán GT3 EVO": {"tank_l": 120}},
+                           "tracks": {"Red Bull Ring - Grand Prix": {"Lamborghini Huracán GT3 EVO": 3.0},
+                                      "lemans full": {"Ferrari 296 GT3": 3.4}}}, f)
+            fc = FuelConfig(tmp, cat)
+            self.assertEqual(fc.doc["models"], {"lamborghinievogt3": {"tank_l": 120.0}})
+            self.assertEqual(fc.doc["tracks"], {"spielberg gp": {"lamborghinievogt3": 3.0},
+                                                "lemans full": {"ferrari296gt3": 3.4}})
+            # an agent sends the session's track: by name (older agents) or with its path
+            for track, path in (("Red Bull Ring - Grand Prix", None), ("Red Bull Ring - Grand Prix", "spielberg gp"),
+                                ("red bull ring - grand prix", None)):
+                cfg = Config(fc.resolve(track, path)[1])
+                block, key = cfg.lookup("Lamborghini Huracan GT3 EVO", "lamborghinievogt3", "Lamborghini GT3")  # the sim's
+                self.assertEqual((block, key), ({"fuel_per_lap": 3.0, "tank_l": 120.0}, "lamborghinievogt3"))
+            # iRacing's list has "24 Heures du Man": the sim's name doesn't match it, the path does
+            self.assertEqual(fc.resolve("Circuit des 24 Heures du Mans - 24 Heures du Mans")[1]["cars"], {})
+            cars = fc.resolve("Circuit des 24 Heures du Mans - 24 Heures du Mans", "lemans full")[1]["cars"]
+            self.assertEqual(set(cars), {"ferrari296gt3", "Ferrari 296 GT3"})              # path, and iRacing's name
+            self.assertEqual(Config({"cars": cars}).lookup("Ferrari 296 GT3", "ferrari296gt3")[0]["fuel_per_lap"], 3.4)
+
 
 class OverHttp(unittest.TestCase):
     def test_agents_hubclient_and_endpoints(self):
@@ -385,7 +444,7 @@ class OverHttp(unittest.TestCase):
                     while race.team.progress < 40.0:
                         race.step(0.1)
                         for (agent, view), w, client in zip(agents, watchers, clients):
-                            client.track = w.track
+                            client.track, client.track_path = w.track, w.track_path
                             fc = client.fuel_config
                             if fc and fc[0] != w.cfg_version:
                                 w.set_config(fc[1], fc[0])
@@ -423,6 +482,11 @@ class OverHttp(unittest.TestCase):
                 self.assertEqual(doc["session"]["track"], S.TRACK)
                 self.assertEqual([m["name"] for m in doc["session"]["models"]],
                                  ["BMW M4 GT3", "Ferrari 296 GT3", "Mercedes-AMG GT3 2020", "Porsche 911 GT3 R (992)"])
+                self.assertEqual([m["key"] for m in doc["session"]["models"]],
+                                 ["bmwm4gt3", "ferrari296gt3", "mercedesamgevogt3", "porsche992rgt3"])
+                self.assertEqual((doc["session"]["track_path"], doc["session"]["track_key"]), (S.TRACK_PATH, S.TRACK_PATH))
+                self.assertEqual(sorted(doc["doc"]["tracks"]), [S.TRACK_PATH])           # stored by path
+                self.assertEqual(sorted(doc["doc"]["tracks"][S.TRACK_PATH]), ["bmwm4gt3", "ferrari296gt3", "porsche992rgt3"])
                 self.assertEqual({a["cfg_version"] for a in doc["session"]["agents"]}, {doc["resolved_version"]})
                 code, h, _ = call(base + "/api/fuel-config?track=" + urllib.request.quote(S.TRACK), "k")
                 self.assertEqual(call(base + "/api/fuel-config?track=" + urllib.request.quote(S.TRACK), "k",
@@ -433,7 +497,7 @@ class OverHttp(unittest.TestCase):
                 self.assertIn("BMW M4 GT3", json.loads(body)["error"])
                 self.assertEqual(call(base + "/api/fuel-config", None, bad, "PUT")[0], 401)
                 new = json.loads(json.dumps(doc["doc"]))
-                new["tracks"][S.TRACK]["Mercedes-AMG GT3 2020"] = 2.78
+                new["tracks"][S.TRACK_PATH]["Mercedes-AMG GT3 2020"] = 2.78                   # a name: stored by path
                 code, _, body = call(base + "/api/fuel-config", "k", {"doc": new, "base": doc["version"]}, "PUT")
                 self.assertEqual(code, 200)
                 self.assertEqual(call(base + "/api/fuel-config", "k", {"doc": new, "base": doc["version"]}, "PUT")[0], 409)
@@ -445,9 +509,16 @@ class OverHttp(unittest.TestCase):
                             '  "BMW M4 GT3":\n    fuel_per_lap: 3.25\n    tank_l: 100\n')
                 with contextlib.redirect_stdout(io.StringIO()):
                     self.assertIsNone(import_fuel(base, "k", yml, "Spa - GP"))
-                self.assertEqual(hub.fuel.doc["tracks"]["Spa - GP"], {"BMW M4 GT3": 3.25})
+                self.assertEqual(hub.fuel.doc["tracks"]["Spa - GP"], {"bmwm4gt3": 3.25})   # not iRacing's name: kept
                 self.assertEqual(hub.fuel.doc["defaults"]["reserve_laps"], 0.25)
-                self.assertEqual(hub.fuel.doc["tracks"][S.TRACK]["Mercedes-AMG GT3 2020"], 2.78)   # kept
+                self.assertEqual(hub.fuel.doc["tracks"][S.TRACK_PATH]["mercedesamgevogt3"], 2.78)   # kept
+                # the catalog, for the picklists
+                code, h, body = call(base + "/api/catalog", "k")
+                cat = json.loads(body)
+                self.assertEqual(code, 200)
+                self.assertIn({"name": "Ferrari 296 GT3", "path": "ferrari296gt3", "group": "GT3", "legacy": False}, cat["cars"])
+                self.assertEqual(call(base + "/api/catalog", "k", headers={"If-None-Match": h["ETag"]})[0], 304)
+                self.assertEqual(call(base + "/api/catalog")[0], 401)
             finally:
                 srv.shutdown()
                 srv.server_close()

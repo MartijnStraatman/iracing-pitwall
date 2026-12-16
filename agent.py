@@ -331,7 +331,7 @@ class HubClient:
     """Sends messages to the hub from a background thread; never blocks the telemetry loop.
     If the hub is unreachable, laps, pit events and the predictor's events are kept and resent;
     old snapshots and field tables are dropped. Also fetches the fuel data for ``track`` every
-    30 s; the newest is in ``fuel_config`` as (version, config)."""
+    30 s; the newest is in ``fuel_config`` as (version, config, car models with data)."""
 
     def __init__(self, hub_url, key, timeout=3.0):
         self.base = hub_url.rstrip("/")
@@ -344,7 +344,8 @@ class HubClient:
         self._queued = 0               # messages handed to send() ...
         self._done = 0                 # ... and those sent (or dropped as outdated)
         self._count = threading.Lock()
-        self.track = None
+        self.track = None              # the session's track: its name ...
+        self.track_path = None         # ... and its path (WeekendInfo.TrackName), the hub's key
         self.fuel_config = None
         self._cfg_track = None
         self._cfg_at = -1e9
@@ -378,18 +379,19 @@ class HubClient:
             return r.status == 200
 
     def _fetch_config(self):
-        track = self.track
+        track = (self.track, self.track_path) if self.track else None
         if not track or (track == self._cfg_track and time.monotonic() - self._cfg_at < CONFIG_EVERY_S):
             return
         self._cfg_at = time.monotonic()
         headers = {"X-Team-Key": self.key}
         if self.fuel_config and track == self._cfg_track:
             headers["If-None-Match"] = f'"{self.fuel_config[0]}"'
-        req = urllib.request.Request(f"{self.base}/api/fuel-config?track={urllib.parse.quote(track)}", headers=headers)
+        q = urllib.parse.urlencode({"track": track[0], **({"path": track[1]} if track[1] else {})})
+        req = urllib.request.Request(f"{self.base}/api/fuel-config?{q}", headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=self.timeout) as r:
                 data = json.loads(r.read())
-            self.fuel_config = (data["version"], data["config"])
+            self.fuel_config = (data["version"], data["config"], data.get("models"))
             self._cfg_track = track
         except urllib.error.HTTPError as e:
             if e.code == 304:
@@ -524,12 +526,12 @@ def main():
                 ir.unfreeze_var_buffer_latest()
             client.send(msgs)
             if field:
-                client.track = field.track
+                client.track, client.track_path = field.track, field.track_path
                 fc = client.fuel_config
                 if fc and fc[0] != field.cfg_version:
                     field.set_config(fc[1], fc[0])
-                    print(f"field: fuel data version {fc[0]} from the hub "
-                          f"({len(fc[1].get('cars', {}))} car models for this track)")
+                    n = fc[2] if fc[2] is not None else len(fc[1].get("cars", {}))
+                    print(f"field: fuel data version {fc[0]} from the hub ({n} car models for this track)")
                 for line in field.notices:
                     print(line)
                 field.notices.clear()

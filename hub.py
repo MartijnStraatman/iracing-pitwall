@@ -23,7 +23,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from fieldreport import report_data
-from fieldstore import FieldStore, FuelConfig
+from fieldstore import Catalog, FieldStore, FuelConfig
 from teamcore import TeamCar, car_key
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -43,7 +43,8 @@ class Hub:
         os.makedirs(data_dir, exist_ok=True)
         self._load()
         self.field = FieldStore(data_dir)
-        self.fuel = FuelConfig(data_dir)
+        self.catalog = Catalog(os.path.join(HERE, "iracing_catalog.json"))
+        self.fuel = FuelConfig(data_dir, self.catalog)
 
     # ---- persistence -------------------------------------------------------
     def _path(self, key):
@@ -178,34 +179,51 @@ class Hub:
             lu = self.field.lineup(now, RECENT_S)
             session = None
             if lu and (fs is None or lu["at"] > fs.updated):      # e.g. practice before the race
-                session = {"key": lu["key"], "track": lu["track"], "session_type": lu["session_type"],
-                           "models": car_models(lu["cars"]), "agents": lu["agents"]}
+                session = {"key": lu["key"], "track": lu["track"], "track_path": lu.get("track_path"),
+                           "session_type": lu["session_type"], "models": lu["cars"], "agents": lu["agents"]}
             elif fs:
                 meta = fs.meta(now)
-                session = {"key": fs.key, "track": meta.get("track"), "session_type": meta.get("session_type"),
-                           "models": car_models(meta.get("cars", [])),
+                session = {"key": fs.key, "track": meta.get("track"), "track_path": meta.get("track_path"),
+                           "session_type": meta.get("session_type"), "models": meta.get("cars", []),
                            "agents": [{"name": s.name, "cfg_version": s.cfg_version, "age": s.age(now)}
                                       for s in fs.sources.values() if s.field_wall]}
-            track = session["track"] if session else None
-            return {"version": self.fuel.version, "doc": self.fuel.doc,
-                    "resolved_version": self.fuel.resolve(track)[0] if track else None, "session": session,
-                    "known": self.field.known()}
+            resolved = None
+            if session:
+                session["models"] = car_models(session["models"], self.catalog)
+                session["track_key"] = self._track_key(session["track"], session["track_path"])
+                resolved = self.fuel.resolve(session["track"], session["track_path"])[0] if session["track"] else None
+            known = self.field.known()
+            for m in known["models"]:
+                m["key"] = self.catalog.car_key(m.get("path") or m["name"])
+            for t in known["tracks"]:
+                t["key"] = self._track_key(t["name"], t.get("path"))
+            return {"version": self.fuel.version, "doc": self.fuel.doc, "resolved_version": resolved,
+                    "session": session, "known": known}
+
+    def _track_key(self, name, path=None):
+        """The key a session's track has (or gets) in the fuel data."""
+        return self.fuel.track_entry(name, path) or path or (self.catalog.track_key(name) if name else None)
 
     def set_fuel(self, doc, base=None):
         with self.lock:
             return self.fuel.set(doc, base)
 
-    def fuel_for(self, track):
+    def fuel_for(self, track, path=None):
+        """(version, pitcore's config, how many car models have fuel data) for an agent's track."""
         with self.lock:
-            return self.fuel.resolve(track)
+            version, cfg = self.fuel.resolve(track, path)
+            entry = self.fuel.track_entry(track, path)
+            return version, cfg, len(self.fuel.doc["tracks"].get(entry) or {})
 
 
-def car_models(cars):
-    """A session's cars ([{car_name, class, class_color, player}]) per car model, for the fuel data editor."""
+def car_models(cars, catalog):
+    """A session's cars ([{car_name, car_path, class, class_color, player}]) per car model, for the
+    fuel data editor; key: the car's key in the fuel data."""
     models = {}
     for c in cars:
-        m = models.setdefault(c.get("car_name") or "?", {"name": c.get("car_name") or "?", "class": c.get("class"),
-                                                         "color": c.get("class_color"), "cars": 0, "player": False})
+        name = c.get("car_name") or "?"
+        m = models.setdefault(name, {"name": name, "key": catalog.car_key(c.get("car_path") or name),
+                                     "class": c.get("class"), "color": c.get("class_color"), "cars": 0, "player": False})
         m["cars"] += 1
         m["player"] = m["player"] or bool(c.get("player"))
     return sorted(models.values(), key=lambda m: (str(m["class"]), m["name"]))
@@ -285,9 +303,11 @@ def make_handler(hub: Hub):
                                   {"Content-Disposition": f'attachment; filename="events_{key}.jsonl"'})
             if path == "/api/fuel-config":
                 if "track" in q:                    # an agent: pitcore's config for its track
-                    version, cfg = hub.fuel_for(q["track"])
-                    return self._cached(f'"{version}"', lambda: {"version": version, "config": cfg})
+                    version, cfg, n = hub.fuel_for(q["track"], q.get("path"))
+                    return self._cached(f'"{version}"', lambda: {"version": version, "config": cfg, "models": n})
                 return self._json(200, hub.fuel_doc())
+            if path == "/api/catalog":              # iRacing's cars and tracks, for the picklists
+                return self._cached(hub.catalog.etag, lambda: hub.catalog.data)
             return self._send(404, '{"error": "not found"}')
 
         def do_POST(self):
