@@ -13,12 +13,12 @@ The hub is meant to run on a home-lab Kubernetes cluster (3× NUC, Talos Linux) 
 |---|---|
 | `agent.py` | Runs next to iRacing on every teammate's PC (pyirsdk). Works out whether this PC's user drives the team car; sends `snap`, `lap` and `pit` messages to the hub, and the `FieldWatcher`'s `fev`/`field`/`cars`. `HubClient` posts from a background thread: `lap`/`pit`/`fev` messages are never dropped (kept and resent while the hub is unreachable; caps 500 team, 50 000 `fev`; at most 500 per post), only the newest snapshots and the newest `field`/`cars` are sent. It also fetches the fuel data for the session's track (`GET /api/fuel-config?track=`, every 30 s, ETag). `--import-fuel YAML [--track]` loads a pitpredict config into the hub; `--no-field` turns the predictor off. |
 | `hub.py` | Stdlib-only HTTP server. `POST /api/push`, `GET /api/state` (team key via `X-Team-Key` header or `?key=`), `GET /api/health`, `GET /` (dashboard). Field: `GET /api/field`, `/api/field/report` (ETag, 304), `/api/field/events` (ndjson download), `GET`/`PUT /api/fuel-config` (PUT `{doc, base}`: 400 invalid, 409 stale base). Persists to `<data>/<sub>_<session>_<car>.jsonl`, `<data>/field/<sub>_<session>_<agent>.jsonl`, `<data>/fuel_config.json`; reloads on start. Key from `--key` or `$TEAMDASH_KEY` (never printed when it comes from the env). |
-| `teamcore.py` | `TeamCar`: merges all agents' messages into laps, stints, pit stops, per-driver stats and the fuel plan (`plan()`); `view()` is what the dashboard gets. |
+| `teamcore.py` | `TeamCar`: merges all agents' messages into laps, stints, pit stops, per-driver stats and the fuel plan (`plan()`); `freshness()` says live / frozen / ended; `view()` is what the dashboard gets. |
 | `pitcore.py` | pitpredict's model (`Tracker`, `evaluate`, `summarize`), copied from pitpredict with two additions: `EventLog(sink=)` and `Tracker.update_config` (+ `_assume_start_fuel`). |
 | `fieldwatch.py` | `FieldWatcher`: pitpredict's `App` without files, in the agent. One `Tracker` per race session (practice/warm-up when `defaults.practice`), `fev` per logged event (`seq` per agent), `field` table every 2 s, `cars` (track + car models) every 10 s while a session is not tracked. |
 | `fieldstore.py` | Hub side, stdlib: `FieldStore` (per session one `Source` per agent, events deduplicated by `seq`, the primary source, accuracy summary), `FuelConfig` (validate, atomic write, `resolve(track)` to pitcore's config format, version = content hash). |
 | `fieldreport.py` | `report_data(events, team_fuel)`: pitpredict's report as JSON (summaries, per kind/horizon/car, every stop, prediction history arrays, own-car fuel check). |
-| `dashboard.html` | Single-file vanilla JS page, no build step. Tabs (hash routing, only the visible tab polls): Team car 1 s, Field 2 s, Report 10 s (ETag), Fuel data 5 s (editor). |
+| `dashboard.html` | Single-file vanilla JS page, no build step. Tabs (hash routing, only the visible tab polls): Team car 1 s, Field 2 s, Report 10 s (ETag), Fuel data 5 s (editor). Requests time out (4 s; report 15 s); when the hub doesn't answer, Team car and Field redraw their last data, older. |
 | `simulate_team.py` | Deterministic fake 3 h Misano race (seed 3): two drivers swapping at every stop, collision on lap 15 (+5 % fuel), a caution. Drives real `TeamAgent`s through a fake irsdk view per teammate. `--live` serves the dashboard (with the field), `--http` goes through `HubClient`, `--field` adds four opponents that make fuel stops (one car model without fuel data) and `FieldWatcher`s. |
 | `simulate_field.py` | pitpredict's `simulate.py` FakeIR (110-min multiclass race, seed 7, practice and qualifying first) through `FieldWatcher` and the hub. |
 | `tests/` | `unittest` suite on top of the simulators (full race vs truth, fuel plan, key, restart, PC drop-out, pit-event gating, HTTP path; `test_field.py`: parity with a plain pitcore loop, report, two agents, primary failover, fuel data during the race, endpoints). |
@@ -73,8 +73,18 @@ kubectl apply -k .                                  # cluster, see k8s/README.md
   stretch at race pace; default 55 s), iterated with stops-needed until consistent.
 - Driving PC silent > 6 s: the plan continues on an estimate (last fuel − laps since × fpl)
   until the next pit stop; the dashboard shows `~` and a banner naming whose agent to check.
-- Dashboard follows the most recently active session unless one is picked; shows sessions
-  active in the last 12 h.
+- Dashboard follows the newest session that hasn't ended unless one is picked (the one it
+  followed stays, as a review, when it ends); lists sessions active in the last 12 h, without
+  the ones that ended without a lap. Opened with nothing running, it shows that list ("Waiting
+  for agents"), never an old session on its own.
+- Stale data (`TeamCar.freshness`): a session is `live` (a snapshot from some agent < 10 s old),
+  `frozen` (none since, but it may still be running: the dashboard keeps the last values, greyed
+  out, with their time; no red BOX tile, no caution) or `ended` (after the flag once the agents
+  stop, or in the cool-down; in a race, the race clock (`finish_in_s`) + 10 min after the last
+  snapshot; else 15 min quiet): a review layout without the live tiles. Ages come from the hub
+  (arrival times, so PC clocks don't matter) and the page adds the time since the hub last
+  answered, so a dead connection can't look live. The race context is saved once per lap and on
+  every session state change (`race` records), so a hub restarted mid-race keeps the clock.
 - Charts: text always in text colours (never series colours), driver colours `--d1..--d4` in
   fixed order, dot charts, one y-axis, legend for ≥ 2 series, light and dark mode. A chart in a
   full-width card gets `max-width` = its viewBox width, else its text scales up.

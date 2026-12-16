@@ -16,6 +16,10 @@ import statistics
 
 STALE_PRIV_S = 6.0        # private data older than this: the driving PC stopped sending
 AGENT_OFFLINE_S = 10.0    # agent shown offline after this
+LIVE_S = 10.0             # no snapshot from any agent for this long: the session is frozen
+QUIET_END_S = 15 * 60     # frozen this long (and no race clock says it's still on): ended
+FLAG_MARGIN_S = 10 * 60   # after the leader's flag by the race clock: our last lap and the cool-down
+CHECKERED, COOL_DOWN = 5, 6                     # irsdk SessionState
 LAP_FIELDS = ("lap", "driver", "lap_time", "fuel_start", "fuel_end", "fuel_used", "pit", "caution",
               "partial", "incidents", "t")
 
@@ -42,6 +46,7 @@ class TeamCar:
         self.stops = []
         self.agents = {}
         self.updated = 0.0
+        self._race_saved = None        # (laps, session state) of the race context last written
 
     # ------------------------------------------------------------------ ingest
     def ingest(self, m, wall):
@@ -58,6 +63,17 @@ class TeamCar:
             self._lap(m)
         elif m["type"] == "pit":
             self._pit(m)
+        self._save_race()
+
+    def _save_race(self):
+        """Write the race context once per lap and when the session state changes (green, flag,
+        cool-down), so a restarted hub still knows the race clock, the flag and the last position."""
+        if not self.race:
+            return
+        mark = (len(self.laps), self.race.get("state"))
+        if mark != self._race_saved:
+            self._race_saved = mark
+            self.persist("race", {"race": self.race, "t": self.race_t, "wall": self.race_wall})
 
     def _snap(self, m, wall):
         t = float(m.get("t", 0.0))
@@ -142,6 +158,8 @@ class TeamCar:
     def load(self, kind, rec):
         if kind == "meta":
             self.meta.update(rec)
+        elif kind == "race":
+            self.race, self.race_t, self.race_wall = rec["race"], float(rec["t"]), float(rec["wall"])
         elif kind == "lap":
             self.laps[int(rec["lap"])] = rec
         elif kind == "stop":
@@ -327,6 +345,34 @@ class TeamCar:
         out["status"] = "box" if box - prog < 1 else "stop"
         return out
 
+    # ------------------------------------------------------------------ freshness
+    def freshness(self, now_wall):
+        """How far the dashboard can trust what the hub has for this car:
+          live    a snapshot from some agent in the last LIVE_S seconds
+          frozen  none since, but the session may still be running (agents, hub or network down):
+                  the dashboard keeps the last values, marked with their age
+          ended   the flag fell (and the agents stopped sending, or it's the cool-down), the race
+                  clock has run out since the last snapshot, or nothing for QUIET_END_S
+        `since` is the hub's wall time of the newest data, `age` the seconds since then."""
+        r = self.race or {}
+        last = self.race_wall if self.race else self.updated
+        age = max(0.0, now_wall - last)
+        state = r.get("state") or 0
+        fin = r.get("finish_in_s")
+        is_race = str(self.meta.get("session_type") or "").lower().startswith("race")
+        if state >= COOL_DOWN:
+            fresh, by = "ended", "flag"
+        elif self.race and age <= LIVE_S:
+            fresh, by = "live", None
+        elif state >= CHECKERED:
+            fresh, by = "ended", "flag"
+        elif is_race and fin is not None:
+            fresh, by = ("ended", "clock") if age > fin + FLAG_MARGIN_S else ("frozen", None)
+        else:
+            fresh, by = ("ended", "quiet") if age > QUIET_END_S else ("frozen", None)
+        return {"state": fresh, "ended_by": by, "age": round(age, 1), "since": round(last, 1),
+                "fuel_fresh": self.priv is not None and now_wall - self.priv_wall < STALE_PRIV_S}
+
     # ------------------------------------------------------------------ view
     def view(self, now_wall):
         st = self.stats()
@@ -347,4 +393,4 @@ class TeamCar:
                 "stats": {k: v for k, v in st.items() if k != "laps"}, "laps": st["laps"],
                 "stops": [self._stop_rec(x) for x in self.stops],
                 "in_pits": any(x.get("t_out") is None for x in self.stops), "agents": agents,
-                "updated": self.updated}
+                "fresh": self.freshness(now_wall), "updated": self.updated}

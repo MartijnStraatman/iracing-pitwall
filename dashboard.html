@@ -23,6 +23,10 @@ h2{font-size:14px;font-weight:600;margin:22px 0 8px;color:var(--text-secondary);
 .live{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--text-secondary)}
 .live i{width:9px;height:9px;border-radius:50%;background:var(--good);display:inline-block}
 .live.stale i{background:var(--bad)}
+.live.ended i{background:var(--text-muted)}
+.top .nums{display:flex;gap:16px;align-items:baseline;flex-wrap:wrap}
+.frozen{opacity:.45;filter:grayscale(1)}
+.linkbtn{background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 .card{background:var(--surface-1);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
 .banner{border-radius:10px;padding:10px 14px;margin:8px 0;border:1px solid var(--bad);color:var(--bad);background:var(--surface-1)}
 .banner.info{border-color:var(--border);color:var(--text-secondary)}
@@ -94,7 +98,7 @@ button.primary:disabled{opacity:.5;cursor:default}
 const params = new URLSearchParams(location.search);
 let KEY = params.get("key");
 try { if (!KEY) KEY = sessionStorage.getItem("teamkey"); else sessionStorage.setItem("teamkey", KEY); } catch (e) {}
-let selected = null, pinned = false, lastOk = 0, lastErr = "", keyAsked = false;
+let selected = null, pinned = false, lastOk = 0, hubDown = false, keyAsked = false;
 const app = document.getElementById("app");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const f1 = (v, d=1) => { if (v == null || isNaN(v)) return "–"; const s = Number(v).toFixed(d); return /^-0(\.0*)?$/.test(s) ? s.slice(1) : s; };
@@ -102,6 +106,26 @@ function lapTime(s){ if (!s || s <= 0) return "–"; const m = Math.floor(s/60);
 function clock(s){ if (s == null) return "–"; s = Math.max(0, Math.round(s)); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
   return (h ? h + ":" + String(m).padStart(2,"0") : m) + ":" + String(x).padStart(2,"0"); }
 const lapOf = p => p == null ? null : Math.floor(p) + 1;
+// How old data is: the hub sends each age as it was when it answered; while it doesn't answer,
+// the page adds the time since (so a stalled connection can't look live).
+const since = ms => Math.max(0, (Date.now() - ms) / 1000);
+function agoText(s){
+  if (s == null) return "–";
+  if (s < 3600) return `${clock(s)} ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${plural(Math.floor(s / 86400), "day")} ago`;
+}
+function atText(wall, secs){          // the hub's epoch seconds, as local time (+ day if not today)
+  if (!wall) return "–";
+  const d = new Date(wall * 1000);
+  const t = d.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", ...(secs ? {second: "2-digit"} : {})});
+  return d.toDateString() === new Date().toDateString() ? t : `${d.toLocaleDateString([], {weekday: "short", day: "numeric", month: "short"})} ${t}`;
+}
+function dot(f){
+  if (f.state === "live") return `<span class="live"><i></i>live</span>`;
+  if (f.state === "frozen") return `<span class="live stale"><i></i>no data${f.age != null ? " " + clock(f.age) : ""}</span>`;
+  return `<span class="live ended"><i></i>ended${f.since ? " " + atText(f.since) : ""}</span>`;
+}
 
 function askKey(){
   keyAsked = true;
@@ -127,30 +151,43 @@ function start(){
 }
 function restart(){ gen++; clearTimeout(timer); loop(gen); }
 async function loop(g){
-  if (document.visibilityState !== "hidden") await TABS[tab].load();
+  try { if (document.visibilityState !== "hidden") await TABS[tab].load(); }
+  catch (e) { console.error(e); }                     // a drawing error must not stop the polling
   if (g === gen && !keyAsked) timer = setTimeout(() => loop(g), TABS[tab].every);
 }
 window.addEventListener("hashchange", start);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !keyAsked) restart(); });
 
-async function api(path, opts = {}){
-  const r = await fetch(path, {...opts, headers: {"X-Team-Key": KEY, ...(opts.headers || {})}, cache: "no-store"});
+async function api(path, opts = {}, ms = 4000){
+  // A stalled link (Tailscale dropping out) can leave a request hanging for minutes: give up after
+  // `ms`, reading the body included, so the page notices and says so.
+  const ctl = new AbortController();
+  setTimeout(() => ctl.abort(), ms);
+  const r = await fetch(path, {...opts, signal: ctl.signal, headers: {"X-Team-Key": KEY, ...(opts.headers || {})}, cache: "no-store"});
   if (r.status === 401) { askKey(); throw new Error("key"); }
+  lastOk = Date.now(); hubDown = false;
+  const b = document.getElementById("conn");
+  if (b) b.style.display = "none";
   return r;
 }
+const connText = () => `No answer from the hub${lastOk ? ` for ${clock(since(lastOk))}` : ""}: is it running, and is this PC connected (Tailscale / tunnel)?`;
+const connDiv = () => `<div id="conn" class="banner"${hubDown ? "" : ' style="display:none"'}>${hubDown ? esc(connText()) : ""}</div>`;
 function offline(e){
-  if (e && e.message === "key") return;
-  lastErr = "Can't reach the hub – is it running, and is this PC connected (Tailscale / tunnel)?";
+  // true: the hub didn't answer (the caller redraws its last data, now older); false: wrong key
+  if (e && e.message === "key") return false;
+  hubDown = true;
   const b = document.getElementById("conn");
-  if (b) { b.textContent = lastErr; b.style.display = "block"; }
-  else app.innerHTML = `<div class="banner">${esc(lastErr)}</div>`;
+  if (b) { b.textContent = connText(); b.style.display = "block"; }
+  else app.innerHTML = `<div class="banner">${esc(connText())}</div>`;
+  return true;
 }
+let teamData = null, teamAt = 0;
 async function loadTeam(){
-  try {
-    const data = await (await api("/api/state")).json();
-    lastOk = Date.now(); lastErr = "";
-    render(data);
-  } catch (e) { offline(e); }
+  let data;
+  try { data = await (await api("/api/state")).json(); }
+  catch (e) { if (offline(e) && teamData) render(teamData); return; }
+  teamData = data; teamAt = Date.now();
+  render(data);
 }
 
 function driverColors(laps, extra){
@@ -162,44 +199,89 @@ function driverColors(laps, extra){
   return map;
 }
 
+// ---- Team car tab. Every session the hub lists is live, frozen (no data for > 10 s but it may
+// still be running: the last values stay, greyed out and timed) or ended (a review of its laps).
+function freshOf(c){
+  const f = c.fresh || {state: "live", age: 0};
+  const age = f.age == null ? null : f.age + since(teamAt);
+  return {...f, age, state: f.state === "live" && (hubDown || age > 10) ? "frozen" : f.state};
+}
+function pickCar(cars){
+  // follow the newest session that isn't over (practice -> quali -> race) unless one was picked;
+  // the one followed stays when it ends; a page opened with nothing running gets the list
+  const cur = cars.find(x => x.key === selected);
+  if (pinned && cur) return cur;
+  pinned = false;
+  const c = cars.find(x => (x.fresh || {}).state !== "ended") || cur || null;
+  selected = c ? c.key : null;
+  return c;
+}
 function render(data){
+  if (tab !== "team") return;
   const cars = data.cars || [];
-  if (!cars.length) {
-    app.innerHTML = `<div class="banner info">Hub is running. Waiting for agents – start <b>agent.py</b> on each teammate's PC and join the session.</div>`;
-    return;
-  }
-  // follow the most recently active session (practice -> quali -> race) unless one was picked
-  if (!pinned || !cars.find(c => c.key === selected)) selected = cars[0].key;
-  const c = cars.find(x => x.key === selected);
-  const m = c.meta || {}, r = c.race || {}, p = c.priv || {}, pl = c.plan || {};
-  const st = c.stats || {};
+  const c = pickCar(cars);
+  if (!c) { app.innerHTML = connDiv() + landing(cars); bindCars(data, cars); return; }
+  const f = freshOf(c), m = c.meta || {};
   const colors = driverColors(c.laps || [], [m.current_driver, ...(c.agents || []).map(a => a.name)]);
-  const stale = c.race_age == null || c.race_age > 10;
-  let h = "";
-  h += `<div id="conn" class="banner" style="display:none"></div>`;
+  let h = connDiv();
   if (cars.length > 1) {
-    h += `<div class="cars">` + cars.map(x => `<button data-k="${esc(x.key)}" class="${x.key === selected ? "on" : ""}">#${esc(x.meta.car_number)} ${esc(x.meta.team || "")} · ${esc(x.meta.session_type || "")}</button>`).join("") + `</div>`;
+    h += `<div class="cars">` + cars.map(x => `<button data-k="${esc(x.key)}" class="${x.key === selected ? "on" : ""}">#${esc(x.meta.car_number)} ${esc(x.meta.team || "")} · ${esc(x.meta.session_type || "")}${(x.fresh || {}).state === "ended" ? ` <span class="muted">· ended</span>` : ""}</button>`).join("") + `</div>`;
   }
+  h += f.state === "ended" ? reviewPart(c, f, cars) : livePart(c, f, colors);
+  h += lapsPart(c, colors);
+  if (f.state !== "ended") {
+    const pl = c.plan || {}, pa = c.priv_age != null ? c.priv_age + since(teamAt) : null;
+    h += `<p class="muted" style="font-size:12px;margin-top:14px">Fuel data from ${esc(c.priv_from || "–")}'s PC${pa != null ? ` · ${agoText(pa)}` : ""}. Fuel per lap = average of the last 5 green laps (no pit, caution, swap or slow laps).${pl.pit_loss_s ? ` Finish lap allows ~${f1(pl.pit_loss_s, 0)} s per stop still to come.` : ""}</p>`;
+  }
+  app.innerHTML = h;
+  bindCars(data, cars);
+}
+function bindCars(data, cars){
+  app.querySelectorAll("[data-k]").forEach(b => b.onclick = () => {
+    const active = cars.find(x => (x.fresh || {}).state !== "ended");
+    selected = b.dataset.k; pinned = !active || selected !== active.key; render(data); });
+  const home = document.getElementById("home");
+  if (home) home.onclick = () => { selected = null; pinned = false; render(data); };
+}
+
+function landing(cars){
+  let h = `<div class="banner info">Hub is running. Waiting for agents – start <b>agent.py</b> on each teammate's PC and join the session.</div>`;
+  if (!cars.length) return h;
+  const rows = cars.map(x => {
+    const f = freshOf(x), m = x.meta || {}, laps = x.laps || [];
+    return `<tr><td class="l"><button class="linkbtn" data-k="${esc(x.key)}">${esc(m.session_type || "Session")}</button></td>
+      <td class="l">${esc(m.team || "")} #${esc(m.car_number || "?")}</td><td class="l">${esc(m.car_name || "")}</td><td class="l">${esc(m.track || "")}</td>
+      <td>${laps.length ? laps[laps.length - 1].lap : "–"}</td><td>${(x.stops || []).length}</td><td class="l">${atText(f.since)} <span class="muted">· ${agoText(f.age)}</span></td></tr>`;
+  }).join("");
+  return h + `<h2>Recent sessions</h2><div class="card tw"><table><tr><th class="l">Session</th><th class="l">Team</th><th class="l">Car</th><th class="l">Track</th><th>Laps</th><th>Stops</th><th class="l">Last data</th></tr>${rows}</table>
+    <p class="note">Sessions of the last 12 hours. Their laps and stops stay saved on the hub.</p></div>`;
+}
+
+function livePart(c, f, colors){
+  const m = c.meta || {}, r = c.race || {}, p = c.priv || {}, pl = c.plan || {}, st = c.stats || {};
+  const frozen = f.state === "frozen";
   // ---- header
   const finishLap = pl.finish != null ? pl.finish : r.finish != null ? Math.round(r.finish) : null;
-  h += `<div class="top"><span class="team">${esc(m.team || "Team")} #${esc(m.car_number || "?")}</span>
+  let h = `<div class="top"><span class="team">${esc(m.team || "Team")} #${esc(m.car_number || "?")}</span>
     <span class="sub">${esc(m.car_name || "")} · ${esc(m.track || "")} · ${esc(m.session_type || "")}</span>
-    <span class="right">
+    <span class="right"><span class="nums${frozen ? " frozen" : ""}">
       ${r.time_remain != null ? `<span><span class="sub">time left</span> <span class="big">${clock(r.time_remain)}</span></span>` : ""}
       <span><span class="sub">lap</span> <span class="big">${r.our_prog != null ? lapOf(r.our_prog) : "–"}${finishLap ? ` <span class="sub">/ ~${finishLap}</span>` : ""}</span></span>
-      <span><span class="sub">pos</span> <span class="big">P${r.pos > 0 ? r.pos : "–"}</span>${r.class_pos > 0 && r.class_pos !== r.pos ? ` <span class="sub">class P${r.class_pos}</span>` : ""}${r.on_pit_road ? ` <span class="tag">in pit lane</span>` : ""}</span>
-      <span class="live ${stale ? "stale" : ""}"><i></i>${stale ? `no data ${c.race_age == null ? "" : Math.round(c.race_age) + " s"}` : "live"}</span>
-    </span></div>`;
-  if (r.caution) h += `<div class="banner" style="border-color:var(--warn);color:var(--warn)">Caution</div>`;
-  if (stale) h += c.race_age == null
-    ? `<div class="banner info">No live data for this session (saved laps only).</div>`
-    : `<div class="banner">No data from any teammate for ${clock(c.race_age)}. Are the agents running and is iRacing open?</div>`;
-  else if (c.priv_age == null || c.priv_age > 6) {
-    h += `<div class="banner">No fuel data from the car${c.priv_age != null ? ` for ${clock(c.priv_age)}` : ""}. Only the PC of the driver in the car can read it – is <b>${esc(m.current_driver || "the driver")}</b>'s agent running?${pl.estimated ? ` The plan carries on with an estimate from the last reading.` : ""}</div>`;
+      <span><span class="sub">pos</span> <span class="big">P${r.pos > 0 ? r.pos : "–"}</span>${r.class_pos > 0 && r.class_pos !== r.pos ? ` <span class="sub">class P${r.class_pos}</span>` : ""}${r.on_pit_road && !frozen ? ` <span class="tag">in pit lane</span>` : ""}</span>
+    </span>${dot(f)}</span></div>`;
+  if (frozen) {
+    h += `<div class="banner">${hubDown ? `Greyed out: the last values the hub sent, from ${atText(f.since, true)} (${agoText(f.age)}).`
+      : `No data from any teammate since ${atText(f.since, true)} (${agoText(f.age)}). Are the agents running and is iRacing open? Greyed out: the last values.`}</div>`;
+  } else {
+    if (r.caution) h += `<div class="banner" style="border-color:var(--warn);color:var(--warn)">Caution</div>`;
+    if (!f.fuel_fresh) {
+      const pa = c.priv_age != null ? c.priv_age + since(teamAt) : null;
+      h += `<div class="banner">No fuel data from the car${pa != null ? ` for ${clock(pa)}` : ""}. Only the PC of the driver in the car can read it – is <b>${esc(m.current_driver || "the driver")}</b>'s agent running?${pl.estimated ? ` The plan carries on with an estimate from the last reading.` : ""}</div>`;
+    }
   }
+  h += `<div class="${frozen ? "frozen" : ""}">`;
   // ---- driver row
   const sn = c.stint_now || {};
-  const stintStart = sn.since_t ?? r.green_t;
   const curLaps = (c.laps || []).filter(l => l.stint === (c.stops || []).length);
   const agents = (c.agents || []).map(a => {
     const role = a.role === "driver" ? "driving" : "watching";
@@ -207,7 +289,7 @@ function render(data){
   }).join("");
   const dmg = (p.repair_s || 0) > 0 || (p.opt_repair_s || 0) > 0;
   h += `<div class="card drv">
-    <div class="now"><small>driving now</small><span class="dot" style="width:12px;height:12px;background:${colors[m.current_driver] || "var(--text-muted)"}"></span>${esc(m.current_driver || "–")}</div>
+    <div class="now"><small>${frozen ? "last seen driving" : "driving now"}</small><span class="dot" style="width:12px;height:12px;background:${colors[m.current_driver] || "var(--text-muted)"}"></span>${esc(m.current_driver || "–")}</div>
     <div><div class="sub">this stint</div><b>${plural(curLaps.length, "lap")}</b>${sn.time_s != null ? ` · ${clock(sn.time_s)}` : ""}${curLaps.length ? ` · since lap ${curLaps[0].lap}` : ""}</div>
     <div><div class="sub">incidents (team)</div><b>${p.incidents_team ?? "–"}</b></div>
     ${dmg ? `<span class="chip warn">damage: ${f1(p.repair_s, 0)} s repair${(p.opt_repair_s || 0) > 0 ? ` + ${f1(p.opt_repair_s, 0)} s optional` : ""}</span>` : ""}
@@ -224,7 +306,7 @@ function render(data){
   if (pl.status === "to_finish") {
     t.push(tile("Fuel to the finish", "OK", `${f1(pl.margin_laps, 1)} laps spare · finish after lap ${finishLap ?? "?"}`));
   } else if (pl.box_lap != null) {
-    const boxNow = pl.status === "box";
+    const boxNow = pl.status === "box" && !frozen;          // a frozen "box this lap" may be long gone
     t.push(tile(boxNow ? "BOX THIS LAP" : "Box at end of lap", `${pl.box_lap}`,
       `${boxNow ? "last lap the fuel allows" : `in ${plural(Math.max(0, Math.floor(pl.box_in_laps)), "lap")}${pl.box_in_s ? ` · ~${clock(pl.box_in_s)}` : ""}`}`, boxNow ? "box" : ""));
   }
@@ -237,11 +319,46 @@ function render(data){
     pl.stops_after_now ? `then ${pl.stops_after_now} more stop${pl.stops_after_now > 1 ? "s" : ""}` : "enough to finish"));
   h += `<div class="tiles">${t.join("")}</div>`;
   if (c.rivals && c.rivals.length > 1) h += rivalsTable(c.rivals, pl);
+  return h + `</div>`;
+}
+
+function reviewPart(c, f, cars){
+  const m = c.meta || {}, r = c.race || {}, st = c.stats || {}, laps = c.laps || [], stops = c.stops || [];
+  const last = laps.length ? laps[laps.length - 1].lap : null;
+  const when = `${atText(f.since)} (${agoText(f.age)})`;
+  let h = `<div class="top"><span class="team">${esc(m.team || "Team")} #${esc(m.car_number || "?")}</span>
+    <span class="sub">${esc(m.car_name || "")} · ${esc(m.track || "")} · ${esc(m.session_type || "")}</span>
+    <span class="right"><span class="nums">
+      ${r.pos > 0 ? `<span><span class="sub">${f.ended_by === "flag" ? "finished" : "last known"}</span> <span class="big">P${r.pos}</span>${r.class_pos > 0 && r.class_pos !== r.pos ? ` <span class="sub">class P${r.class_pos}</span>` : ""}</span>` : ""}
+      <span><span class="sub">laps</span> <span class="big">${last ?? "–"}</span></span>
+    </span>${dot(f)}</span></div>`;
+  const why = {flag: `Session over (chequered flag), last data ${when}`,
+               clock: `Session over: the race clock ran out after the last data, ${when}`}[f.ended_by] || `Session over: no data since ${when}`;
+  const home = !cars.some(x => (x.fresh || {}).state !== "ended");
+  h += `<div class="banner info">${why}. These are its saved laps and stops.${home ? ` <button class="linkbtn" id="home">All recent sessions</button>` : ""}</div>`;
+  // ---- summary tiles
+  const green = laps.filter(l => l.green), valid = laps.filter(l => l.valid), drivers = st.drivers || [];
+  const best = drivers.filter(d => d.lap_best).sort((a, b) => a.lap_best - b.lap_best)[0];
+  const avg = green.length ? green.reduce((s, l) => s + l.lap_time, 0) / green.length : null;
+  const swaps = stops.filter(s => s.swap).length;
+  const t = [
+    tile("Laps", last ?? "–", last && laps.length !== last ? `${laps.length} recorded` : plural(drivers.filter(d => d.driver !== "?").length, "driver")),
+    tile("Pit stops", stops.length, swaps ? plural(swaps, "driver swap") : ""),
+    tile("Best lap", best ? lapTime(best.lap_best) : "–", best ? esc(best.driver) : ""),
+    tile("Average lap", avg ? lapTime(avg) : "–", green.length ? plural(green.length, "green lap") : ""),
+    tile("Fuel per lap", st.fpl_race ? `${f1(st.fpl_race, 2)} <small>L</small>` : "–", st.fpl_race ? `average of ${plural(valid.length, "green lap")}` : "no fuel readings"),
+    tile("Incidents", drivers.reduce((s, d) => s + (d.incidents || 0), 0), "whole team"),
+  ];
+  return h + `<div class="tiles">${t.join("")}</div>`;
+}
+
+function lapsPart(c, colors){
+  const st = c.stats || {};
   // ---- charts
   const valid = (c.laps || []).filter(l => l.valid), green = (c.laps || []).filter(l => l.green);
   const legend = Object.keys(colors).filter(d => (c.laps || []).some(l => l.driver === d))
     .map(d => `<span><i style="background:${colors[d]}"></i>${esc(d)}</span>`).join("");
-  h += `<h2>Laps</h2><div class="charts">
+  let h = `<h2>Laps</h2><div class="charts">
     <div class="card chart"><h3>Fuel per lap</h3><div class="m">green laps only · pit stops dashed</div><div class="legend">${legend}</div>
       ${dotChart(valid, "fuel_used", v => f1(v, 2) + " L", (v, d) => v.toFixed(d) + " L", colors, c.stops || [])}</div>
     <div class="card chart"><h3>Lap time</h3><div class="m">green laps only · pit stops dashed</div><div class="legend">${legend}</div>
@@ -264,10 +381,7 @@ function render(data){
     <div class="card tw"><h2 style="margin-top:0">Pit stops</h2><table><tr><th>Lap</th><th class="l">Driver</th><th>Pit lane</th><th>Stationary</th><th>Fuel added</th></tr>${stops || '<tr><td class="l muted" colspan="5">no stops yet</td></tr>'}</table></div>
     <div class="card tw"><h2 style="margin-top:0">Last laps</h2><table><tr><th>Lap</th><th class="l">Driver</th><th>Time</th><th>Fuel</th><th class="l"></th></tr>${recent || '<tr><td class="l muted" colspan="5">no laps yet</td></tr>'}</table></div>
   </div>`;
-  h += `<p class="muted" style="font-size:12px;margin-top:14px">Fuel data from ${esc(c.priv_from || "–")}'s PC${c.priv_age != null ? ` · ${f1(c.priv_age, 0)} s ago` : ""}. Fuel per lap = average of the last 5 green laps (no pit, caution, swap or slow laps).${pl.pit_loss_s ? ` Finish lap allows ~${f1(pl.pit_loss_s, 0)} s per stop still to come.` : ""}</p>`;
-  app.innerHTML = h;
-  app.querySelectorAll(".cars button").forEach(b => b.onclick = () => {
-    selected = b.dataset.k; pinned = b.dataset.k !== cars[0].key; render(data); });
+  return h;
 }
 
 function plural(n, w){ return `${n} ${w}${n === 1 ? "" : "s"}`; }
@@ -353,12 +467,14 @@ function rivalsTable(rows, pl){
 }
 
 // ---- Field tab
-let fieldSel = null, fieldClass = null;
+let fieldSel = null, fieldClass = null, fieldData = null, fieldAt = 0;
 try { fieldClass = sessionStorage.getItem("teamdash.class"); } catch (e) {}
 async function loadField(){
-  try {
-    renderField(await (await api("/api/field" + (fieldSel ? "?session=" + encodeURIComponent(fieldSel) : ""))).json());
-  } catch (e) { offline(e); }
+  let d;
+  try { d = await (await api("/api/field" + (fieldSel ? "?session=" + encodeURIComponent(fieldSel) : ""))).json(); }
+  catch (e) { if (offline(e) && fieldData) renderField(fieldData); return; }
+  fieldData = d; fieldAt = Date.now();
+  renderField(d);
 }
 function sessionButtons(sessions, current){
   if (!sessions || sessions.length < 2) return "";
@@ -372,24 +488,35 @@ function bindSessions(sessions){
   });
 }
 function renderField(data){
+  if (tab !== "field") return;
   const v = data.view;
-  let h = `<div id="conn" class="banner" style="display:none"></div>`;
+  let h = connDiv();
   if (!v) {
     app.innerHTML = h + `<div class="banner info">No predictions yet. The agents predict the opponents' pit stops once a race session starts (practice too when <b>Track practice</b> is on under <a href="#fuel">Fuel data</a>).</div>`;
     return;
   }
   h += sessionButtons(data.sessions, v.session);
   const f = v.field || {}, src = v.source || {}, sm = v.summary || {};
+  // live: a table in the last 10 s (as the hub said, plus the time it hasn't answered); ended: none
+  // since the race clock ran out (+10 min), for 15 min, or none since the hub started; frozen in
+  // between: greyed out
+  const age = src.age != null ? src.age + since(fieldAt) : null;
+  const fs = {age, since: age != null ? data.server_time - src.age : null,
+              state: src.live && !hubDown && age != null && age <= 10 ? "live"
+                : age == null || age > (f.time_remain != null ? f.time_remain + 600 : 900) ? "ended" : "frozen"};
+  const frozen = v.field && fs.state === "frozen";
   h += `<div class="top"><span class="team">Field</span><span class="sub">${esc(v.track || "")} · ${esc(v.session_type || "")}</span>
-    <span class="right">
+    <span class="right"><span class="nums${frozen ? " frozen" : ""}">
       ${f.time_remain != null ? `<span><span class="sub">time left</span> <span class="big">${clock(f.time_remain)}</span></span>` : ""}
       ${f.leader_finish ? `<span><span class="sub">leader finishes after lap</span> <span class="big">${f.leader_finish}</span></span>` : ""}
       ${f.fill_rate != null ? `<span title="${esc(fillSource(f.fill_source))}"><span class="sub">fill rate</span> <span class="big">${f1(f.fill_rate, 2)}</span> <span class="sub">L/s</span></span>` : ""}
-      <span class="live ${src.live ? "" : "stale"}"><i></i>${src.live ? "live" : `no data${src.age != null ? " " + clock(src.age) : ""}`}</span>
-    </span></div>`;
-  if (f.caution) h += `<div class="banner warn">Caution</div>`;
+    </span>${dot(fs)}</span></div>`;
+  if (f.caution && fs.state === "live") h += `<div class="banner warn">Caution</div>`;
   if (!v.field) h += `<div class="banner info">No live table for this session (saved predictions only): see the <a href="#report">report</a>.</div>`;
-  else if (!src.live) h += `<div class="banner info">No live data from the agents: this is the last table ${esc(src.name || "")}'s PC sent.</div>`;
+  else if (frozen) h += `<div class="banner">${hubDown ? `Greyed out: the last table the hub sent, from ${atText(fs.since, true)} (${agoText(age)}).`
+    : `No data from the agents since ${atText(fs.since, true)} (${agoText(age)}). Greyed out: the last table ${esc(src.name || "")}'s PC sent.`}</div>`;
+  else if (fs.state === "ended") h += `<div class="banner info">Session over: this is the last table ${esc(src.name || "")}'s PC sent, at ${atText(fs.since)}. See the <a href="#report">report</a>.</div>`;
+  h += `<div class="${frozen ? "frozen" : ""}">`;
   if ((f.unknown_cars || []).length) h += `<div class="banner warn">No fuel data for <b>${f.unknown_cars.map(esc).join(", ")}</b>: their stops are recorded, but not predicted. Fill it in under <a href="#fuel">Fuel data</a>.</div>`;
   if (f.fill_source === "placeholder") h += `<div class="banner warn">Fill rate is a placeholder (${f1(f.fill_rate, 1)} L/s) until one of our stops is measured: set it under <a href="#fuel">Fuel data</a>. Every opponent's fuel depends on it.</div>`;
   if (src.joined_late && !f.practice) h += `<div class="banner info">${esc(src.name || "This")}'s agent started after the green flag: each car's fuel is known after its first stop.</div>`;
@@ -417,7 +544,7 @@ function renderField(data){
     <td>${x.fuel_added != null ? f1(x.fuel_added, 0) + " L" + (x.full ? " (full)" : "") : "?"}</td><td class="l">${kindTag(x.kind)}${x.caution ? ' <span class="tag c">caution</span>' : ""}</td>
     ${errCell((x.eval || {}).stint_start)}${errCell((x.eval || {})["10_laps"])}${errCell((x.eval || {})["5_laps"])}${errCell((x.eval || {})["1_laps"])}</tr>`).join("");
   h += `<h2>Recent stops – how good was the prediction?</h2><div class="card tw"><table><tr><th class="l">Car</th><th>Lap</th><th>Stationary</th><th>Fuel added (est.)</th><th class="l">Type</th><th>At stint start</th><th>10 laps out</th><th>5 laps out</th><th>1 lap out</th></tr>${st || '<tr><td class="l muted" colspan="9">no stops yet</td></tr>'}</table>
-    <p class="note">Error = predicted − actual lap: positive means the car stopped earlier than predicted.</p></div>`;
+    <p class="note">Error = predicted − actual lap: positive means the car stopped earlier than predicted.</p></div></div>`;
   const others = (v.sources || []).filter(x => !x.primary).map(x => esc(x.name));
   h += `<p class="note">Predictions from ${esc(src.name || "–")}'s PC${others.length ? ` (also predicting: ${others.join(", ")})` : ""} · ${v.events} events · <a href="#report">report</a> · <a href="/api/field/events?session=${encodeURIComponent(v.session)}&key=${encodeURIComponent(KEY)}">download the events</a> (for pitpredict's analyze.py)</p>`;
   app.innerHTML = h;
@@ -434,11 +561,11 @@ let reportEtag = null, reportData = null;
 async function loadReport(){
   try {
     const r = await api("/api/field/report" + (fieldSel ? "?session=" + encodeURIComponent(fieldSel) : ""),
-                        {headers: reportEtag ? {"If-None-Match": reportEtag} : {}});
+                        {headers: reportEtag ? {"If-None-Match": reportEtag} : {}}, 15000);
     if (r.status === 304) { if (!document.getElementById("report")) renderReport(reportData); return; }
     if (r.status === 404) {
       reportEtag = null;
-      app.innerHTML = `<div class="banner info">No predictions yet: the report fills in during the race.</div>`;
+      if (tab === "report") app.innerHTML = `<div class="banner info">No predictions yet: the report fills in during the race.</div>`;
       return;
     }
     reportData = await r.json();
@@ -447,7 +574,7 @@ async function loadReport(){
   } catch (e) { offline(e); }
 }
 function renderReport(d){
-  if (!d) return;
+  if (!d || tab !== "report") return;
   const s = d.summary || {}, fin = d.final || {};
   let h = `<div id="conn" class="banner" style="display:none"></div><div id="report">`;
   h += `<div class="top"><span class="team">Pit prediction report</span><span class="sub">${esc(d.track || "")} · ${esc(d.session_type || "")} · ${d.counts.cars} cars · ${d.counts.stops} stops · ${d.counts.preds} predictions · from ${esc(d.source || "–")}'s PC</span>
@@ -554,6 +681,7 @@ const FUEL_SETTINGS = [
 async function loadFuel(){
   try {
     const d = await (await api("/api/fuel-config")).json();
+    if (tab !== "fuel") return;
     const was = fuel, sig = x => x ? JSON.stringify([x.version, x.session && x.session.track, x.session && x.session.models]) : "";
     fuel = d;
     if (!document.getElementById("fuelform") || (!fuelDirty && sig(was) !== sig(d))) renderFuel();
@@ -643,7 +771,7 @@ async function saveFuel(track){
   });
   if (bad) { fuelNote("Some values aren't numbers (marked red): not saved.", "bad"); return; }
   try {
-    const r = await api("/api/fuel-config", {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify({doc, base: fuel.version})});
+    const r = await api("/api/fuel-config", {method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify({doc, base: fuel.version})}, 10000);
     const res = await r.json();
     if (r.ok) { fuelDirty = false; fuelMsg = ["Saved: the agents pick it up within 30 s.", "good"]; fuel = null; app.innerHTML = ""; await loadFuel(); }
     else if (r.status === 409) { fuelDirty = false; fuelMsg = [`${res.error}. Your changes were not saved.`, "bad"]; fuel = null; app.innerHTML = ""; await loadFuel(); }

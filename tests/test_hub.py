@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import simulate_team as S                     # noqa: E402
 from agent import HubClient, TeamAgent        # noqa: E402
 from hub import Hub, serve                    # noqa: E402
+from teamcore import TeamCar                  # noqa: E402
 
 
 def drive(race, hub, until_lap, skip=None):
@@ -80,6 +81,87 @@ class Restart(unittest.TestCase):
             self.assertEqual(len(after["laps"]), len(before["laps"]))
             self.assertEqual([s["fuel_added"] for s in after["stops"]], [s["fuel_added"] for s in before["stops"]])
             self.assertEqual(len(after["stops"]), 1)
+
+    def test_race_clock_survives_a_restart(self):
+        # A hub restarted mid-race (pod moved) with every agent down: the race clock it saved says
+        # the race is still on, so the session stays frozen instead of ending after 15 minutes.
+        with tempfile.TemporaryDirectory() as tmp:
+            race = S.TeamRace()
+            hub = Hub("k", tmp)
+            with contextlib.redirect_stdout(io.StringIO()):
+                drive(race, hub, 40.0)
+                hub.close()
+                again = Hub("k", tmp)
+            car = next(iter(again.cars.values()))
+            again.close()
+            self.assertEqual(car.race["state"], 4)
+            self.assertGreater(car.race["finish_in_s"], 3600)
+            self.assertEqual(car.freshness(time.time() + 20 * 60)["state"], "frozen")
+            self.assertEqual(car.freshness(time.time() + car.race["finish_in_s"] + 11 * 60)["state"], "ended")
+
+
+def snap(t, race=None, priv=None, session_type="Race", role="driver"):
+    return {"type": "snap", "t": t, "agent_id": "a1", "from": "Jim", "role": role, "sub": 1, "session_num": 0,
+            "car": 10, "meta": {"session_type": session_type, "current_driver": "Jim"},
+            "race": {"state": 4, "our_prog": t / 100, **(race or {})}, "priv": priv}
+
+
+class Freshness(unittest.TestCase):
+    """live / frozen / ended, which the dashboard draws as live, greyed out, or a review."""
+
+    def state(self, car, at):
+        f = car.freshness(at)
+        return f["state"], f["ended_by"]
+
+    def test_race_frozen_until_the_clock_runs_out(self):
+        car = TeamCar("1_0_10")
+        car.ingest(snap(500.0, {"finish_in_s": 3600.0}), 1000.0)
+        self.assertEqual(self.state(car, 1009.0), ("live", None))
+        self.assertEqual(self.state(car, 1011.0), ("frozen", None))
+        self.assertEqual(self.state(car, 1000.0 + 3600 + 599), ("frozen", None))   # agents may be back
+        self.assertEqual(self.state(car, 1000.0 + 3600 + 601), ("ended", "clock"))
+        self.assertEqual(car.freshness(1011.0)["since"], 1000.0)
+
+    def test_chequered_flag(self):
+        car = TeamCar("1_0_10")
+        car.ingest(snap(500.0, {"state": 5, "finish_in_s": 0.0}), 1000.0)
+        self.assertEqual(self.state(car, 1005.0), ("live", None))     # our last lap after the leader's flag
+        self.assertEqual(self.state(car, 1011.0), ("ended", "flag"))  # quiet after the flag: drivers left
+        car.ingest(snap(510.0, {"state": 6}), 1020.0)
+        self.assertEqual(self.state(car, 1021.0), ("ended", "flag"))  # cool-down, agents still sending
+
+    def test_practice_without_a_clock_ends_after_15_minutes(self):
+        car = TeamCar("1_0_10")
+        car.ingest(snap(500.0, session_type="Offline Testing"), 1000.0)
+        self.assertEqual(self.state(car, 1000.0 + 899), ("frozen", None))
+        self.assertEqual(self.state(car, 1000.0 + 901), ("ended", "quiet"))
+
+    def test_fuel_reading_goes_stale_first(self):
+        car = TeamCar("1_0_10")
+        car.ingest(snap(500.0, priv={"fuel": 50.0}), 1000.0)
+        car.ingest(snap(507.0, role="crew"), 1007.0)                  # only a crew PC still sending
+        f = car.freshness(1007.5)
+        self.assertEqual((f["state"], f["fuel_fresh"]), ("live", False))
+        self.assertTrue(car.freshness(1005.0)["fuel_fresh"])
+
+
+class SessionList(unittest.TestCase):
+    """What the dashboard gets: no session that ended without a lap, nothing older than 12 h."""
+
+    def test_old_and_empty_sessions_are_left_out(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            hub = Hub("k", tmp)
+            now = time.time()
+            test_drive = dict(snap(10.0, session_type="Offline Testing"), sub=7)
+            hub.push([test_drive])                                    # never completed a lap
+            race = snap(10.0, {"finish_in_s": 3000.0})
+            hub.push([race, {**race, "type": "lap", "lap": 1, "driver": "Jim", "lap_time": 96.0, "t": 106.0}])
+            keys = lambda at: [c["key"] for c in hub.state(at)["cars"]]
+            self.assertEqual(keys(now + 60), ["1_0_10", "7_0_10"])       # both frozen, newest first
+            self.assertEqual(keys(now + 16 * 60), ["1_0_10"])            # the test drive ended, lapless
+            self.assertEqual([c["fresh"]["state"] for c in hub.state(now + 61 * 60)["cars"]], ["ended"])  # clock + 10 min
+            self.assertEqual(keys(now + 13 * 3600), [])                  # no fallback to an old session
+            hub.close()
 
 
 class DriverPcDropsOut(unittest.TestCase):

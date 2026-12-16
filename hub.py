@@ -108,11 +108,18 @@ class Hub:
             self.files.clear()
             self.field.close()
 
-    def state(self):
-        now = time.time()
+    def state(self, now=None):
+        """The dashboard's sessions, newest first: active in the last RECENT_S, at most MAX_CARS,
+        without the ones that ended without a lap (a test drive that never left the pits). Older
+        sessions are not shown: an empty list means the dashboard waits for the agents."""
+        now = time.time() if now is None else now
         with self.lock:
-            cars = sorted(self.cars.values(), key=lambda c: -c.updated)
-            show = [c for c in cars if now - c.updated < RECENT_S][:MAX_CARS] or cars[:1]
+            show = []
+            for c in sorted(self.cars.values(), key=lambda c: -c.updated):
+                if now - c.updated >= RECENT_S or len(show) == MAX_CARS:
+                    break
+                if c.laps or c.stops or c.freshness(now)["state"] != "ended":
+                    show.append(c)
             views = [c.view(now) for c in show]
             for v in views:
                 sub, num, _ = v["key"].split("_")
