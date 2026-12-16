@@ -89,6 +89,12 @@ kubectl apply -k .                                  # cluster, see k8s/README.md
 - Charts: text always in text colours (never series colours), driver colours `--d1..--d4` in
   fixed order, dot charts, one y-axis, legend for ≥ 2 series, light and dark mode. A chart in a
   full-width card gets `max-width` = its viewBox width, else its text scales up.
+- Tables on a phone (decided 2026-12-16): no sideways scrolling down to 360 px. What describes a
+  row (car model, notes, stop type, a setting's help) goes in grey under its name at every width;
+  columns get `.np` (hidden ≤ 560 px) or `.nm` (hidden ≤ 900 px), `.po` shows only on a phone
+  (e.g. the window under the next stop); names wrap, a class dot stays beside its name
+  (`carLabel`). Wide report charts are drawn at the screen's width (`chartW`) so their text
+  isn't scaled down, and redrawn when that changes.
 - Opponents' predictor in the agents, not the hub (decided 2026-12-16): fuel added = stall time
   × fill rate, and stall times need local 10 Hz frames; snapshots over HTTP get dropped (the
   pit-event lesson above). Every agent runs a full `Tracker`; the hub keeps every agent's events
