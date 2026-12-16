@@ -13,6 +13,7 @@ edited on the dashboard (hub_data/fuel_config.json). Only the standard library i
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import secrets
@@ -29,6 +30,21 @@ from teamcore import TeamCar, car_key
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAX_BODY = 1_000_000
 RECENT_S = 12 * 3600      # sessions shown on the dashboard: active in the last 12 hours
+AGENT_FILES = ("agent.py", "fieldwatch.py", "pitcore.py")    # = agent.AGENT_FILES (in the ConfigMap)
+
+
+def agent_version(folder=HERE):
+    """The agent code this hub was deployed with, hashed as agent.code_version does; agents send
+    theirs, so a PC that missed a `git pull` shows. None if the agent's files aren't here."""
+    h = hashlib.sha256()
+    try:
+        for name in AGENT_FILES:
+            with open(os.path.join(folder, name), "rb") as f:
+                h.update(f.read().replace(b"\r\n", b"\n"))
+    except OSError:
+        return None
+    return h.hexdigest()[:10]
+
 MAX_CARS = 8
 
 
@@ -46,6 +62,7 @@ class Hub:
         self.catalog = Catalog(os.path.join(HERE, "iracing_catalog.json"))
         self.catalog.learn(self.field.known()["models"])     # before the fuel data's names become keys
         self.fuel = FuelConfig(data_dir, self.catalog)
+        self.agent_version = agent_version()
 
     # ---- persistence -------------------------------------------------------
     def _path(self, key):
@@ -128,7 +145,7 @@ class Hub:
                 sub, num, _ = v["key"].split("_")
                 fs = self.field.get(f"{sub}_{num}")
                 v["rivals"] = fs.rivals(now) if fs else None
-        return {"server_time": now, "cars": views}
+        return {"server_time": now, "agent_version": self.agent_version, "cars": views}
 
     # ---- opponents' pit stops ----------------------------------------------
     def field_state(self, session=None, now=None):
@@ -330,7 +347,7 @@ def make_handler(hub: Hub):
             except ValueError as e:
                 return self._json(400, {"error": str(e) if str(e) == "bad size" else "bad json"})
             hub.push(body.get("messages", []) if isinstance(body, dict) else [])
-            return self._send(200, '{"ok": true}')
+            return self._json(200, {"ok": True, "agent_version": hub.agent_version})   # agents warn if theirs differs
 
         def do_PUT(self):
             if urlparse(self.path).path != "/api/fuel-config":

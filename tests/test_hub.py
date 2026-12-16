@@ -15,6 +15,8 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import agent                                  # noqa: E402
+import hub as hubmod                          # noqa: E402
 import simulate_team as S                     # noqa: E402
 from agent import HubClient, TeamAgent        # noqa: E402
 from hub import Hub, serve                    # noqa: E402
@@ -63,6 +65,8 @@ class ConfigMapFiles(unittest.TestCase):
         self.assertIn("hub.py", files)
         self.assertIn("dashboard.html", files)
         self.assertIn("iracing_catalog.json", files)
+        for name in hubmod.AGENT_FILES:              # hashed by the hub: which agents are out of date
+            self.assertIn(name, files)
         for name in files:
             with open(os.path.join(root, name), encoding="utf-8") as f:
                 for n, line in enumerate(f, 1):
@@ -221,6 +225,37 @@ class PitEventsOnlyWhileRacing(unittest.TestCase):
         self.assertEqual(events, [("in", 4), ("out", 4)])
 
 
+class AgentVersion(unittest.TestCase):
+    """Agents send a hash of their code; the hub knows the one it was deployed with, so the
+    dashboard and the agent itself can say that a PC missed a `git pull`."""
+
+    def test_hub_and_agent_hash_the_same_code(self):
+        self.assertEqual(hubmod.AGENT_FILES, agent.AGENT_FILES)
+        self.assertEqual(hubmod.agent_version(), agent.code_version())
+        self.assertEqual(agent.CODE_VERSION, agent.code_version())
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(hubmod.agent_version(tmp))                # not deployed with the agent's files
+            for name in agent.AGENT_FILES:                              # a Windows checkout: CRLF
+                with open(os.path.join(agent.HERE, name), "rb") as f, open(os.path.join(tmp, name), "wb") as g:
+                    g.write(f.read().replace(b"\n", b"\r\n"))
+            self.assertEqual(agent.code_version(tmp), agent.CODE_VERSION)
+            self.assertEqual(hubmod.agent_version(tmp), agent.CODE_VERSION)
+            with open(os.path.join(tmp, "fieldwatch.py"), "ab") as g:   # any change counts
+                g.write(b"# local edit\r\n")
+            self.assertNotEqual(agent.code_version(tmp), agent.CODE_VERSION)
+
+    def test_an_agent_from_before_sends_no_version(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            hub = Hub("k", tmp)
+            try:
+                hub.push([snap(100.0)])                                 # no "ver"
+                state = hub.state()
+                self.assertEqual(state["agent_version"], agent.CODE_VERSION)
+                self.assertEqual([a["ver"] for a in state["cars"][0]["agents"]], [None])
+            finally:
+                hub.close()
+
+
 class OverHttp(unittest.TestCase):
     def test_agents_through_hubclient(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -241,7 +276,9 @@ class OverHttp(unittest.TestCase):
                     time.sleep(1.5)
                 for client in clients:
                     client.close()
+                    self.assertEqual(client.hub_version, hub.agent_version)    # from every push's answer
                 car = hub.state()["cars"][0]
+                self.assertEqual({a["ver"] for a in car["agents"]}, {hub.agent_version})
                 self.assertEqual(len(car["laps"]), 39)
                 stop, truth = car["stops"][0], race.truth_stops[0]
                 self.assertEqual((stop["lap"], stop["driver_in"], stop["driver_out"]), (truth["lap"], "Jim", "Bas"))

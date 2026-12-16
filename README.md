@@ -18,9 +18,9 @@ PC takes over by itself, and everyone keeps seeing the same picture.
           \   laps, pit stops,     /
            \  fuel (driver only)  /
             v                    v
-       hub.py  (one PC that stays on for the race)
-                      |
-       dashboard in any browser: http://<hub address>:8765/?key=...
+       hub.py  (a server that stays on: ours runs on the home-lab cluster;
+                      |     or one PC that stays on for the race)
+       dashboard in any browser: https://<hub address>/?key=...
        (second screen, tablet, phone - for everyone on the team)
 ```
 
@@ -45,6 +45,11 @@ uv sync
 Without uv: `pip install pyirsdk` and use `python` instead of `uv run`.
 
 ## Connect your PCs
+
+Our team's hub runs on the home-lab cluster, reached through Tailscale at
+`https://teamdash-hub.<tailnet>.ts.net`: to get access, see
+[`k8s/README.md`](k8s/README.md) (*Let your teammates in*). This section is for a hub on a PC,
+e.g. as a fallback on race day.
 
 Agents and browsers need to reach the hub on port 8765. Your teammate is in another house,
 behind another router, and home routers don't let connections in from outside.
@@ -112,20 +117,27 @@ cluster (manifests for Talos + the Tailscale operator included) see
 
 ## Race day
 
-1. **Hub** - on one PC (yours is fine):
+The step-by-step checklist for the team (rehearsal, before the start, during the race, what to
+do when something breaks) is in [`RACE_DAY.md`](RACE_DAY.md).
+
+1. **Hub** - ours runs on the home-lab cluster: nothing to start. Its address is
+   `https://teamdash-hub.<tailnet>.ts.net` (the team key: ask in the team chat). Without the
+   cluster, on one PC (see *Connect your PCs*):
    ```
    uv run hub.py --key bp10-misano
    ```
    Pick any key and give it to your teammates; it keeps strangers out. Use the same key when
-   you restart the hub.
-2. **Agent** - on every teammate's PC, including the hub PC:
+   you restart the hub. Its address is then `http://<that PC's address>:8765`.
+2. **Agent** - on every teammate's PC. First `git pull` in the repo folder, then:
    ```
-   uv run agent.py --hub http://100.101.102.103:8765 --key bp10-misano --name Jim
+   uv run agent.py --hub https://teamdash-hub.<tailnet>.ts.net --key <team key> --name Jim
    ```
    It prints `you are DRIVING - sending the car's fuel data` or `you are crew ...` and
-   switches by itself at every driver swap. Starting late is fine.
-3. **Dashboard** - open `http://100.101.102.103:8765/?key=bp10-misano` in any browser
-   (on the hub PC: `http://localhost:8765/?key=bp10-misano`).
+   switches by itself at every driver swap. Starting late is fine. If it prints
+   `!! this agent (...) is not the version the hub runs`, stop it (Ctrl+C), `git pull` and start
+   it again; until then the dashboard shows that PC as *old agent*.
+3. **Dashboard** - open `https://teamdash-hub.<tailnet>.ts.net/?key=<team key>` in any browser,
+   a phone too (with Tailscale on it).
 4. **Fuel data** - open the *Fuel data* tab, pick the **track** and the **car** from the lists
    (iRacing's own names; type a few letters, e.g. `spa` or `296`), enter the car's **fuel per
    lap** from its VRS datapack for that track, and *Add*. The tank goes with the car and counts
@@ -197,7 +209,7 @@ picture (one that saw the green flag); when that PC goes quiet, it switches to a
 
 Old pitpredict config files can be loaded into the hub once:
 ```
-uv run agent.py --hub http://100.101.102.103:8765 --key bp10-misano --import-fuel spa_gt3.yaml --track "Circuit de Spa-Francorchamps - Grand Prix Pits"
+uv run agent.py --hub https://teamdash-hub.<tailnet>.ts.net --key <team key> --import-fuel spa_gt3.yaml --track "Circuit de Spa-Francorchamps - Grand Prix Pits"
 ```
 Tanks go to the car models, fuel per lap to that track (without `--track`: the track of the
 hub's current session). `--no-field` turns the predictor off on that PC.

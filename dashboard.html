@@ -290,7 +290,7 @@ function render(data){
   if (cars.length > 1) {
     h += `<div class="cars">` + cars.map(x => `<button data-k="${esc(x.key)}" class="${x.key === selected ? "on" : ""}">#${esc(x.meta.car_number)} ${esc(x.meta.team || "")} · ${esc(x.meta.session_type || "")}${(x.fresh || {}).state === "ended" ? ` <span class="muted">· ended</span>` : ""}</button>`).join("") + `</div>`;
   }
-  h += f.state === "ended" ? reviewPart(c, f, cars) : livePart(c, f, colors);
+  h += f.state === "ended" ? reviewPart(c, f, cars) : livePart(c, f, colors, data.agent_version);
   h += lapsPart(c, colors);
   if (f.state !== "ended") {
     const pl = c.plan || {}, pa = c.priv_age != null ? c.priv_age + since(teamAt) : null;
@@ -320,7 +320,7 @@ function landing(cars){
     <p class="note">Sessions of the last 12 hours. Their laps and stops stay saved on the hub.</p></div>`;
 }
 
-function livePart(c, f, colors){
+function livePart(c, f, colors, want){
   const m = c.meta || {}, r = c.race || {}, p = c.priv || {}, pl = c.plan || {}, st = c.stats || {};
   const frozen = f.state === "frozen";
   // ---- header
@@ -346,10 +346,14 @@ function livePart(c, f, colors){
   // ---- driver row
   const sn = c.stint_now || {};
   const curLaps = (c.laps || []).filter(l => l.stint === (c.stops || []).length);
+  // an agent whose code isn't what the hub was deployed with (agent.code_version): it missed a git pull
+  const old = a => want && a.online && a.ver !== want;
   const agents = (c.agents || []).map(a => {
     const role = a.role === "driver" ? "driving" : "watching";
-    return `<span class="chip"><i style="background:${a.online ? (colors[a.name] || "var(--good)") : "var(--text-muted)"}"></i>${esc(a.name)} · ${a.online ? role : "offline"}</span>`;
+    return `<span class="chip${old(a) ? " warn" : ""}"${old(a) ? ` title="agent ${esc(a.ver || "from before the version check")}, the hub has ${esc(want)}"` : ""}><i style="background:${a.online ? (colors[a.name] || "var(--good)") : "var(--text-muted)"}"></i>${esc(a.name)} · ${a.online ? role : "offline"}${old(a) ? " · old agent" : ""}</span>`;
   }).join("");
+  const outdated = [...new Set((c.agents || []).filter(old).map(a => a.name))];
+  if (outdated.length && !frozen) h += `<div class="banner warn">Update the agent on ${outdated.map(n => `<b>${esc(n)}</b>'s`).join(" and ")} PC${outdated.length > 1 ? "s" : ""}: it isn't the version the hub runs. Stop it (Ctrl+C), run <code>git pull</code> in the iracing-pitwall folder and start it again. Until then it keeps working, without the latest fixes.</div>`;
   const dmg = (p.repair_s || 0) > 0 || (p.opt_repair_s || 0) > 0;
   h += `<div class="card drv">
     <div class="now"><small>${frozen ? "last seen driving" : "driving now"}</small><span class="dot" style="width:12px;height:12px;background:${colors[m.current_driver] || "var(--text-muted)"}"></span>${esc(m.current_driver || "–")}</div>

@@ -1,0 +1,81 @@
+# Race day checklist
+
+For everyone in the team, drivers and crew. The hub runs on our home-lab server; you only run
+the agent on your PC and open the dashboard.
+
+- Hub: `https://teamdash-hub.<tailnet>.ts.net` (the full name and the team key are in the team chat)
+- Agent, in the `iracing-pitwall` folder:
+  ```
+  uv run agent.py --hub https://teamdash-hub.<tailnet>.ts.net --key <team key> --name <your name>
+  ```
+- Dashboard (any browser, phone too): `https://teamdash-hub.<tailnet>.ts.net/?key=<team key>`
+
+Never post the team key anywhere public.
+
+## Once, before your first race
+
+- [ ] Tailscale installed, signed in, the hub's invite accepted ([k8s/README.md](k8s/README.md), *Let your teammates in*).
+- [ ] `https://teamdash-hub.<tailnet>.ts.net/api/health` opens in your browser and says `{"ok": true}`.
+- [ ] [uv](https://docs.astral.sh/uv/) installed, this repo cloned, `uv sync` done in its folder.
+- [ ] On your phone: Tailscale signed in with the same account, the dashboard opens.
+
+## Rehearsal (the days before, about 30 minutes, at least two of us)
+
+Join a team practice session together, everyone with the agent running.
+
+- [ ] `git pull`, then start the agent. Its window says `you are DRIVING ...` on the driver's PC
+      and `you are crew ...` on the others. No line starting with `!! this agent`.
+- [ ] Team car tab: a chip per PC, "· driving" for the driver and "· watching" for the others;
+      none says "old agent".
+- [ ] After 3 clean laps: *Fuel per lap* has a number and *Fuel* counts down every lap.
+- [ ] Pit with fuel and a driver swap. Then: the chips change roles, *Pit stops* shows the stop
+      with "driver swap" and about the fuel you added, and the line at the bottom says the fuel
+      data now comes from the new driver's PC.
+- [ ] Field tab: our car is marked "(us)" on every PC's dashboard.
+- [ ] Anything odd: note the time and what you saw, and tell the hub owner. The hub keeps
+      everything, so it can be looked at afterwards.
+
+## The day before the race
+
+- [ ] Fuel data tab: Saturday's track has a fuel per lap (from VRS) for every car in our class,
+      and every car has its tank. In a session at that track, its card lists the cars that
+      still need a number ("no fuel per lap yet", in orange).
+- [ ] No more changes to the hub from the evening before (every update restarts it).
+
+## 30 minutes before the start
+
+- [ ] Tailscale connected.
+- [ ] `git pull`, then start the agent. Leave its window open for the whole race (minimised is fine).
+- [ ] The agent says `!! this agent ... is not the version the hub runs`? Stop it (Ctrl+C),
+      `git pull`, start it again.
+- [ ] Join the session in iRacing (before or after starting the agent, both work).
+- [ ] Dashboard open on a second screen or phone; your chip is there.
+
+## During the race
+
+- **Crew** watch the Team car tab and call it on voice:
+  - *Box at end of lap N*: when to come in. On that lap it turns into a red **BOX THIS LAP**.
+  - *Next stop (lap N)*: how much fuel to add (`+42 L`, or *Fill*). The dashboard doesn't set it:
+    the driver sets it in iRacing's pit menu before the stop.
+  - *If you stop now*: what to add if we pit early (damage, caution).
+- **Driver swap**: nothing to do; the new driver's PC takes over the fuel data by itself.
+- Banner *No fuel data from the car ... is X's agent running?*: the driver's agent isn't
+  sending. The plan carries on with an estimate (`~`); the driver checks the agent window at
+  the next safe moment.
+- Everything grey, *No data from any teammate since ...*: the agents can't reach the hub.
+  Check Tailscale and that the agent windows are still running.
+- An agent closed or the PC restarted: start it again. Laps and stops the other PCs saw are
+  not lost.
+
+## If the hub can't be reached at all
+
+Race on: iRacing's own fuel numbers still work, and the dashboard is a helper. A hub on one of
+our PCs (`uv run hub.py --key <team key>`, agents then use `http://<that PC's address>:8765`)
+only works if that PC was shared with the team in Tailscale beforehand
+([README](README.md), *Connect your PCs*).
+
+## After the race
+
+- [ ] Leave the agents running until a minute after the chequered flag, then Ctrl+C.
+- [ ] Report tab: how good the predictions of the opponents' stops were.
+- [ ] Tell the hub owner what worked and what didn't.

@@ -1,6 +1,6 @@
 """Team agent: runs on every teammate's PC next to iRacing and feeds the team hub.
 
-    uv run agent.py --hub http://100.101.102.103:8765 --key OURSECRET --name Bas
+    uv run agent.py --hub https://teamdash-hub.<tailnet>.ts.net --key OURSECRET --name Bas
 
 Only the PC of the driver who is currently in the car can read the car's fuel. This agent
 works out from iRacing's session info whether that's you (your user ID = the car's current
@@ -17,6 +17,7 @@ fuel data from the hub, and sends the hub its predictions (dashboard: Field and 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -31,6 +32,23 @@ import urllib.parse
 import urllib.request
 
 from fieldwatch import FieldWatcher
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+# The code that runs on a teammate's PC. The hub computes the same hash over the copies it was
+# deployed with (hub.agent_version), so a PC that missed a `git pull` shows on the dashboard.
+AGENT_FILES = ("agent.py", "fieldwatch.py", "pitcore.py")
+
+
+def code_version(folder=HERE):
+    """Short hash of the agent's code; line endings don't count (a Windows checkout has CRLF)."""
+    h = hashlib.sha256()
+    for name in AGENT_FILES:
+        with open(os.path.join(folder, name), "rb") as f:
+            h.update(f.read().replace(b"\r\n", b"\n"))
+    return h.hexdigest()[:10]
+
+
+CODE_VERSION = code_version()
 
 FLAG_CAUTION = 0x4000 | 0x8000
 STATE_RACING = 4
@@ -230,7 +248,7 @@ class TeamAgent:
 
     def _stamp(self, m, role, sub, snum, car, wall):
         m.update({"from": self.name, "agent_id": self.agent_id, "role": role, "sub": sub,
-                  "session_num": snum, "car": car, "wall": wall})
+                  "session_num": snum, "car": car, "wall": wall, "ver": CODE_VERSION})
         return m
 
     def _finish(self, ir, car, our_prog, lcs, pct, pos):
@@ -347,6 +365,7 @@ class HubClient:
         self.track = None              # the session's track: its name ...
         self.track_path = None         # ... and its path (WeekendInfo.TrackName), the hub's key
         self.fuel_config = None
+        self.hub_version = None        # the agent code the hub was deployed with (code_version)
         self._cfg_track = None
         self._cfg_at = -1e9
         self._stop = threading.Event()
@@ -376,6 +395,10 @@ class HubClient:
         req = urllib.request.Request(self.url, data=data, method="POST",
                                      headers={"Content-Type": "application/json", "X-Team-Key": self.key})
         with urllib.request.urlopen(req, timeout=self.timeout) as r:
+            try:
+                self.hub_version = json.loads(r.read() or b"{}").get("agent_version") or self.hub_version
+            except (ValueError, AttributeError):
+                pass
             return r.status == 200
 
     def _fetch_config(self):
@@ -477,7 +500,8 @@ def import_fuel(hub_url, key, path, track=None):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--hub", required=True, help="hub address, e.g. http://100.101.102.103:8765")
+    ap.add_argument("--hub", required=True, help="hub address, e.g. https://teamdash-hub.<tailnet>.ts.net "
+                                                 "(a hub on a PC: http://<its address>:8765)")
     ap.add_argument("--key", required=True, help="team key the hub was started with")
     ap.add_argument("--name", default=os.environ.get("USERNAME") or os.environ.get("USER") or "me",
                     help="your name on the dashboard")
@@ -500,7 +524,8 @@ def main():
     ir = irsdk.IRSDK()
     connected = False
     last_role = None
-    print(f"agent '{args.name}' -> {args.hub}  (Ctrl+C to stop)\nwaiting for iRacing…")
+    told_version = False
+    print(f"agent '{args.name}' -> {args.hub}  (code {CODE_VERSION}, Ctrl+C to stop)\nwaiting for iRacing…")
     try:
         while True:
             if not (ir.is_initialized and ir.is_connected):
@@ -525,6 +550,10 @@ def main():
             finally:
                 ir.unfreeze_var_buffer_latest()
             client.send(msgs)
+            if client.hub_version and client.hub_version != CODE_VERSION and not told_version:
+                told_version = True
+                print(f"!! this agent ({CODE_VERSION}) is not the version the hub runs ({client.hub_version}):\n"
+                      f"   stop it (Ctrl+C), run `git pull` in the iracing-pitwall folder, start it again")
             if field:
                 client.track, client.track_path = field.track, field.track_path
                 fc = client.fuel_config

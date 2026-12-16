@@ -52,7 +52,7 @@ class TeamCar:
     def ingest(self, m, wall):
         self.updated = wall
         a = self.agents.setdefault(m.get("agent_id", m.get("from", "?")), {})
-        a.update(name=m.get("from"), role=m.get("role"), last=wall)
+        a.update(name=m.get("from"), role=m.get("role"), last=wall, ver=m.get("ver"))   # ver: agent.CODE_VERSION
         if m.get("meta"):
             if not self.meta:
                 self.persist("meta", m["meta"])
@@ -377,7 +377,7 @@ class TeamCar:
     def view(self, now_wall):
         st = self.stats()
         plan = self.plan(st, now_wall)
-        agents = [{"name": a.get("name"), "role": a.get("role"),
+        agents = [{"name": a.get("name"), "role": a.get("role"), "ver": a.get("ver"),
                    "online": now_wall - a.get("last", 0) < AGENT_OFFLINE_S,
                    "age": round(now_wall - a.get("last", 0), 1)} for a in self.agents.values()]
         cur = self.meta.get("current_driver")

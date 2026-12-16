@@ -11,8 +11,8 @@ The hub is meant to run on a home-lab Kubernetes cluster (3× NUC, Talos Linux) 
 
 | path | what |
 |---|---|
-| `agent.py` | Runs next to iRacing on every teammate's PC (pyirsdk). Works out whether this PC's user drives the team car; sends `snap`, `lap` and `pit` messages to the hub, and the `FieldWatcher`'s `fev`/`field`/`cars`. `HubClient` posts from a background thread: `lap`/`pit`/`fev` messages are never dropped (kept and resent while the hub is unreachable; caps 500 team, 50 000 `fev`; at most 500 per post), only the newest snapshots and the newest `field`/`cars` are sent. It also fetches the fuel data for the session's track (`GET /api/fuel-config?track=`, every 30 s, ETag). `--import-fuel YAML [--track]` loads a pitpredict config into the hub; `--no-field` turns the predictor off. |
-| `hub.py` | Stdlib-only HTTP server. `POST /api/push`, `GET /api/state` (team key via `X-Team-Key` header or `?key=`), `GET /api/health`, `GET /` (dashboard). Field: `GET /api/field`, `/api/field/report` (ETag, 304), `/api/field/events` (ndjson download), `GET`/`PUT /api/fuel-config` (PUT `{doc, base}`: 400 invalid, 409 stale base; agents `GET ?track=&path=`), `GET /api/catalog` (ETag). Persists to `<data>/<sub>_<session>_<car>.jsonl`, `<data>/field/<sub>_<session>_<agent>.jsonl`, `<data>/fuel_config.json`; reloads on start. Key from `--key` or `$TEAMDASH_KEY` (never printed when it comes from the env). |
+| `agent.py` | Runs next to iRacing on every teammate's PC (pyirsdk). Works out whether this PC's user drives the team car; sends `snap`, `lap` and `pit` messages to the hub, and the `FieldWatcher`'s `fev`/`field`/`cars`. `HubClient` posts from a background thread: `lap`/`pit`/`fev` messages are never dropped (kept and resent while the hub is unreachable; caps 500 team, 50 000 `fev`; at most 500 per post), only the newest snapshots and the newest `field`/`cars` are sent. It also fetches the fuel data for the session's track (`GET /api/fuel-config?track=`, every 30 s, ETag). `--import-fuel YAML [--track]` loads a pitpredict config into the hub; `--no-field` turns the predictor off. Every team message carries `ver`, a hash of its code (`code_version`: agent.py, fieldwatch.py, pitcore.py, CRLF ignored); the push answer has the hub's, and the agent warns once if they differ. |
+| `hub.py` | Stdlib-only HTTP server. `POST /api/push`, `GET /api/state` (team key via `X-Team-Key` header or `?key=`), `GET /api/health`, `GET /` (dashboard). Field: `GET /api/field`, `/api/field/report` (ETag, 304), `/api/field/events` (ndjson download), `GET`/`PUT /api/fuel-config` (PUT `{doc, base}`: 400 invalid, 409 stale base; agents `GET ?track=&path=`), `GET /api/catalog` (ETag). Persists to `<data>/<sub>_<session>_<car>.jsonl`, `<data>/field/<sub>_<session>_<agent>.jsonl`, `<data>/fuel_config.json`; reloads on start. Key from `--key` or `$TEAMDASH_KEY` (never printed when it comes from the env). `agent_version`: the same hash over its copies of the agent's files (they're in the ConfigMap for that), in `/api/state` and every push answer; the Team car tab marks other agents as *old agent*. |
 | `teamcore.py` | `TeamCar`: merges all agents' messages into laps, stints, pit stops, per-driver stats and the fuel plan (`plan()`); `freshness()` says live / frozen / ended; `view()` is what the dashboard gets. |
 | `pitcore.py` | pitpredict's model (`Tracker`, `evaluate`, `summarize`), copied from pitpredict with these additions: `EventLog(sink=)`, `Tracker.update_config` (+ `_assume_start_fuel`), and the paths the sim reports (`SessionMeta.track_path` = `WeekendInfo.TrackName`, `CarState.car_path` = `CarPath`, both in the `meta` event). |
 | `fieldwatch.py` | `FieldWatcher`: pitpredict's `App` without files, in the agent. One `Tracker` per race session (practice/warm-up when `defaults.practice`), `fev` per logged event (`seq` per agent), `field` table every 2 s, `cars` (track + car models) every 10 s while a session is not tracked. |
@@ -24,6 +24,7 @@ The hub is meant to run on a home-lab Kubernetes cluster (3× NUC, Talos Linux) 
 | `simulate_field.py` | pitpredict's `simulate.py` FakeIR (110-min multiclass race, seed 7, practice and qualifying first) through `FieldWatcher` and the hub. |
 | `tests/` | `unittest` suite on top of the simulators (full race vs truth, fuel plan, key, restart, PC drop-out, pit-event gating, HTTP path; `test_field.py`: parity with a plain pitcore loop, report, two agents, primary failover, fuel data during the race, endpoints). |
 | `kustomization.yaml`, `k8s/` | Kubernetes deployment: kustomize-generated ConfigMap with the hub's files (`hub.py`, `teamcore.py`, `fieldstore.py`, `fieldreport.py`, `pitcore.py`, `dashboard.html`), stock `python:3.13-slim`, PVC, Service; `k8s/ingress.yaml` (applied on its own, not in the kustomization) puts it on the tailnet as the HTTPS device `teamdash-hub` (Tailscale Ingress). Runbook: `k8s/README.md`. |
+| `RACE_DAY.md` | The team's checklist: rehearsal, before the start, during the race, when something breaks. |
 
 ## Commands
 
@@ -36,7 +37,7 @@ uv run simulate_team.py --field                     # with opponents' fuel stops
 uv run simulate_field.py                            # pitpredict's fake race through the predictor
 uv run --isolated --python 3.10 python -m unittest discover -s tests   # oldest Python; --isolated keeps .venv
 uv run hub.py --key K
-uv run agent.py --hub http://<hub>:8765 --key K --name X
+uv run agent.py --hub https://teamdash-hub.<tailnet>.ts.net --key K --name X   # a hub on a PC: http://<pc>:8765
 uv run agent.py --hub ... --key K --import-fuel spa.yaml --track "<iRacing track name>"
 kubectl apply -k .                                  # cluster, see k8s/README.md
 ```
@@ -89,6 +90,9 @@ kubectl apply -k .                                  # cluster, see k8s/README.md
 - Charts: text always in text colours (never series colours), driver colours `--d1..--d4` in
   fixed order, dot charts, one y-axis, legend for ≥ 2 series, light and dark mode. A chart in a
   full-width card gets `max-width` = its viewBox width, else its text scales up.
+- Agent version check (2026-12-16): a hash of the agent's code rather than a version number, so
+  nothing has to be bumped by hand; it differs too when the hub is pinned to an older commit
+  than a teammate pulled (deploy every change), or when someone edited a file locally.
 - Tables on a phone (decided 2026-12-16): no sideways scrolling down to 360 px. What describes a
   row (car model, notes, stop type, a setting's help) goes in grey under its name at every width;
   columns get `.np` (hidden ≤ 560 px) or `.nm` (hidden ≤ 900 px), `.po` shows only on a phone
