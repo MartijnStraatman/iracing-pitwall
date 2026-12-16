@@ -28,6 +28,9 @@ Join a team practice session together, everyone with the agent running.
 - [ ] Team car tab: a chip per PC, "· driving" for the driver and "· watching" for the others;
       none says "old agent".
 - [ ] After 3 clean laps: *Fuel per lap* has a number and *Fuel* counts down every lap.
+- [ ] Crew chief: a teammate who isn't driving joins as spotter and clicks *Become Crew Chief*
+      in the black box. They set the fuel for the next stop, and the driver checks that
+      their own pit menu shows the same amount.
 - [ ] Pit with fuel and a driver swap. Then: the chips change roles, *Pit stops* shows the stop
       with "driver swap" and about the fuel you added, and the line at the bottom says the fuel
       data now comes from the new driver's PC.
@@ -49,6 +52,8 @@ Join a team practice session together, everyone with the agent running.
 - [ ] The agent says `!! this agent ... is not the version the hub runs`? Stop it (Ctrl+C),
       `git pull`, start it again.
 - [ ] Join the session in iRacing (before or after starting the agent, both work).
+- [ ] Agree who is crew chief (never the driver). They join as spotter and click
+      *Become Crew Chief* in the black box.
 - [ ] Dashboard open on a second screen or phone; your chip is there.
 
 ## During the race
@@ -56,7 +61,8 @@ Join a team practice session together, everyone with the agent running.
 - **Crew** watch the Team car tab and call it on voice:
   - *Box at end of lap N*: when to come in. On that lap it turns into a red **BOX THIS LAP**.
   - *Next stop (lap N)*: how much fuel to add (`+42 L`, or *Fill*). The dashboard doesn't set it:
-    the driver sets it in iRacing's pit menu before the stop.
+    the crew chief puts it in iRacing's pit menu before the stop (the driver, if nobody is
+    crew chief).
   - *If you stop now*: what to add if we pit early (damage, caution).
 - **Driver swap**: nothing to do; the new driver's PC takes over the fuel data by itself.
 - Banner *No fuel data from the car ... is X's agent running?*: the driver's agent isn't
