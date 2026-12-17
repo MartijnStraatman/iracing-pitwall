@@ -3,8 +3,9 @@
     uv run hub.py --key OURSECRET                # listens on port 8765
 
 One teammate runs this (any PC that stays on during the race; the hub uses almost no CPU).
-Everyone's agent sends to it, and everyone opens the dashboard:
-    http://<hub address>:8765/?key=OURSECRET
+Everyone's agent sends to it, and everyone opens the dashboard and logs in with the team key
+once per browser (a link with ?key=OURSECRET logs in too):
+    http://<hub address>:8765/
 
 Laps and stops are also written to hub_data/ so a restarted hub picks up where it was, and so
 are the opponents' pit-stop predictions the agents send (hub_data/field/) and the fuel data
@@ -23,8 +24,10 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from dataclasses import dataclass
 from urllib.parse import parse_qs, urlparse
 
+from accounts import Accounts, Throttled
 from board import TrackMaps, art_folders
 from fieldreport import report_data
 from fieldstore import Catalog, FieldStore, FuelConfig
@@ -36,6 +39,8 @@ MAX_BODY = 1_000_000
 MAX_LAP_BODY = 4_000_000  # one lap from an .ibt (Compare laps): ~150 KB, a 25 km track's under 2 MB
 RECENT_S = 12 * 3600      # sessions shown on the dashboard: active in the last 12 hours
 AGENT_FILES = ("agent.py", "fieldwatch.py", "pitcore.py")    # = agent.AGENT_FILES (in the ConfigMap)
+SESSION_COOKIE = "teamdash_session"
+SESSION_MAX_AGE = 400 * 86400   # a browser stays logged in this long (browsers keep cookies 400 days at most)
 
 
 def agent_version(folder=HERE):
@@ -55,7 +60,7 @@ MAX_CARS = 8
 
 class Hub:
     def __init__(self, key, data_dir="hub_data", settings=None):
-        self.key = key
+        self.key = key                     # an agent key, when serve() makes this hub team 1 of its own
         self.data_dir = data_dir
         self.settings = settings or {}
         self.cars: dict[str, TeamCar] = {}
@@ -345,8 +350,59 @@ def car_models(cars, catalog):
     return sorted(models.values(), key=lambda m: (str(m["class"]), m["name"]))
 
 
-def make_handler(hub: Hub):
+class Teams:
+    """Every team on this hub: the accounts (accounts.py) and one Hub per team, loaded when first
+    used. Team 1 keeps its data in the data folder itself (where the hub kept it before teams, so
+    an older hub still finds it); every other team in teams/<id>/."""
+
+    def __init__(self, data_dir="hub_data", key=None, settings=None, first=None):
+        os.makedirs(data_dir, exist_ok=True)
+        self.data_dir, self.settings = data_dir, settings
+        self.accounts = Accounts(os.path.join(data_dir, "accounts.db"))
+        new = self.accounts.team(1) is None
+        self.accounts.ensure_first_team(key)
+        self.hubs = {1: first} if first is not None else {}
+        self.lock = threading.Lock()
+        if new:                             # named after the iRacing team in its data, if any
+            cars = sorted(self.hub(1).cars.values(), key=lambda c: -c.updated)
+            name = next((c.meta.get("team") for c in cars if c.meta.get("team")), None)
+            if name:
+                try:
+                    self.accounts.rename_team(1, name)
+                except ValueError:
+                    pass
+
+    def hub(self, tid) -> Hub | None:
+        with self.lock:
+            h = self.hubs.get(tid)
+            if h is None:
+                t = self.accounts.team(tid)
+                if t is None:
+                    return None
+                folder = os.path.join(self.data_dir, t["dir"]) if t["dir"] else self.data_dir
+                h = self.hubs[tid] = Hub(None, folder, self.settings)
+            return h
+
+    def close(self):
+        with self.lock:
+            for h in self.hubs.values():
+                h.close()
+            self.hubs.clear()
+        self.accounts.close()
+
+
+@dataclass
+class Who:
+    """Whose request it is: the team's Hub, the team ({id, name, role}; role None for an agent key)
+    and the user (None: an agent key)."""
+    hub: Hub
+    team: dict
+    user: dict | None
+
+
+def make_handler(teams: Teams):
     dashboard = os.path.join(HERE, "dashboard.html")
+    acc = teams.accounts
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "teamdash"
@@ -354,10 +410,80 @@ def make_handler(hub: Hub):
         def log_message(self, fmt, *args):     # quiet
             pass
 
-        def _authorized(self):
-            q = parse_qs(urlparse(self.path).query)
-            got = self.headers.get("X-Team-Key") or (q.get("key") or [None])[0]
-            return got is not None and secrets.compare_digest(str(got), hub.key)
+        def _q(self):
+            return {k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()}
+
+        def _agent_key(self):
+            return self.headers.get("X-Team-Key") or self._q().get("key")
+
+        def _cookie(self, name):
+            for part in (self.headers.get("Cookie") or "").split(";"):
+                k, _, v = part.strip().partition("=")
+                if k == name:
+                    return v.strip()
+            return None
+
+        def _session_cookie(self, value, max_age):
+            secure = "; Secure" if (self.headers.get("X-Forwarded-Proto") or "").lower() == "https" else ""
+            return f"{SESSION_COOKIE}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Strict{secure}"
+
+        def _me(self):
+            """(user, login token) from the login cookie, or (None, None)."""
+            tok = self._cookie(SESSION_COOKIE)
+            user = acc.session(tok) if tok else None
+            return (user, tok) if user else (None, None)
+
+        def _who(self, login=False, write=False):
+            """Whose request this is, or None once refused. An agent key (X-Team-Key header or ?key=:
+            agents, scripts) is its team's. Else the login cookie: a user, in the team the X-Team
+            header or ?team= names (one of theirs), else their first. login: a user only. write: a
+            change, which on the cookie also needs the page's header (_not_a_page)."""
+            tok = self._agent_key()
+            if tok:
+                if login:
+                    self._json(403, {"error": "Log in for this: an agent key can't."})
+                    return None
+                k = acc.key(tok)
+                if k is None:
+                    self._json(401, {"error": "wrong or missing team key"})
+                    return None
+                return Who(teams.hub(k["team"]), {"id": k["team"], "role": None}, None)
+            user, _ = self._me()
+            if user is None:
+                self._json(401, {"error": "not logged in", "setup": acc.needs_setup()})
+                return None
+            if write and self._not_a_page():
+                return None
+            want, mine = self.headers.get("X-Team") or self._q().get("team"), acc.user_teams(user["id"])
+            team = next((t for t in mine if str(t["id"]) == str(want)), None) if want else (mine[0] if mine else None)
+            if team is None:
+                self._json(403, {"error": "You're not in this team." if want else "You're not in a team yet.", "team": True})
+                return None
+            return Who(teams.hub(team["id"]), team, user)
+
+        def _user_only(self, write=False):
+            """(user, login token) for what needs a login but no team, or None once refused."""
+            if self._agent_key():
+                self._json(403, {"error": "Log in for this: an agent key can't."})
+                return None
+            user, tok = self._me()
+            if user is None:
+                self._json(401, {"error": "not logged in", "setup": acc.needs_setup()})
+                return None
+            if write and self._not_a_page():
+                return None
+            return user, tok
+
+        def _owner(self, who):
+            if who.team["role"] != "owner":
+                self._json(403, {"error": "Only the team's owners can do that."})
+                return False
+            return True
+
+        def _logged_in(self, uid, body=None):
+            """Log this browser in as uid: a new login and its cookie."""
+            return self._send(200, json.dumps(body or {"ok": True}),
+                              headers={"Set-Cookie": self._session_cookie(acc.new_session(uid), SESSION_MAX_AGE)})
 
         def _send(self, code, body, ctype="application/json", headers=None, gz=False):
             data = body if isinstance(body, bytes) else body.encode("utf-8")
@@ -395,6 +521,49 @@ def make_handler(hub: Hub):
                 raise ValueError("bad size")
             return json.loads(self.rfile.read(n))
 
+        def _args(self):
+            """The JSON object sent (empty when nothing was), or None once answered 400."""
+            if not int(self.headers.get("Content-Length") or 0):
+                return {}
+            try:
+                body = self._body()
+            except ValueError as e:
+                self._json(400, {"error": str(e) if str(e) == "bad size" else "bad json"})
+                return None
+            if not isinstance(body, dict):
+                self._json(400, {"error": "send a JSON object"})
+                return None
+            return body
+
+        def _not_a_page(self):
+            """Changes on the login cookie need the header the dashboard adds: a page on another site
+            can't add it (the hub allows no CORS), though its requests would carry the cookie."""
+            if self._agent_key() or self.headers.get("X-Teamdash") == "1":
+                return False
+            self._send(403, '{"error": "missing X-Teamdash header"}')
+            return True
+
+        def _accounts(self, fn):
+            """Run an accounts change; its refusal becomes the answer."""
+            try:
+                return fn()
+            except Throttled as e:
+                return self._json(429, {"error": str(e)})
+            except PermissionError as e:
+                return self._json(403, {"error": str(e)})
+            except LookupError as e:
+                return self._json(404, {"error": str(e).strip("'\"")})
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
+
+        def _team_view(self, who):
+            """Account page: the team's members, its invites and agent keys (an owner sees every key,
+            a member their own)."""
+            tid, me, owner = who.team["id"], who.user["id"], who.team["role"] == "owner"
+            keys = [{**k, "mine": k["user"] == me} for k in acc.keys(tid) if owner or k["user"] == me]
+            return {"team": who.team, "members": acc.members(tid), "keys": keys,
+                    "invites": acc.invites(tid) if owner else []}
+
         def do_GET(self):
             url = urlparse(self.path)
             path, q = url.path, {k: v[0] for k, v in parse_qs(url.query).items()}
@@ -405,8 +574,29 @@ def make_handler(hub: Hub):
                 return self._send(200, '{"ok": true}')
             if not path.startswith("/api/"):
                 return self._send(404, '{"error": "not found"}')
-            if not self._authorized():
-                return self._send(401, '{"error": "wrong or missing team key"}')
+            if path == "/api/me":                   # the dashboard: who's logged in, in which teams
+                user, _ = self._me()
+                if user is None:
+                    return self._json(401, {"error": "not logged in", "setup": acc.needs_setup()})
+                return self._json(200, {"user": user, "teams": acc.user_teams(user["id"])})
+            if path == "/api/link":                 # an invite or reset link, before it's used
+                link = acc.link(q.get("token"))
+                if link is None:
+                    return self._json(404, {"error": "This link has expired or was used already: ask for a new one."})
+                return self._json(200, {k: link[k] for k in ("kind", "team_name", "user_name", "role", "expires")})
+            if path == "/api/admin/teams":          # the hub's admin: every team
+                me = self._user_only()
+                if me is None:
+                    return
+                if not me[0]["admin"]:
+                    return self._json(403, {"error": "Only the hub's admin can do that."})
+                return self._json(200, {"teams": acc.teams()})
+            who = self._who(login=path == "/api/team")
+            if who is None:
+                return
+            hub = who.hub
+            if path == "/api/team":
+                return self._json(200, self._team_view(who))
             if path == "/api/state":
                 return self._json(200, hub.state(session=q.get("session")))
             if path == "/api/sessions":
@@ -462,44 +652,157 @@ def make_handler(hub: Hub):
 
         def do_POST(self):
             path = urlparse(self.path).path
-            if path not in ("/api/push", "/api/laps"):
+            if not path.startswith("/api/"):
                 return self._send(404, '{"error": "not found"}')
-            if not self._authorized():
-                return self._send(401, '{"error": "wrong or missing team key"}')
-            if path == "/api/laps":                 # one lap the dashboard read from an .ibt
-                try:
+            if path in ("/api/login", "/api/logout", "/api/setup", "/api/link"):
+                return None if self._not_a_page() else self._login(path)
+            if path in ("/api/push", "/api/laps"):
+                who = self._who(write=True)
+                if who is None:
+                    return
+                if path == "/api/push":
+                    try:
+                        body = self._body()
+                    except ValueError as e:
+                        return self._json(400, {"error": str(e) if str(e) == "bad size" else "bad json"})
+                    who.hub.push(body.get("messages", []) if isinstance(body, dict) else [])
+                    return self._json(200, {"ok": True, "agent_version": who.hub.agent_version})   # agents warn if theirs differs
+                try:                                # one lap the dashboard read from an .ibt
                     body = self._body(MAX_LAP_BODY)
                 except ValueError as e:
                     return self._json(400 if str(e) != "bad size" else 413, {"error": str(e) if str(e) == "bad size" else "bad json"})
                 try:
-                    lid, new = hub.laps.add(body.get("lap") if isinstance(body, dict) else None)
+                    lid, new = who.hub.laps.add(body.get("lap") if isinstance(body, dict) else None)
                 except ValueError as e:
                     return self._json(400, {"error": str(e)})
                 except OverflowError as e:
                     return self._json(507, {"error": str(e)})
                 return self._json(200, {"id": lid, "new": new})
-            try:
-                body = self._body()
-            except ValueError as e:
-                return self._json(400, {"error": str(e) if str(e) == "bad size" else "bad json"})
-            hub.push(body.get("messages", []) if isinstance(body, dict) else [])
-            return self._json(200, {"ok": True, "agent_version": hub.agent_version})   # agents warn if theirs differs
+            if path in ("/api/password", "/api/admin/teams"):
+                me = self._user_only(write=True)
+                if me is None:
+                    return
+                args = self._args()
+                if args is None:
+                    return
+                return self._accounts(lambda: self._user_post(path, me, args))
+            if path != "/api/team" and not path.startswith("/api/team/"):
+                return self._send(404, '{"error": "not found"}')
+            who = self._who(login=True, write=True)
+            if who is None:
+                return
+            args = self._args()
+            if args is None:
+                return
+            return self._accounts(lambda: self._account_post(path, who, args))
+
+        def _login(self, path):
+            """Logging in and out, setting up the first team, using an invite or reset link."""
+            if path == "/api/logout":
+                acc.logout(self._cookie(SESSION_COOKIE))
+                return self._send(200, '{"ok": true}', headers={"Set-Cookie": self._session_cookie("", 0)})
+            args = self._args()
+            if args is None:
+                return
+            name, password = args.get("name"), args.get("password")
+
+            def run():
+                if path == "/api/login":
+                    uid = acc.login(name, password)
+                    if uid is None:
+                        return self._json(401, {"error": "Wrong name or password."})
+                    return self._logged_in(uid)
+                if path == "/api/setup":
+                    return self._logged_in(acc.claim(args.get("key"), name, password))
+                return self._logged_in(acc.redeem(args.get("token"), name, password))
+            return self._accounts(run)
+
+        def _user_post(self, path, me, args):
+            user, tok = me
+            if path == "/api/password":
+                acc.change_password(user["id"], args.get("old"), args.get("new"), keep=tok)
+                return self._json(200, {"ok": True})
+            if not user["admin"]:                   # /api/admin/teams: a new team, and the link that makes its first owner
+                return self._json(403, {"error": "Only the hub's admin can do that."})
+            new = acc.create_team(args.get("name"))
+            return self._json(200, {"id": new, "token": acc.new_link("invite", new, role="owner", by=user["id"])})
+
+        def _account_post(self, path, who, args):
+            tid, me = who.team["id"], who.user
+            if path == "/api/team/keys":            # a new agent key: the member's own, or (owners) the team's
+                team_wide = bool(args.get("team_wide"))
+                if team_wide and not self._owner(who):
+                    return None
+                token = acc.new_key(tid, None if team_wide else me["id"], args.get("label") or f"{me['name']}'s PC")
+                return self._json(200, {"token": token})
+            if not self._owner(who):
+                return None
+            if path == "/api/team":
+                acc.rename_team(tid, args.get("name"))
+                return self._json(200, {"ok": True})
+            if path == "/api/team/invites":
+                role = args.get("role") or "member"
+                return self._json(200, {"token": acc.new_link("invite", tid, role=role, by=me["id"])})
+            parts = path.split("/")                 # /api/team/members/<id>[/reset]
+            if len(parts) in (5, 6) and parts[3] == "members" and parts[4].isdigit():
+                uid = int(parts[4])
+                if acc.role(tid, uid) is None:
+                    raise LookupError("not in this team")
+                if len(parts) == 6 and parts[5] == "reset":
+                    if not acc.may_reset(me["id"], uid):
+                        raise PermissionError("They're also in a team you don't own: ask the hub's admin.")
+                    return self._json(200, {"token": acc.new_link("reset", tid, uid, by=me["id"])})
+                if len(parts) == 5:
+                    acc.set_role(tid, uid, args.get("role"))
+                    return self._json(200, {"ok": True})
+            return self._send(404, '{"error": "not found"}')
 
         def do_DELETE(self):
             path = urlparse(self.path).path
-            if not path.startswith("/api/laps/"):
+            if path.startswith("/api/laps/"):
+                who = self._who(write=True)
+                if who is None:
+                    return
+                if not who.hub.laps.delete(path[len("/api/laps/"):]):
+                    return self._send(404, '{"error": "no such lap"}')
+                return self._json(200, {"ok": True})
+            parts = path.split("/")                 # /api/team/<what>/<id>
+            if len(parts) != 5 or parts[2] != "team" or not parts[4].isdigit():
                 return self._send(404, '{"error": "not found"}')
-            if not self._authorized():
-                return self._send(401, '{"error": "wrong or missing team key"}')
-            if not hub.laps.delete(path[len("/api/laps/"):]):
-                return self._send(404, '{"error": "no such lap"}')
-            return self._json(200, {"ok": True})
+            who = self._who(login=True, write=True)
+            if who is None:
+                return
+            what, n, tid, me = parts[3], int(parts[4]), who.team["id"], who.user["id"]
+
+            def run():
+                if what == "members":           # an owner takes someone out, or a member leaves
+                    if n != me and not self._owner(who):
+                        return None
+                    acc.remove_member(tid, n)
+                elif what == "keys":            # an owner any of the team's keys, a member their own
+                    k = acc.key_info(tid, n)
+                    if k is None:
+                        raise LookupError("no such key")
+                    if k["user"] != me and not self._owner(who):
+                        return None
+                    if k["hub"]:
+                        raise PermissionError("That's the hub's --key: it changes with the hub's settings.")
+                    acc.delete_key(tid, n)
+                elif what == "invites":
+                    if not self._owner(who):
+                        return None
+                    acc.delete_invite(tid, n)
+                else:
+                    return self._send(404, '{"error": "not found"}')
+                return self._json(200, {"ok": True})
+            return self._accounts(run)
 
         def do_PUT(self):
             if urlparse(self.path).path != "/api/fuel-config":
                 return self._send(404, '{"error": "not found"}')
-            if not self._authorized():
-                return self._send(401, '{"error": "wrong or missing team key"}')
+            who = self._who(write=True)
+            if who is None:
+                return
             try:
                 body = self._body()
             except ValueError as e:
@@ -507,7 +810,7 @@ def make_handler(hub: Hub):
             if not isinstance(body, dict) or "doc" not in body:
                 return self._json(400, {"error": "send {\"doc\": {...}, \"base\": <version>}"})
             try:
-                version = hub.set_fuel(body["doc"], body.get("base"))
+                version = who.hub.set_fuel(body["doc"], body.get("base"))
             except LookupError as e:
                 return self._json(409, {"error": str(e)})
             except ValueError as e:
@@ -517,39 +820,71 @@ def make_handler(hub: Hub):
     return Handler
 
 
-def serve(hub, host="0.0.0.0", port=8765):
-    srv = ThreadingHTTPServer((host, port), make_handler(hub))
-    srv.daemon_threads = True
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True
+    teams: Teams = None
+    owns_teams = False           # made by serve() around one Hub: closes the accounts with the server
+
+    def server_close(self):
+        super().server_close()
+        if self.owns_teams:
+            self.teams.accounts.close()
+
+
+def serve(target, host="0.0.0.0", port=8765):
+    """target: the hub's Teams, or one Hub (as the tests and simulators make it), then team 1 of a
+    hub in its folder, with its key as the hub's key."""
+    own = not isinstance(target, Teams)
+    teams = Teams(target.data_dir, target.key, target.settings, first=target) if own else target
+    srv = _Server((host, port), make_handler(teams))
+    srv.teams, srv.owns_teams = teams, own
     return srv
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--key", default=os.environ.get("TEAMDASH_KEY"),
-                    help="team key (shared secret); default: $TEAMDASH_KEY, else a random one is made")
+                    help="team 1's agent key, also what sets team 1 up in the dashboard; default: $TEAMDASH_KEY, "
+                         "else the one from the last start, else a random one is made")
     ap.add_argument("--port", type=int, default=8765)
-    ap.add_argument("--data", default="hub_data", help="folder for saved laps/stops")
+    ap.add_argument("--data", default="hub_data", help="folder for the accounts and saved laps/stops")
     ap.add_argument("--reserve", type=float, default=0.3, help="fuel margin (laps) when boxing")
     ap.add_argument("--margin", type=float, default=1.0, help="extra laps of fuel on the final fill")
     ap.add_argument("--pit-loss", type=float, default=55.0,
                     help="seconds a stop costs, used until the first stop of the race is measured")
+    ap.add_argument("--reset-link", metavar="NAME",
+                    help="print a link that sets a new password for this user, and exit (nobody else can make one)")
     args = ap.parse_args()
-    key = args.key or secrets.token_urlsafe(8)
-    shown = "<team key>" if key == os.environ.get("TEAMDASH_KEY") else key     # keep secrets out of logs
-    hub = Hub(key, args.data, {"reserve_laps": args.reserve, "finish_margin_laps": args.margin,
-                               "pit_loss_s": args.pit_loss})
-    srv = serve(hub, port=args.port)
-    print(f"team hub running on port {args.port}")
-    print(f"  dashboard (this PC): http://localhost:{args.port}/?key={shown}")
-    print(f"  teammates:           http://<this PC's Tailscale/LAN address>:{args.port}/?key={shown}")
-    print(f"  agents:              uv run agent.py --hub http://<address>:{args.port} --key {shown}")
+    settings = {"reserve_laps": args.reserve, "finish_margin_laps": args.margin, "pit_loss_s": args.pit_loss}
+    if args.reset_link:
+        accounts = Accounts(os.path.join(args.data, "accounts.db"))
+        user = accounts.user_by_name(args.reset_link)
+        if user is None:
+            print(f"no user {args.reset_link!r}")
+            accounts.close()
+            return 1
+        print(f"open <hub address>/#reset={accounts.new_link('reset', uid=user['id'])} within 24 hours")
+        accounts.close()
+        return 0
+    teams = Teams(args.data, args.key, settings)
+    shown = "<team key>"                         # keep secrets out of logs
+    if not teams.accounts.has_hub_key():         # a new hub without --key: one is made
+        shown = secrets.token_urlsafe(8)
+        teams.accounts.ensure_first_team(shown)
+    teams.hub(1)                                 # load team 1 now
+    srv = serve(teams, port=args.port)
+    print(f"team hub running on port {args.port}: http://localhost:{args.port}/ (teammates: this PC's Tailscale/LAN address)")
+    if teams.accounts.needs_setup():
+        print(f"  set up: open the dashboard and enter the team key {shown} with your name and a password;")
+        print("  that account owns team 1 and is the hub's admin. Then invite your teammates from it.")
+    print(f"  agents: uv run agent.py --hub http://<address>:{args.port} --key {shown}  (or each member's own key)")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
         srv.server_close()
-        hub.close()
+        teams.close()
 
 
 if __name__ == "__main__":

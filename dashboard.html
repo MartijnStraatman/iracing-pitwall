@@ -149,7 +149,15 @@ input.txt,select{padding:4px 7px;border:1px solid var(--border);border-radius:6p
 button.primary{background:var(--d1);color:#fff;border:0;border-radius:8px;padding:7px 16px;cursor:pointer;font:inherit;font-weight:600}
 button.primary:disabled{opacity:.5;cursor:default}
 .keyform{max-width:420px;margin:60px auto}
-.keyform input{width:100%;padding:8px;font-size:16px;border-radius:8px;border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary)}
+.keyform input{width:100%;padding:8px;font-size:16px;border-radius:8px;border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);margin:4px 0}
+.keyform + .keyform{margin-top:16px}
+#teamsel{margin-left:auto;align-self:center;padding:3px 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface-0);color:var(--text-primary);font:inherit;font-size:13px}
+.secret{display:flex;gap:6px;align-items:center;margin:6px 0}
+.secret input{flex:1;min-width:0;font-family:ui-monospace,Menlo,monospace;font-size:13px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface-0);color:var(--text-primary)}
+.acct form{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.acct h3{margin:0 0 6px}
+.card.acct{margin-bottom:10px}
+.top .sub a{color:inherit}
 /* Race tab: the map beside the leaderboard on a wide screen, above it otherwise; the board's
    columns go by the card's own width (.c9 hidden <= 900 px, .c7 <= 720, .c5 <= 560, .c5s only then).
    Big map (the default, .big): the map takes the room and the board is the narrow column */
@@ -245,10 +253,12 @@ details.card[open] summary{margin-bottom:6px}
 <div id="app"><div class="banner info">Connecting to the hub…</div></div>
 <script>
 "use strict";
-const params = new URLSearchParams(location.search);
-let KEY = params.get("key");
-try { if (!KEY) KEY = sessionStorage.getItem("teamkey"); else sessionStorage.setItem("teamkey", KEY); } catch (e) {}
-let selected = null, pinned = false, lastOk = 0, hubDown = false, keyAsked = false;
+// Login (accounts.py): a name and password once per browser; the hub then keeps the browser logged
+// in with a cookie. ME: /api/me ({user, teams}); TEAM: the team shown (sent as X-Team), remembered
+// in the browser. loginShown: the login form (or a link's) is up, no tab polls.
+let ME = null, TEAM = null;
+try { sessionStorage.removeItem("teamkey"); } catch (e) {}      // where the team key was kept before logins
+let selected = null, pinned = false, lastOk = 0, hubDown = false, loginShown = false;
 const app = document.getElementById("app");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const f1 = (v, d=1) => { if (v == null || isNaN(v)) return "–"; const s = Number(v).toFixed(d); return /^-0(\.0*)?$/.test(s) ? s.slice(1) : s; };
@@ -277,23 +287,152 @@ function dot(f){
   return `<span class="live ended"><i></i>ended${f.since ? " " + atText(f.since) : ""}</span>`;
 }
 
-function askKey(){
-  keyAsked = true;
+// ---- login: the forms, invite and reset links, the team picker
+async function hubPost(path, body, ms = 10000){
+  // the login forms' requests: the answer's JSON with its status; throws when the hub doesn't answer
+  const ctl = new AbortController();
+  setTimeout(() => ctl.abort(), ms);
+  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json", "X-Teamdash": "1"},
+                               body: JSON.stringify(body || {}), signal: ctl.signal, cache: "no-store"});
+  let d = {};
+  try { d = await r.json(); } catch (e) {}
+  return {...d, status: r.status};
+}
+async function hubGet(path, ms = 6000){
+  const ctl = new AbortController();
+  setTimeout(() => ctl.abort(), ms);
+  const r = await fetch(path, {signal: ctl.signal, cache: "no-store"});
+  let d = {};
+  try { d = await r.json(); } catch (e) {}
+  return {...d, status: r.status};
+}
+function stopPolling(){ gen++; clearTimeout(timer); }
+function loginPage(html){
+  loginShown = true; stopPolling();
   document.getElementById("tabs").style.display = "none";
-  app.innerHTML = `<div class="keyform card"><h3>Team key</h3><p class="muted">Enter the key the hub was started with.</p>
-  <input id="k" placeholder="team key" autofocus><p><button id="go">Open dashboard</button></p></div>`;
-  const go = () => { const v = document.getElementById("k").value.trim(); if (v) { location.search = "?key=" + encodeURIComponent(v); } };
-  document.getElementById("go").onclick = go;
-  document.getElementById("k").onkeydown = e => { if (e.key === "Enter") go(); };
+  app.innerHTML = html;
+}
+function onForm(form, send){
+  // send(): the hub's answer; 200 = logged in: on to the dashboard
+  const msg = form.querySelector(".msg"), btn = form.querySelector("button");
+  form.onsubmit = async e => {
+    e.preventDefault();
+    btn.disabled = true; msg.textContent = "";
+    try {
+      const d = await send();
+      if (d.status === 200) {
+        if (/^#(invite|reset)=/.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
+        loginShown = false; boot(); return;
+      }
+      msg.textContent = d.error || `The hub answered ${d.status}.`;
+    } catch (err) { msg.textContent = "No answer from the hub: try again."; }
+    btn.disabled = false;
+  };
+}
+const val = id => document.getElementById(id).value;
+function askLogin(setup, key){
+  if (loginShown) return;               // several requests can fail at once: keep what's typed
+  ME = null;
+  const setupForm = setup ? `<form class="keyform card" id="setup"><h3>Set up this hub</h3>
+    <p class="muted">Nobody has an account here yet. Enter the team key (the hub's <code>--key</code>, the one the agents use),
+    your name and a password: you'll own the team and can invite your teammates (<i>Sessions → Team and account</i>).</p>
+    <input id="skey" type="password" autocomplete="off" placeholder="team key" value="${esc(key || "")}">
+    <input id="sname" autocomplete="username" placeholder="your name">
+    <input id="spw" type="password" autocomplete="new-password" placeholder="a password (8 characters or more)">
+    <p><button class="primary">Set up</button> <span class="bad msg"></span></p></form>` : "";
+  loginPage(setupForm + `<form class="keyform card" id="login"><h3>Log in</h3>
+    <input id="lname" autocomplete="username" placeholder="name">
+    <input id="lpw" type="password" autocomplete="current-password" placeholder="password">
+    <p><button class="primary">Log in</button> <span class="bad msg"></span></p>
+    <p class="muted">New in a team? Its owner makes you an invite link. Forgot your password? A team owner can make you a link to set a new one.</p></form>`);
+  onForm(document.getElementById("login"), () => hubPost("/api/login", {name: val("lname"), password: val("lpw")}));
+  if (setup) onForm(document.getElementById("setup"), () => hubPost("/api/setup", {key: val("skey").trim(), name: val("sname"), password: val("spw")}));
+  document.getElementById(setup ? (key ? "sname" : "skey") : "lname").focus();
+}
+async function showLink(kind, token){
+  loginPage(`<div class="banner info">Opening the link…</div>`);
+  let d;
+  try { d = await hubGet("/api/link?token=" + encodeURIComponent(token)); }
+  catch (e) { app.innerHTML = `<div class="banner">${esc(connText())}</div>`; setTimeout(() => showLink(kind, token), 5000); return; }
+  const home = `<p><a href="/">To the login</a></p>`;
+  if (d.status !== 200) { app.innerHTML = `<div class="keyform card"><h3>This link doesn't work</h3><p>${esc(d.error || "")}</p>${home}</div>`; return; }
+  const until = `<p class="muted">The link works once, until ${esc(atText(d.expires))}.</p>`;
+  if (d.kind === "reset") {
+    app.innerHTML = `<form class="keyform card" id="link"><h3>A new password for ${esc(d.user_name)}</h3>
+      <input type="text" autocomplete="username" value="${esc(d.user_name)}" hidden>
+      <input id="npw" type="password" autocomplete="new-password" placeholder="new password (8 characters or more)">
+      <p><button class="primary">Set the password</button> <span class="bad msg"></span></p>${until}</form>`;
+    onForm(document.getElementById("link"), () => hubPost("/api/link", {token, password: val("npw")}));
+    document.getElementById("npw").focus();
+    return;
+  }
+  app.innerHTML = `<form class="keyform card" id="link"><h3>${d.role === "owner" ? "Own" : "Join"} the team ${esc(d.team_name)}</h3>
+    <p class="muted">Choose your name (as your teammates know you) and a password.
+    Already have an account on this hub, in another team? Then enter its name and password.</p>
+    <input id="jname" autocomplete="username" placeholder="your name">
+    <input id="jpw" type="password" autocomplete="new-password" placeholder="password (8 characters or more)">
+    <p><button class="primary">${d.role === "owner" ? "Own" : "Join"} ${esc(d.team_name)}</button> <span class="bad msg"></span></p>${until}</form>`;
+  onForm(document.getElementById("link"), () => hubPost("/api/link", {token, name: val("jname"), password: val("jpw")}));
+  document.getElementById("jname").focus();
+}
+async function logout(){
+  try {
+    const d = await hubPost("/api/logout");
+    if (d.status !== 200) throw new Error(`hub answered ${d.status}`);
+  } catch (e) { toast("No answer from the hub: still logged in.", "bad"); return; }
+  loginShown = false; ME = null; boot();
+}
+const myTeam = () => ME && ME.teams.find(t => t.id === TEAM);
+function setMe(d){
+  ME = d;
+  let saved = null;
+  try { saved = localStorage.getItem("teamdash.team"); } catch (e) {}
+  const t = d.teams.find(x => String(x.id) === saved) || d.teams[0];
+  TEAM = t ? t.id : null;
+  const nav = document.getElementById("tabs");
+  let sel = document.getElementById("teamsel");
+  if (d.teams.length < 2) { if (sel) sel.remove(); return; }
+  if (!sel) { sel = document.createElement("select"); sel.id = "teamsel"; sel.className = "np"; sel.title = "Team"; nav.appendChild(sel);
+              sel.onchange = () => switchTeam(sel.value); }
+  sel.innerHTML = teamOptions();
+}
+const teamOptions = () => ME.teams.map(t => `<option value="${t.id}"${t.id === TEAM ? " selected" : ""}>${esc(t.name)}</option>`).join("");
+function switchTeam(id){
+  try { localStorage.setItem("teamdash.team", String(id)); } catch (e) {}
+  location.reload();                    // every tab's data is the team's: start afresh
+}
+async function boot(){
+  // who's logged in (else the login form), then the dashboard; an invite or reset link first
+  const m = location.hash.match(/^#(invite|reset)=([\w-]+)$/);
+  if (m) return showLink(m[1], m[2]);
+  // a link from before logins carried the team key: it fills in the setup form, and leaves the address
+  const params = new URLSearchParams(location.search), oldKey = params.get("key");
+  if (oldKey != null) { params.delete("key"); history.replaceState(null, "", location.pathname + (params.toString() ? "?" + params : "") + location.hash); }
+  let d;
+  try { d = await hubGet("/api/me"); }
+  catch (e) { app.innerHTML = `<div class="banner">${esc(connText())}</div>`; setTimeout(boot, 5000); return; }
+  if (d.status === 401) return askLogin(!!d.setup, oldKey);
+  if (d.status !== 200) { app.innerHTML = `<div class="banner">The hub answered ${d.status}: trying again.</div>`; setTimeout(boot, 5000); return; }
+  setMe(d);
+  if (TEAM == null) {
+    return loginPage(`<div class="keyform card"><h3>You're not in a team yet</h3>
+      <p>Logged in as ${esc(d.user.name)}. A team's owner can make you an invite link: open it here.</p>
+      <p><button class="linkbtn" id="logout">Log out</button></p></div>`);
+  }
+  loginShown = false;
+  start();
 }
 
 // ---- tabs: each one polls its own endpoint, only while it is shown (and the page is visible)
 const TABS = {team: {every: 1000, load: loadTeam}, race: {every: 1000, load: loadRace}, field: {every: 2000, load: loadField},
               report: {every: 10000, load: loadReport}, drivers: {every: 10000, load: loadDrivers},
               sessions: {every: 30000, load: loadSessions}, fuel: {every: 5000, load: loadFuel},
-              compare: {every: 30000, load: loadCompare, nav: "drivers"}};    // Compare laps: under Drivers
+              compare: {every: 30000, load: loadCompare, nav: "drivers"},     // Compare laps: under Drivers
+              account: {every: 30000, load: loadAccount, nav: "sessions"}};   // Team and account: under Sessions
 let tab = "team", gen = 0, timer = null;
 function start(){
+  loginShown = false;                   // the tabs are up: a 401 shows the login form again
+  if (!ME || /^#(invite|reset)=/.test(location.hash)) return boot();
   tab = TABS[location.hash.slice(1)] ? location.hash.slice(1) : "team";
   const nav = document.getElementById("tabs");
   nav.style.display = "flex";
@@ -305,18 +444,23 @@ function restart(){ gen++; clearTimeout(timer); loop(gen); }
 async function loop(g){
   try { if (document.visibilityState !== "hidden") await TABS[tab].load(); }
   catch (e) { console.error(e); }                     // a drawing error must not stop the polling
-  if (g === gen && !keyAsked) timer = setTimeout(() => loop(g), TABS[tab].every);
+  if (g === gen && !loginShown) timer = setTimeout(() => loop(g), TABS[tab].every);
 }
 window.addEventListener("hashchange", start);
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !keyAsked) restart(); });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !loginShown) restart(); });
 
 async function api(path, opts = {}, ms = 4000){
   // A stalled link (Tailscale dropping out) can leave a request hanging for minutes: give up after
   // `ms`, reading the body included, so the page notices and says so.
   const ctl = new AbortController();
   setTimeout(() => ctl.abort(), ms);
-  const r = await fetch(path, {...opts, signal: ctl.signal, headers: {"X-Team-Key": KEY, ...(opts.headers || {})}, cache: "no-store"});
-  if (r.status === 401) { askKey(); throw new Error("key"); }
+  // X-Teamdash: the hub takes a change (PUT, POST, DELETE) on the login cookie only with it
+  const headers = {"X-Teamdash": "1", ...(TEAM != null ? {"X-Team": String(TEAM)} : {}), ...(opts.headers || {})};
+  const r = await fetch(path, {...opts, signal: ctl.signal, headers, cache: "no-store"});
+  if (r.status === 401) { askLogin(); throw new Error("key"); }          // logged out (elsewhere, or a new password)
+  if (r.status === 403 && (await r.clone().json().catch(() => ({}))).team) {      // no longer in this team
+    stopPolling(); ME = null; boot(); throw new Error("key");
+  }
   lastOk = Date.now(); hubDown = false;
   const b = document.getElementById("conn");
   if (b) b.style.display = "none";
@@ -717,7 +861,7 @@ function renderField(data){
   h += `<h2>Recent stops – how good was the prediction?</h2><div class="card tw"><table class="ov tight"><tr><th class="l">Car</th><th>Lap</th><th class="np">Stationary</th><th>Fuel added (est.)</th><th class="nm">At stint start</th><th>10 laps out</th><th class="nm">5 laps out</th><th class="np">1 lap out</th></tr>${st || '<tr><td class="l muted" colspan="8">no stops yet</td></tr>'}</table>
     <p class="note">Error = predicted − actual lap: positive means the car stopped earlier than predicted.</p></div></div>`;
   const others = (v.sources || []).filter(x => !x.primary).map(x => esc(x.name));
-  h += `<p class="note">Predictions from ${esc(src.name || "–")}'s PC${others.length ? ` (also predicting: ${others.join(", ")})` : ""} · ${v.events} events · <a href="#report">report</a> · <a href="/api/field/events?session=${encodeURIComponent(v.session)}&key=${encodeURIComponent(KEY)}">download the events</a> (for pitpredict's analyze.py)</p>`;
+  h += `<p class="note">Predictions from ${esc(src.name || "–")}'s PC${others.length ? ` (also predicting: ${others.join(", ")})` : ""} · ${v.events} events · <a href="#report">report</a> · <a href="/api/field/events?session=${encodeURIComponent(v.session)}&team=${encodeURIComponent(TEAM)}">download the events</a> (for pitpredict's analyze.py)</p>`;
   app.innerHTML = h;
   bindSessions(data.sessions);
   app.querySelectorAll(".seg button[data-c]").forEach(b => b.onclick = () => {
@@ -1230,6 +1374,7 @@ const archDiv = on => on ? `<div class="banner info">You're looking at an earlie
   <button class="linkbtn" id="backnow">Back to now</button> · <a href="#sessions">All sessions</a></div>` : "";
 app.addEventListener("click", e => {
   if (e.target.closest("#backnow")) { archived = null; selected = null; pinned = false; fieldSel = null; reportEtag = null; restart(); return; }
+  if (e.target.closest("#logout")) { logout(); return; }
   const o = e.target.closest("[data-open]");
   if (o) openSession(o.dataset.open, o.dataset.label, o.dataset.to || "team");
 });
@@ -1244,7 +1389,9 @@ function renderSessions(d){
   if (tab !== "sessions") return;
   const ss = d.sessions || [];
   let h = connDiv() + `<div class="top"><span class="team">Sessions</span><span class="sub">${plural(ss.length, "session")} on the hub, newest first</span></div>`;
-  if (!ss.length) { app.innerHTML = h + `<div class="banner info">No sessions on the hub yet: they appear here once a teammate has driven a lap.</div>`; return; }
+  const t = myTeam();
+  const out = `<p class="note">Logged in as ${esc(ME ? ME.user.name : "?")}${t ? ` · team ${esc(t.name)}` : ""} · <a href="#account">Team and account</a> · <button class="linkbtn" id="logout">Log out</button></p>`;
+  if (!ss.length) { app.innerHTML = h + `<div class="banner info">No sessions on the hub yet: they appear here once a teammate has driven a lap.</div>` + out; return; }
   const rows = ss.map(x => {
     const live = x.state === "live" ? ` <span class="live"><i></i>live</span>` : x.state === "frozen" ? ` <span class="live stale"><i></i>no data</span>` : "";
     const links = [openBtn(x.key, x.session_type, x.track, x.when, "Race", "race"), x.field ? openBtn(x.key, x.session_type, x.track, x.when, "Report", "report") : ""].filter(Boolean).join(" · ");
@@ -1257,7 +1404,7 @@ function renderSessions(d){
       <td class="l np">${esc(drv || "–")}</td><td>${x.laps}</td><td class="np">${x.stops}</td><td class="np">${lapTime(x.best)}</td></tr>`;
   }).join("");
   h += `<div class="card tw"><table class="ov tight"><tr><th class="l">Session</th><th class="l np">Drivers</th><th>Laps</th><th class="np">Stops</th><th class="np">Best lap</th></tr>${rows}</table>
-    <p class="note">Open a session to see it in Team car, Race, Field and Report; <i>Back to now</i> on any of them returns to the current session. Best lap: the team's fastest lap without pit lane or caution.</p></div>`;
+    <p class="note">Open a session to see it in Team car, Race, Field and Report; <i>Back to now</i> on any of them returns to the current session. Best lap: the team's fastest lap without pit lane or caution.</p></div>` + out;
   app.innerHTML = h;
 }
 
@@ -1568,7 +1715,7 @@ async function cmpUpload(i){
       if (!r.ok) bad.push(`lap ${l.lap}: ${b.error || "refused (" + r.status + ")"}`);
       else if (b.new) up++; else had++;
     } catch (e) {
-      bad.push(`lap ${l.lap}: ${e.message === "key" ? "wrong team key" : "no answer from the hub"}`);
+      bad.push(`lap ${l.lap}: ${e.message === "key" ? "logged out" : "no answer from the hub"}`);
       if (e.message === "key" || offline(e)) break;
     }
   }
@@ -2554,7 +2701,165 @@ async function saveSettings(){
   if (!await fuelSave(doc => { doc.defaults = {...keep, ...d}; }, "Settings saved: the agents pick them up within 30 s.")) settingsDirty = true;
 }
 
-if (!KEY) askKey(); else start();
+// ---- Team and account (under Sessions): you, your agent keys, the team's members, invites and keys,
+// and for the hub's admin every team. A new key or link is shown once (acctShown): only its hash is kept.
+let acctData = null, acctTeams = null, acctShown = null;
+async function loadAccount(force){
+  const f = document.activeElement;
+  if (!force && acctData && f && app.contains(f) && f.matches("input,select")) return;     // typing
+  let d, teams = null;
+  try {
+    const r = await api("/api/team", {}, 8000);
+    d = await r.json();
+    if (!r.ok) { app.innerHTML = `<div class="banner">${esc(d.error || `The hub answered ${r.status}.`)}</div>`; return; }
+    if (ME.user.admin) teams = (await (await api("/api/admin/teams", {}, 8000)).json()).teams;
+  } catch (e) { if (offline(e) && acctData) renderAccount(); return; }
+  acctData = d; acctTeams = teams;
+  const t = ME.teams.find(x => x.id === d.team.id);
+  if (t && (t.role !== d.team.role || t.name !== d.team.name)) { Object.assign(t, d.team); setMe(ME); }
+  renderAccount();
+}
+const agentCmd = key => `uv run agent.py --hub ${location.origin} --key ${key} --name ${/\s/.test(ME.user.name) ? `"${ME.user.name}"` : ME.user.name}`;
+function renderAccount(){
+  if (tab !== "account" || !acctData) return;
+  const d = acctData, t = d.team, owner = t.role === "owner", me = ME.user, when = s => s ? atText(s) : "–";
+  let h = connDiv() + `<div class="top"><span class="team">Team and account</span><span class="sub"><a href="#sessions">Sessions</a></span></div>`;
+  if (acctShown) {
+    h += `<div class="card acct"><h3>${esc(acctShown.title)}</h3><p>${acctShown.note}</p>
+      <div class="secret"><input readonly id="shownval" value="${esc(acctShown.value)}"><button class="btn" data-act="copy">Copy</button></div>
+      ${acctShown.more ? `<p class="muted">${acctShown.more}</p>` : ""}<p><button class="linkbtn" data-act="done">Done</button></p></div>`;
+  }
+  h += `<div class="card acct"><h3>You: ${esc(me.name)}</h3>
+    ${ME.teams.length > 1 ? `<form>Team shown: <select id="acteam">${teamOptions()}</select></form>` : ""}
+    <details><summary>Change your password</summary><form id="pwform">
+      <input type="text" autocomplete="username" value="${esc(me.name)}" hidden>
+      <input class="txt" id="pwold" type="password" autocomplete="current-password" placeholder="current password">
+      <input class="txt" id="pwnew" type="password" autocomplete="new-password" placeholder="new password">
+      <button class="primary">Change</button> <span class="bad msg"></span></form>
+      <p class="muted">Logs you out everywhere else.</p></details>
+    <p><button class="linkbtn" id="logout">Log out</button></p></div>`;
+
+  // whose key it is (under its name) in the team's list only; the hub's key shows no letters (it may be short)
+  const mine = d.keys.filter(k => k.mine), keyRows = (keys, whose) => keys.map(k => `<tr><td class="l">${esc(k.label)}${whose && !k.hub ? `<div class="sub">${esc(k.user_name || "the whole team")}</div>` : ""}</td>
+      <td class="l">${k.hint ? `<code>${esc(k.hint)}…</code>` : "–"}</td><td class="np">${when(k.created)}</td><td>${k.used ? when(k.used) : "not yet"}</td>
+      <td>${k.hub ? `<span class="muted">set on the hub</span>` : `<button class="linkbtn" data-act="delkey" data-id="${k.id}" data-label="${esc(k.label)}">Delete</button>`}</td></tr>`).join("");
+  const keyHead = `<tr><th class="l">Key</th><th class="l">Starts</th><th class="np">Made</th><th>Last used</th><th></th></tr>`;
+  h += `<div class="card acct"><h3>Your agent key for ${esc(t.name)}</h3>
+    <p class="muted">Your PC's agent sends with it, so the hub knows the data is yours. A key is shown once, when it's made:
+    if it's lost, make a new one and delete the old.</p>
+    ${mine.length ? `<table class="ov tight">${keyHead}${keyRows(mine, false)}</table>` : ""}
+    <form id="keyform"><input class="txt" id="keylabel" placeholder="${esc(me.name)}'s PC" maxlength="40"><button class="primary">New key</button> <span class="bad msg"></span></form></div>`;
+
+  const members = d.members.map(m => {
+    const self = m.id === me.id;
+    const role = owner ? `<select data-act="role" data-id="${m.id}">${["owner", "member"].map(r => `<option${r === m.role ? " selected" : ""}>${r}</option>`).join("")}</select>` : esc(m.role);
+    const acts = [owner && !self ? `<button class="linkbtn" data-act="reset" data-id="${m.id}" data-name="${esc(m.name)}">Password link</button>` : "",
+                  owner && !self ? `<button class="linkbtn" data-act="remove" data-id="${m.id}" data-name="${esc(m.name)}">Remove</button>` : "",
+                  self ? `<button class="linkbtn" data-act="remove" data-id="${m.id}" data-name="${esc(m.name)}" data-self="1">Leave the team</button>` : ""].filter(Boolean).join(" · ");
+    return `<tr><td class="l">${esc(m.name)}${self ? ` <span class="muted">(you)</span>` : ""}<div class="sub po">${esc(when(m.since))}</div></td><td>${role}</td><td class="np">${when(m.since)}</td><td class="l">${acts}</td></tr>`;
+  }).join("");
+  h += `<div class="card acct"><h3>Team ${esc(t.name)}</h3>
+    <table class="ov tight"><tr><th class="l">Member</th><th>Role</th><th class="np">Since</th><th></th></tr>${members}</table>
+    <p class="muted">Owners invite and remove members, make password links and manage every agent key; members see the team's data,
+    edit the fuel data and upload laps.</p>`;
+  if (owner) {
+    const inv = d.invites.map(i => `<tr><td class="l">${esc(i.role)}<div class="sub">by ${esc(i.made_by || "–")}</div></td><td>${when(i.expires)}</td>
+      <td><button class="linkbtn" data-act="delinv" data-id="${i.id}">Delete</button></td></tr>`).join("");
+    h += `<h3 style="margin-top:14px">Invite a teammate</h3>
+      <form id="invform"><select id="invrole"><option value="member">as member</option><option value="owner">as owner</option></select>
+        <button class="primary">Make an invite link</button> <span class="bad msg"></span></form>
+      ${inv ? `<table class="ov tight"><tr><th class="l">Open invites</th><th>Works until</th><th></th></tr>${inv}</table>` : ""}
+      <h3 style="margin-top:14px">The team's agent keys</h3>
+      <table class="ov tight">${keyHead}${keyRows(d.keys, true)}</table>
+      <form id="tkeyform"><input class="txt" id="tkeylabel" placeholder="Team key" maxlength="40"><button class="btn">New key for the whole team</button> <span class="bad msg"></span></form>
+      <h3 style="margin-top:14px">Name</h3>
+      <form id="renform"><input class="txt" id="tname" value="${esc(t.name)}" maxlength="40"><button class="btn">Rename</button> <span class="bad msg"></span></form>`;
+  }
+  h += `</div>`;
+  if (acctTeams) {
+    h += `<div class="card acct"><h3>Teams on this hub</h3><p class="muted">You're the hub's admin: you add teams. Each keeps its data to itself.</p>
+      <table class="ov tight"><tr><th class="l">Team</th><th>Members</th><th class="l np">Owners</th></tr>
+      ${acctTeams.map(x => `<tr><td class="l">${esc(x.name)}<div class="sub po">${esc(x.owners || "no owner yet")}</div></td><td>${x.members}</td><td class="l np">${esc(x.owners || "no owner yet")}</td></tr>`).join("")}</table>
+      <form id="newteam"><input class="txt" id="ntname" placeholder="new team's name" maxlength="40"><button class="btn">Add a team</button> <span class="bad msg"></span></form></div>`;
+  }
+  app.innerHTML = h;
+  const bind = (id, fn) => { const f = document.getElementById(id); if (!f) return;
+    f.onsubmit = async e => { e.preventDefault(); const b = f.querySelector("button"), m = f.querySelector(".msg");
+      b.disabled = true; if (m) m.textContent = ""; try { await fn(m); } finally { b.disabled = false; } }; };
+  bind("pwform", async m => {
+    const r = await acctDo("/api/password", "POST", {old: val("pwold"), new: val("pwnew")}, m);
+    if (r) { toast("Password changed."); renderAccount(); }
+  });
+  bind("keyform", async m => {
+    const r = await acctDo("/api/team/keys", "POST", {label: val("keylabel")}, m);
+    if (r) showSecret("Your new agent key", r.token, `Start your agent with it (in the <code>iracing-pitwall</code> folder):`,
+                      `The whole line: <code>${esc(agentCmd(r.token))}</code>`);
+  });
+  bind("tkeyform", async m => {
+    const r = await acctDo("/api/team/keys", "POST", {label: val("tkeylabel") || "Team key", team_wide: true}, m);
+    if (r) showSecret("A new key for the whole team", r.token, "Any agent can send with it; it isn't tied to a person.");
+  });
+  bind("invform", async m => {
+    const role = val("invrole"), r = await acctDo("/api/team/invites", "POST", {role}, m);
+    if (r) showSecret(`An invite link (${role})`, `${location.origin}/#invite=${r.token}`,
+                      "Send it to your teammate (team chat): it works once, for 7 days. They choose their name and password with it.");
+  });
+  bind("renform", async m => { if (await acctDo("/api/team", "POST", {name: val("tname")}, m)) { toast("Renamed."); loadAccount(true); } });
+  bind("newteam", async m => {
+    const name = val("ntname"), r = await acctDo("/api/admin/teams", "POST", {name}, m);
+    if (r) showSecret(`The owner's link for ${name}`, `${location.origin}/#invite=${r.token}`,
+                      "Send it to the team's first owner: it makes their account (or adds the one they have) as the owner. It works once, for 7 days.");
+  });
+  const sel = document.getElementById("acteam");
+  if (sel) sel.onchange = () => switchTeam(sel.value);
+}
+function showSecret(title, value, note, more){
+  acctShown = {title, value, note, more};
+  window.scrollTo(0, 0);
+  loadAccount(true);
+}
+async function acctDo(path, method, body, msg){
+  // one change on the account page: the hub's answer, or null (what went wrong is shown)
+  const fail = t => { if (msg) msg.textContent = t; else toast(t, "bad"); return null; };
+  let r, d = {};
+  try {
+    r = await api(path, {method, headers: {"Content-Type": "application/json"}, body: body ? JSON.stringify(body) : undefined}, 10000);
+    d = await r.json().catch(() => ({}));
+  } catch (e) { return e.message === "key" ? null : fail("No answer from the hub: not done."); }
+  return r.ok ? d : fail(d.error || `The hub answered ${r.status}.`);
+}
+app.addEventListener("click", async e => {
+  const a = e.target.closest("[data-act]");
+  if (!a || tab !== "account" || a.tagName === "SELECT") return;
+  const id = a.dataset.id, name = a.dataset.name;
+  if (a.dataset.act === "copy") {
+    const inp = document.getElementById("shownval");
+    inp.select();
+    try { await navigator.clipboard.writeText(inp.value); toast("Copied."); } catch (err) { document.execCommand("copy"); toast("Copied."); }
+  } else if (a.dataset.act === "done") { acctShown = null; renderAccount(); }
+  else if (a.dataset.act === "reset") {
+    const r = await acctDo(`/api/team/members/${id}/reset`, "POST", {});
+    if (r) showSecret(`A password link for ${name}`, `${location.origin}/#reset=${r.token}`,
+                      `Send it to ${esc(name)} only: whoever opens it sets ${esc(name)}'s password. It works once, for 24 hours.`);
+  } else if (a.dataset.act === "remove") {
+    const self = !!a.dataset.self;
+    if (!confirm(self ? `Leave ${acctData.team.name}? You'll need a new invite to come back.` : `Take ${name} out of ${acctData.team.name}? Their agent keys for it stop working.`)) return;
+    if (await acctDo(`/api/team/members/${id}`, "DELETE")) { if (self) { stopPolling(); ME = null; location.hash = "#team"; boot(); } else loadAccount(true); }
+  } else if (a.dataset.act === "delkey") {
+    if (!confirm(`Delete the key "${a.dataset.label}"? An agent that sends with it is refused from then on.`)) return;
+    if (await acctDo(`/api/team/keys/${id}`, "DELETE")) loadAccount(true);
+  } else if (a.dataset.act === "delinv") {
+    if (await acctDo(`/api/team/invites/${id}`, "DELETE")) loadAccount(true);
+  }
+});
+app.addEventListener("change", async e => {
+  const s = e.target.closest("select[data-act=role]");
+  if (!s) return;
+  if (await acctDo(`/api/team/members/${s.dataset.id}`, "POST", {role: s.value})) loadAccount(true);
+  else renderAccount();                                  // back to the role it has
+});
+
+boot();
 </script>
 </body>
 </html>

@@ -134,10 +134,225 @@ class TeamKey(unittest.TestCase):
                 self.assertEqual(status(base + "/api/state?key=right"), 200)
                 self.assertEqual(status(base + "/api/push", "wrong", body), 401)
                 self.assertEqual(status(base + "/api/push", "right", body), 200)
+                self.assertEqual(status(base + "/api/state", "rïght"), 401)     # not ASCII: refused, no crash
             finally:
                 srv.shutdown()
                 srv.server_close()
                 hub.close()
+
+
+
+class Browser:
+    """The dashboard in one browser: keeps the login cookie and sends the page's header."""
+
+    def __init__(self, base, team=None):
+        self.base, self.team, self.cookie = base, team, None
+
+    def __call__(self, path, body=None, method=None, page=True, key=None):
+        h = {"X-Teamdash": "1"} if page else {}
+        if self.cookie:
+            h["Cookie"] = self.cookie
+        if self.team:
+            h["X-Team"] = str(self.team)
+        if key:
+            h["X-Team-Key"] = key
+        data = json.dumps(body).encode() if body is not None else (b"" if method is None and path in POSTS else None)
+        req = urllib.request.Request(self.base + path, data=data, headers=h, method=method)
+        try:
+            with urllib.request.urlopen(req, timeout=5) as r:
+                code, headers, raw = r.status, r.headers, r.read()
+        except urllib.error.HTTPError as e:
+            code, headers, raw = e.code, e.headers, e.read()
+        self.set_cookie = headers.get("Set-Cookie")
+        if self.set_cookie:
+            v = self.set_cookie.split(";")[0]
+            self.cookie = v if v.split("=", 1)[1] else None
+        return code, json.loads(raw) if raw else None
+
+
+POSTS = ("/api/logout",)
+
+
+class Logins(unittest.TestCase):
+    """Users and teams over HTTP: setting up team 1 with the hub's key, invites, agent keys, every
+    team seeing only its own data, roles, resets, logging out."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.hub = Hub("k", self.tmp.name)
+        self.srv, self.base = start_server(self.hub)
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        self.hub.close()
+        self.tmp.cleanup()
+
+    def setup_bas(self):
+        bas = Browser(self.base)
+        self.assertEqual(bas("/api/setup", {"key": "k", "name": "Bas", "password": "bas-secret"})[0], 200)
+        return bas
+
+    def join(self, owner, name, password, role=None):
+        token = owner("/api/team/invites", {"role": role} if role else {})[1]["token"]
+        b = Browser(self.base, owner.team)
+        code, _ = b("/api/link", {"token": token, "name": name, "password": password})
+        self.assertEqual(code, 200)
+        b.team = None
+        return b
+
+    def test_setup_and_login(self):
+        b = Browser(self.base)
+        self.assertEqual(b("/api/me"), (401, {"error": "not logged in", "setup": True}))
+        self.assertEqual(b("/api/state")[0], 401)
+        self.assertEqual(b("/api/setup", {"key": "wrong", "name": "Bas", "password": "bas-secret"})[0], 403)
+        self.assertEqual(b("/api/setup", {"key": "k", "name": "Bas", "password": "short"})[0], 400)
+        self.assertEqual(b("/api/setup", {"key": "k", "name": "<b>", "password": "bas-secret"})[0], 400)
+        self.assertEqual(b("/api/setup", {"key": "k", "name": "Bas", "password": "bas-secret"}, page=False)[0], 403)
+        self.assertEqual(b("/api/setup", {"key": "k", "name": "Bas", "password": "bas-secret"})[0], 200)
+        for part in ("teamdash_session=", "Path=/", f"Max-Age={400 * 86400}", "HttpOnly", "SameSite=Strict"):
+            self.assertIn(part, b.set_cookie)
+        self.assertNotIn("Secure", b.set_cookie)                        # plain http (a hub on a PC)
+        code, me = b("/api/me")
+        self.assertEqual((code, me["user"]["name"], me["user"]["admin"]), (200, "Bas", True))
+        self.assertEqual([(t["id"], t["role"]) for t in me["teams"]], [(1, "owner")])
+        self.assertEqual(b("/api/state")[0], 200)
+        self.assertEqual(status(self.base + "/api/state", "k"), 200)    # agents: the hub's key as before
+
+        other = Browser(self.base)
+        self.assertEqual(other("/api/me"), (401, {"error": "not logged in", "setup": False}))
+        self.assertEqual(other("/api/setup", {"key": "k", "name": "Eve", "password": "eve-secret"})[0], 403)
+        self.assertEqual(other("/api/login", {"name": "bas", "password": "wrong-one"})[0], 401)
+        self.assertEqual(other("/api/login", {"name": " bas ", "password": "bas-secret"})[0], 200)   # any case
+        for _ in range(5):
+            self.assertEqual(Browser(self.base)("/api/login", {"name": "Bas", "password": "guess-1234"})[0], 401)
+        self.assertEqual(Browser(self.base)("/api/login", {"name": "Bas", "password": "bas-secret"})[0], 429)
+
+        self.assertEqual(other("/api/logout")[0], 200)
+        self.assertIsNone(other.cookie)
+        self.assertEqual(b("/api/me")[0], 200)                         # only that browser logged out
+
+    def test_secure_cookie_behind_https(self):
+        self.setup_bas()
+        req = urllib.request.Request(self.base + "/api/login", json.dumps({"name": "Bas", "password": "bas-secret"}).encode(),
+                                     {"X-Teamdash": "1", "X-Forwarded-Proto": "https"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            self.assertIn("; Secure", r.headers["Set-Cookie"])
+
+    def test_invites_keys_and_roles(self):
+        bas = self.setup_bas()
+        code, link = Browser(self.base)("/api/link?token=nope")
+        self.assertEqual(code, 404)
+        token = bas("/api/team/invites", {})[1]["token"]
+        code, link = Browser(self.base)("/api/link?token=" + token)
+        self.assertEqual((code, link["kind"], link["role"]), (200, "invite", "member"))
+        jim = Browser(self.base)
+        self.assertEqual(jim("/api/link", {"token": token, "name": "bas", "password": "jim-secret"})[0], 403)  # taken
+        self.assertEqual(jim("/api/link", {"token": token, "name": "Jim", "password": "jim-secret"})[0], 200)
+        self.assertEqual(Browser(self.base)("/api/link", {"token": token, "name": "Eve", "password": "eve-secret"})[0], 404)
+        code, me = jim("/api/me")
+        self.assertEqual(([(t["id"], t["role"]) for t in me["teams"]], me["user"]["admin"]), ([(1, "member")], False))
+
+        self.assertEqual(jim("/api/team/invites", {})[0], 403)          # members don't invite
+        self.assertEqual(jim("/api/team/keys", {"team_wide": True})[0], 403)
+        jkey = jim("/api/team/keys", {})[1]["token"]
+        body = json.dumps({"messages": []}).encode()
+        self.assertEqual(status(self.base + "/api/push", jkey, body), 200)
+        mine = jim("/api/team")[1]
+        self.assertEqual([(k["label"], k["mine"]) for k in mine["keys"]], [("Jim's PC", True)])
+        self.assertEqual(mine["invites"], [])
+        self.assertEqual([(m["name"], m["role"]) for m in mine["members"]], [("Bas", "owner"), ("Jim", "member")])
+        team = bas("/api/team")[1]
+        self.assertEqual(sorted(k["label"] for k in team["keys"]), ["Jim's PC", "The hub's team key"])
+        hub_key = next(k for k in team["keys"] if k["hub"])
+        self.assertEqual(bas(f"/api/team/keys/{hub_key['id']}", method="DELETE")[0], 403)
+        self.assertEqual(Browser(self.base)("/api/team", key="k")[0], 403)   # an agent key isn't a login
+
+        jim_id = next(m["id"] for m in team["members"] if m["name"] == "Jim")
+        bas_id = next(m["id"] for m in team["members"] if m["name"] == "Bas")
+        self.assertEqual(bas(f"/api/team/members/{bas_id}", {"role": "member"})[0], 403)   # the last owner
+        self.assertEqual(bas(f"/api/team/members/{bas_id}", method="DELETE")[0], 403)
+        self.assertEqual(jim(f"/api/team/members/{bas_id}", method="DELETE")[0], 403)     # members can't
+        self.assertEqual(bas(f"/api/team/members/{jim_id}", {"role": "owner"})[0], 200)
+        self.assertEqual(jim("/api/team")[1]["team"]["role"], "owner")
+        self.assertEqual(jim(f"/api/team/members/{jim_id}", {"role": "member"})[0], 200)
+        self.assertEqual(bas("/api/team", {"name": "BP-Racing"})[0], 200)
+        self.assertEqual(jim("/api/me")[1]["teams"][0]["name"], "BP-Racing")
+
+        # a reset link: a new password, and Jim's other logins end
+        reset = bas(f"/api/team/members/{jim_id}/reset", {})[1]["token"]
+        self.assertEqual(Browser(self.base)("/api/link?token=" + reset)[1]["user_name"], "Jim")
+        fresh = Browser(self.base)
+        self.assertEqual(fresh("/api/link", {"token": reset, "password": "jim-new-secret"})[0], 200)
+        self.assertEqual(jim("/api/me")[0], 401)
+        self.assertEqual(fresh("/api/me")[1]["user"]["name"], "Jim")
+        self.assertEqual(Browser(self.base)("/api/login", {"name": "Jim", "password": "jim-new-secret"})[0], 200)
+
+        # changing the password keeps this login, ends the others
+        other = Browser(self.base)
+        other("/api/login", {"name": "Jim", "password": "jim-new-secret"})
+        self.assertEqual(fresh("/api/password", {"old": "nope-nope", "new": "jim-third-one"})[0], 403)
+        self.assertEqual(fresh("/api/password", {"old": "jim-new-secret", "new": "jim-third-one"})[0], 200)
+        self.assertEqual((fresh("/api/me")[0], other("/api/me")[0]), (200, 401))
+
+        # leaving the team takes Jim's agent key with him
+        self.assertEqual(fresh(f"/api/team/members/{jim_id}", method="DELETE")[0], 200)
+        self.assertEqual(fresh("/api/me")[1]["teams"], [])
+        self.assertEqual(fresh("/api/state"), (403, {"error": "You're not in a team yet.", "team": True}))
+        self.assertEqual(fresh("/api/password", {"old": "jim-third-one", "new": "jim-fourth-1"})[0], 200)  # no team needed
+        self.assertEqual(status(self.base + "/api/push", jkey, body), 401)
+
+    def test_teams_see_only_their_own(self):
+        bas = self.setup_bas()
+        drive(S.TeamRace(), self.hub, 3)                                 # team 1's race
+        self.assertEqual(len(bas("/api/state")[1]["cars"]), 1)
+        code, made = bas("/api/admin/teams", {"name": "Other Racing"})
+        self.assertEqual(code, 200)
+        ann = Browser(self.base)
+        self.assertEqual(ann("/api/link", {"token": made["token"], "name": "Ann", "password": "ann-secret"})[0], 200)
+        code, me = ann("/api/me")
+        self.assertEqual([(t["name"], t["role"]) for t in me["teams"]], [("Other Racing", "owner")])
+        self.assertEqual(ann("/api/admin/teams")[0], 403)
+        self.assertEqual([t["name"] for t in bas("/api/admin/teams")[1]["teams"]], ["Our team", "Other Racing"])
+
+        self.assertEqual(ann("/api/state")[1]["cars"], [])
+        ann.team = 1
+        self.assertEqual(ann("/api/state"), (403, {"error": "You're not in this team.", "team": True}))
+        ann.team = None
+        akey = ann("/api/team/keys", {})[1]["token"]
+        req = urllib.request.Request(self.base + "/api/state", headers={"X-Team-Key": akey})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            self.assertEqual(json.loads(r.read())["cars"], [])
+        self.assertTrue(os.path.isdir(os.path.join(self.tmp.name, "teams", str(made["id"]))))
+
+        doc = ann("/api/fuel-config")[1]
+        before = bas("/api/fuel-config")[1]["version"]
+        doc["doc"].setdefault("models", {})["ferrari296gt3"] = {"tank_l": 104.0}
+        self.assertEqual(ann("/api/fuel-config", {"doc": doc["doc"], "base": doc["version"]}, method="PUT")[0], 200)
+        self.assertEqual(bas("/api/fuel-config")[1]["version"], before)
+
+        # Bas joins Ann's team with his account (an invite and his own password)
+        token = ann("/api/team/invites", {})[1]["token"]
+        self.assertEqual(Browser(self.base)("/api/link", {"token": token, "name": "Bas", "password": "wrong-pass"})[0], 403)
+        self.assertEqual(bas("/api/link", {"token": token, "name": "Bas", "password": "bas-secret"})[0], 200)
+        self.assertEqual([t["name"] for t in bas("/api/me")[1]["teams"]], ["Other Racing", "Our team"])
+        bas.team = made["id"]
+        self.assertEqual(bas("/api/state")[1]["cars"], [])
+        bas.team = 1
+        self.assertEqual(len(bas("/api/state")[1]["cars"]), 1)
+        # Ann owns only her team: Bas (the admin, also in team 1) is out of her reach
+        bas_id = bas("/api/me")[1]["user"]["id"]
+        self.assertEqual(ann(f"/api/team/members/{bas_id}/reset", {})[0], 403)
+
+    def test_changes_need_the_page_header(self):
+        bas = self.setup_bas()
+        self.assertEqual(bas("/api/laps/x", method="DELETE", page=False)[0], 403)
+        self.assertEqual(bas("/api/laps/x", method="DELETE")[0], 404)
+        self.assertEqual(bas("/api/laps", {}, page=False)[0], 403)
+        self.assertEqual(bas("/api/laps", {})[0], 400)
+        self.assertEqual(bas("/api/fuel-config", {}, method="PUT", page=False)[0], 403)
+        self.assertEqual(bas("/api/team/invites", {}, page=False)[0], 403)
+        self.assertEqual(status(self.base + "/api/push", "k", json.dumps({"messages": []}).encode()), 200)  # agents: no header
 
 
 class Restart(unittest.TestCase):

@@ -2,7 +2,7 @@
 
     uv run simulate_team.py                      # fast: whole 3h race, prints a check against the truth
     uv run simulate_team.py --live --speed 20    # runs a hub on :8765 and plays the race 20x real time;
-                                                 # open http://localhost:8765/?key=demo and watch
+                                                 # open http://localhost:8765/, log in as demo / demodemo
     uv run simulate_team.py --live --track vir   # the same race on VIR: the Race tab shows iRacing's map
 
 One team car, two drivers (Jim, Bas) who swap at every stop. Each driver's "PC" only sees
@@ -348,6 +348,8 @@ def run(fast=True, speed=20.0, data_dir="sim_hub_data", port=8765, key="demo", h
     srv = None
     if not fast or http:
         srv = serve(hub, port=port)
+        acc = srv.teams.accounts                                  # the dashboard's login: demo / demodemo
+        acc.add_member(1, acc.create_user("demo", "demodemo", admin=True), "owner")
         threading.Thread(target=srv.serve_forever, daemon=True).start()
     clients = [HubClient(f"http://127.0.0.1:{port}", key) for _ in agents] if http else None
     dt = 0.1
@@ -446,7 +448,7 @@ def main():
     args = ap.parse_args()
     use_track(args.track)
     if args.live:
-        print(f"open http://localhost:{args.port}/?key=demo  (race runs {args.speed:g}x real time, Ctrl+C to stop)")
+        print(f"open http://localhost:{args.port}/ and log in as demo / demodemo  (race runs {args.speed:g}x real time, Ctrl+C to stop)")
     try:
         race, hub, srv = run(fast=not args.live, speed=args.speed, port=args.port, http=args.http,
                              field=args.live or args.field)

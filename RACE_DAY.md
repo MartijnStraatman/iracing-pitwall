@@ -8,7 +8,9 @@ the agent on your PC and open the dashboard.
   ```
   uv run agent.py --hub https://teamdash-hub.<tailnet>.ts.net --key <team key> --name <your name>
   ```
-- Dashboard (any browser, phone too): `https://teamdash-hub.<tailnet>.ts.net/?key=<team key>`
+- Dashboard (any browser, phone too): `https://teamdash-hub.<tailnet>.ts.net`, log in with your name
+  and password; it stays logged in, so bookmark it. No account yet? Ask a team owner for an invite
+  link. Instead of the team key, the agent can use your own key (*Sessions → Team and account*).
 
 Never post the team key anywhere public.
 

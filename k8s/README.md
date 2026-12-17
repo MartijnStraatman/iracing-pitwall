@@ -71,7 +71,12 @@ kubectl -n teamdash logs deploy/teamdash-hub
 kubectl apply -f k8s/ingress.yaml
 ```
 The pod waits until the secret exists, then starts. The log shows `team hub running on port 8765`
-(the key is not printed).
+(the key is not printed). The accounts (users, teams, agent keys, logins) are in
+`/data/accounts.db` on the volume, next to the race data: back it up with it.
+
+The first time, open the dashboard and enter the team key, your name and a password: that account
+owns the team (and the data that was on the hub before accounts) and is the hub's admin. Then
+invite your teammates from *Sessions → Team and account*.
 
 The operator now creates a proxy pod in the `tailscale` namespace, and a device
 **teamdash-hub** appears on the Machines page of the admin console. `kubectl -n teamdash get
@@ -89,7 +94,8 @@ first request takes a few seconds: the proxy gets its certificate then.
    ```
    uv run agent.py --hub https://teamdash-hub.<your tailnet>.ts.net --key <team key> --name Bas
    ```
-   Dashboard: `https://teamdash-hub.<your tailnet>.ts.net/?key=<team key>` (on a phone:
+   Dashboard: `https://teamdash-hub.<your tailnet>.ts.net`, with the invite link you made for him
+   (*Sessions → Team and account*); after that he logs in with his name and password (on a phone:
    install Tailscale there and sign in with the same account).
 
 Everyone uses the same address, you included. Always `https://`: over plain HTTP the key
@@ -133,7 +139,8 @@ node-local storage it waits for that NUC.
 | no `teamdash-hub` device in the admin console | `kubectl -n tailscale get pods`, `kubectl -n tailscale logs deploy/operator`; proxy pod rejected by Pod Security → step 1.3; OAuth scopes or `tagOwners` wrong → step 1.1–1.2; `ingress.yaml` not applied → step 2 |
 | device is there, HTTPS fails | HTTPS Certificates off (step 1.5; `kubectl -n teamdash describe ingress teamdash-tailnet` shows `HTTPSNotEnabled`) |
 | device is there, health check times out | your tailnet policy (step 3) |
-| `401` / dashboard asks for the key | wrong team key |
+| `401` from an agent | wrong key (the team key or the member's own); a deleted key, or a member taken out of the team |
+| forgotten password, no owner to make a link | `kubectl -n teamdash exec deploy/teamdash-hub -- python /app/hub.py --data /data --reset-link <name>` prints a link (`<hub address>/#reset=…`, 24 hours) |
 
 **Already running Tailscale on the Talos nodes** (the `siderolabs/tailscale` system extension)
 instead of the operator? Then skip `ingress.yaml`, make the Service a `NodePort` and use any

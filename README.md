@@ -20,7 +20,7 @@ PC takes over by itself, and everyone keeps seeing the same picture.
             v                    v
        hub.py  (a server that stays on: ours runs on the home-lab cluster;
                       |     or one PC that stays on for the race)
-       dashboard in any browser: https://<hub address>/?key=...
+       dashboard in any browser: https://<hub address>/  (everyone logs in)
        (second screen, tablet, phone - for everyone on the team)
 ```
 
@@ -137,8 +137,24 @@ do when something breaks) is in [`RACE_DAY.md`](RACE_DAY.md).
    switches by itself at every driver swap. Starting late is fine. If it prints
    `!! this agent (...) is not the version the hub runs`, stop it (Ctrl+C), `git pull` and start
    it again; until then the dashboard shows that PC as *old agent*.
-3. **Dashboard** - open `https://teamdash-hub.<tailnet>.ts.net/?key=<team key>` in any browser,
-   a phone too (with Tailscale on it).
+3. **Dashboard** - open `https://teamdash-hub.<tailnet>.ts.net` in any browser, a phone too
+   (with Tailscale on it), and log in with your name and password. The browser stays logged in
+   (until you press *Log out*, change your password, or don't open it for 180 days), so bookmark
+   the address. Accounts:
+   - **The first time** nobody has one: the dashboard asks for the team key, your name and a
+     password. That account owns the team and is the hub's admin.
+   - **Teammates** get an invite link from a team owner (*Sessions → Team and account → Make an
+     invite link*, send it in the team chat). They choose their name and password with it.
+     Someone who already has an account (in another team) enters its name and password, and is
+     then in both teams: a picker at the right of the tabs switches between them.
+   - **Forgotten password**: a team owner makes a *Password link* next to the name. If nobody
+     can, on the hub: `uv run hub.py --data <folder> --reset-link <name>` (on the cluster: see
+     [k8s/README.md](k8s/README.md)).
+   - **Own agent key**: on the same page, *New key* makes a key for your PC's agent
+     (`--key <your key>`), so the hub knows whose PC sent what and a teammate who leaves takes
+     his key with him. The team key keeps working for every agent.
+   - **More teams** on the same hub: the admin adds one under *Teams on this hub* and sends its
+     owner the link. Every team sees only its own sessions, laps, fuel data and agents.
 4. **Fuel data** - open the *Fuel data* tab, pick the **track** and the **car** from the lists
    (iRacing's own names; type a few letters, e.g. `spa` or `296`), enter the car's **fuel per
    lap** from its VRS datapack for that track, and *Add*. The tank goes with the car and counts
@@ -266,7 +282,7 @@ display names differ now and then (the list writes *Huracán*, the sim *Huracan*
 ```
 uv run simulate_team.py --live --speed 20
 ```
-and open `http://localhost:8765/?key=demo`: a 3-hour race at Misano, two drivers who swap at
+and open `http://localhost:8765/` (log in as `demo`, password `demodemo`): a 3-hour race at Misano, two drivers who swap at
 every stop, and a collision on lap 15 that makes the car thirstier. Four opponents make their
 own fuel stops (one is a car model without fuel data), so the Field and Report tabs fill too.
 Without `--live` it runs the whole race in a few seconds and checks the hub's laps, stops and
@@ -291,7 +307,8 @@ data. It prints how good the predictions were.
 
 | option | default | |
 |---|---|---|
-| `--key` | `$TEAMDASH_KEY`, else random (printed) | team key; agents and dashboard need it |
+| `--key` | `$TEAMDASH_KEY`, else the last one, else random (printed) | team 1's agent key; it also sets the team up in the dashboard the first time |
+| `--reset-link NAME` | | print a link that sets a new password for that user, then exit |
 | `--port` | 8765 | |
 | `--data` | `hub_data` | where laps and stops are saved |
 | `--reserve` | 0.3 | laps of fuel spare when boxing |
