@@ -3,6 +3,7 @@
     uv run simulate_team.py                      # fast: whole 3h race, prints a check against the truth
     uv run simulate_team.py --live --speed 20    # runs a hub on :8765 and plays the race 20x real time;
                                                  # open http://localhost:8765/?key=demo and watch
+    uv run simulate_team.py --live --track vir   # the same race on VIR: the Race tab shows iRacing's map
 
 One team car, two drivers (Jim, Bas) who swap at every stop. Each driver's "PC" only sees
 what iRacing would show it: the car's fuel only while that driver is in the car.
@@ -15,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import json
 import math
 import os
 import random
@@ -28,7 +30,6 @@ from fieldwatch import FieldWatcher
 from hub import Hub, serve
 from pitcore import evaluate, summarize
 
-TRACK_M = 4226.0
 TEAM = 3
 DRIVERS = [(1001, "Jim"), (1002, "Bas")]
 TANK = 104.0
@@ -37,9 +38,13 @@ RACE_S = 3 * 3600
 GREEN_T = 30.0
 CAUTION = (5400.0, 5700.0)
 PIT_IN, PIT_OUT, STALL = 0.955, 0.035, 0.985
-TRACK = "Misano World Circuit Marco Simoncelli - Grand Prix"     # as iRacing names it
-TRACK_PATH = "misano gp"
-TRACK_ID = 9001                         # not iRacing's: the made-up track has no map of iRacing's
+HERE = os.path.dirname(os.path.abspath(__file__))
+# the tracks the fake race can run on (use_track): Misano's name on a made-up shape, or VIR as the
+# agent drew it from a real .ibt, with its real path and ID, so the Race tab finds iRacing's map
+TRACKS = {"misano": {"display": "Misano World Circuit Marco Simoncelli", "config": "Grand Prix", "path": "misano gp",
+                     "id": 9001, "len_m": 4226.0},          # not iRacing's ID: the made-up shape has no map of iRacing's
+          "vir": {"display": "Virginia International Raceway", "config": "Full Course", "path": "virginia 2022 full",
+                  "id": 465, "file": "simulate_vir.json"}}
 TEAM_MODEL = "Ferrari 296 GT3"
 # opponents: idx, lap s, model, tank, BoP fuel limit, VRS fuel/lap, true factor (field on)
 OPPONENTS = [(1, 94.6, "Porsche 911 GT3 R (992)", 100.0, 1.00, 2.70, 1.00),
@@ -53,29 +58,51 @@ DEMO_FUEL = {"defaults": {"fill_rate_lps": FILL_RATE, "reserve_laps": 0.3, "form
                           "final_stop_guess": "latest"},
              "models": {"Porsche 911 GT3 R (992)": {"tank_l": 100}, "BMW M4 GT3": {"tank_l": 100},
                         "Ferrari 296 GT3": {"tank_l": 104}},
-             "tracks": {TRACK: {"Porsche 911 GT3 R (992)": 2.70, "BMW M4 GT3": 2.80, "Ferrari 296 GT3": 2.76}}}
+             "tracks": {}}                                  # use_track: this track's fuel per lap
+DEMO_FPL = {"Porsche 911 GT3 R (992)": 2.70, "BMW M4 GT3": 2.80, "Ferrari 296 GT3": 2.76}
 
 
-def _make_track(n=3600):
-    """A made-up closed track of TRACK_M metres for the agents' track outline: a wobbly loop,
-    measured along its length as iRacing's lap progress is. Returns its points and their progress."""
+def _along(raw, length=None):
+    """A closed line measured along its length, as iRacing's lap progress is (scaled to length m if
+    given): its points (the first again at the end), their progress and its length."""
+    seg = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(raw, raw[1:])]
+    total, cum = sum(seg), [0.0]
+    for x in seg:
+        cum.append(cum[-1] + x)
+    k = (length or total) / total
+    return [(x * k, y * k) for x, y in raw], [c / total for c in cum], total * k
+
+
+def _made_up_track(length, n=3600):
+    """A made-up closed track for the agents' track outline: a wobbly loop."""
     raw = []
     for k in range(n + 1):
         th = 2 * math.pi * k / n
         r = 1.0 + 0.22 * math.cos(3 * th) + 0.08 * math.sin(5 * th + 1.0)
         raw.append((1.5 * r * math.cos(th), r * math.sin(th)))
-    seg = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(raw, raw[1:])]
-    total, cum = sum(seg), [0.0]
-    for x in seg:
-        cum.append(cum[-1] + x)
-    return [(x * TRACK_M / total, y * TRACK_M / total) for x, y in raw], [c / total for c in cum]
+    return _along(raw, length)
 
 
-TRACK_XY, TRACK_PCT = _make_track()
+def use_track(name):
+    """Run the fake race on one of TRACKS (module-wide: the race, every PC's view, DEMO_FUEL)."""
+    global TRACK, TRACK_DISPLAY, TRACK_CONFIG, TRACK_PATH, TRACK_ID, TRACK_M, TRACK_XY, TRACK_PCT
+    t = TRACKS[name]
+    TRACK_DISPLAY, TRACK_CONFIG, TRACK_PATH, TRACK_ID = t["display"], t["config"], t["path"], t["id"]
+    TRACK = f"{TRACK_DISPLAY} - {TRACK_CONFIG}"              # as iRacing names it
+    if t.get("file"):
+        with open(os.path.join(HERE, t["file"]), encoding="utf-8") as f:
+            pts = [tuple(p) for p in json.load(f)["points"]]
+        TRACK_XY, TRACK_PCT, TRACK_M = _along(pts + pts[:1])
+    else:
+        TRACK_XY, TRACK_PCT, TRACK_M = _made_up_track(t["len_m"])
+    DEMO_FUEL["tracks"] = {TRACK: dict(DEMO_FPL)}
+
+
+use_track("misano")
 
 
 def track_point(pct):
-    """(x, y, heading) at lap progress pct on the made-up track."""
+    """(x, y, heading) at lap progress pct on the track (x east, y north)."""
     k = min(max(bisect.bisect_right(TRACK_PCT, pct % 1.0) - 1, 0), len(TRACK_PCT) - 2)
     (ax, ay), (bx, by) = TRACK_XY[k], TRACK_XY[k + 1]
     f = (pct % 1.0 - TRACK_PCT[k]) / (TRACK_PCT[k + 1] - TRACK_PCT[k])
@@ -246,9 +273,9 @@ class View:
         team = r.team
         driving = DRIVERS[r.driver][0] == self.uid
         if key == "WeekendInfo":
-            return {"TrackDisplayName": "Misano World Circuit Marco Simoncelli", "TrackConfigName": "Grand Prix",
+            return {"TrackDisplayName": TRACK_DISPLAY, "TrackConfigName": TRACK_CONFIG,
                     "TrackName": TRACK_PATH, "TrackID": TRACK_ID, "TrackNorthOffset": f"{math.pi / 2:.4f} rad",
-                    "TrackLength": "4.23 km", "SubSessionID": 777}
+                    "TrackLength": f"{TRACK_M / 1000:.2f} km", "SubSessionID": 777}
         if key == "SessionInfo":
             return {"Sessions": [{"SessionNum": 0, "SessionType": "Race"}]}
         if key == "DriverInfo":
@@ -413,7 +440,11 @@ def main():
     ap.add_argument("--http", action="store_true", help="fast run, but agents talk to the hub over HTTP")
     ap.add_argument("--field", action="store_true", help="opponents make fuel stops and the agents predict them "
                                                          "(always on with --live)")
+    ap.add_argument("--track", choices=sorted(TRACKS), default="misano",
+                    help="misano: a made-up shape (default); vir: Virginia International Raceway as the agent drew "
+                         "it from a real .ibt, so the Race tab shows iRacing's map of it (the browser needs internet)")
     args = ap.parse_args()
+    use_track(args.track)
     if args.live:
         print(f"open http://localhost:{args.port}/?key=demo  (race runs {args.speed:g}x real time, Ctrl+C to stop)")
     try:

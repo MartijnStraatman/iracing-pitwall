@@ -3,6 +3,7 @@ pit events outside racing, and the real HTTP path."""
 import contextlib
 import io
 import json
+import math
 import os
 import re
 import sys
@@ -93,6 +94,29 @@ class IracingMap(unittest.TestCase):
             hub.cars[hub.race()["session"]].meta.pop("track_id")            # an agent from before
             self.assertIsNone(hub.race()["art"])
             hub.close()
+
+    def test_the_demo_on_vir_draws_vir(self):
+        S.use_track("vir")
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                hub = Hub("k", tmp)
+                drive(S.TeamRace(), hub, until_lap=3)
+                # the folder checked on iRacing's CDN
+                self.assertEqual(hub.race()["art"]["folders"][0], ART_BASE + "tracks_virginia/465-virginia-2022-full/")
+                tm = hub.track_map("virginia 2022 full")
+                self.assertTrue(tm["north"])
+                # the outline the agent drew from the simulated laps is the .ibt's, north up: point i at
+                # lap progress i/500 on both, once their centres are put together: 1.1 m RMS, 2.1 m at most
+                # (the .ibt's own outline was 1.3 m RMS off its GPS)
+                pts, ref = tm["points"], [S.track_point(i / len(tm["points"]))[:2] for i in range(len(tm["points"]))]
+                cx = [sum(p[k] for p in ref) / len(ref) - sum(p[k] for p in pts) / len(pts) for k in (0, 1)]
+                err = [math.hypot(p[0] + cx[0] - r[0], p[1] + cx[1] - r[1]) for p, r in zip(pts, ref)]
+                self.assertLess(math.sqrt(sum(e * e for e in err) / len(err)), 1.5)
+                self.assertLess(max(err), 3.0)
+                hub.close()
+        finally:
+            S.use_track("misano")
+        self.assertEqual((S.TRACK_PATH, S.TRACK_M), ("misano gp", 4226.0))
 
 
 class TeamKey(unittest.TestCase):

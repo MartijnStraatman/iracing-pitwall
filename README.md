@@ -252,6 +252,13 @@ Without `--live` it runs the whole race in a few seconds and checks the hub's la
 fuel against the simulated truth (`--field` adds the opponents); `--http` does the same with
 the agents talking to the hub over HTTP.
 
+Misano's track is a made-up shape there, so the Race tab draws it on its own. To see iRacing's
+own map with the cars on it, run the same race on Virginia International Raceway (the track as
+the agent drew it from a real lap there; the browser loads iRacing's map, so it needs internet):
+```
+uv run simulate_team.py --live --track vir
+```
+
 ```
 uv run simulate_field.py
 ```
