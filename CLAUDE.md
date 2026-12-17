@@ -193,8 +193,12 @@ kubectl apply -k .                                  # cluster, see k8s/README.md
   fits our outline (metres) onto the active layer's ribbon: a depth map
   (distance to the ribbon's edge), then per ½° the scale and shift that put the outline's box on
   the ribbon's, the best 3 refined (turn, scale, shift) for the deepest mean. Refused unless
-  >= 97 % of points are inside and the mean depth >= a quarter of the ribbon's width; then the
-  outline is drawn alone. On VIR's .ibt outline: every point inside, 3.3 of ~4 px deep, 20 ms.
+  >= 97 % of points are on the track (inside the ribbon or within half its width of it) and the
+  mean depth >= a quarter of the ribbon's width; then the outline is drawn alone. On VIR's .ibt
+  outline: every point inside, 3.3 of ~4 px deep, 20 ms. Monza (2026-12-17, the agent's outline from
+  a practice) was refused while it had to be 97 % inside: 91 % were, because the racing line runs
+  along the kerbs (up to 2.7 px out of an 8 px ribbon) and iRacing's ribbon has a gap where the old
+  oval's bridge crosses it; on the track 99 %. A wrong track or a mirrored outline: at most 32 %.
   The layers become one picture in the page's colours (white layers tinted, pit road and
   start/finish their own); the cars move on top. Without internet in the browser it tries again
   after a minute. Logos come straight from iRacing's image server, loaded on the side and shown

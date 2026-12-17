@@ -1038,8 +1038,22 @@ function artFit(L, pts){
     }
     if (b.v > best.v) best = b;
   }
+  // on the track: inside the ribbon or within half its width of it. Our outline is the racing line, which
+  // runs along the kerbs in places, a metre or two off; and iRacing's ribbon has gaps where a bridge crosses
+  // it (Monza: 91 % inside, every point but the 5 under the bridge within 2.7 px of an 8 px ribbon)
+  const r = w / 2, R = Math.ceil(r);
+  const near = (x, y) => {
+    if (depth(x, y) > 0.5) return true;
+    const xi = Math.round(x), yi = Math.round(y);
+    for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
+      const X = xi + dx, Y = yi + dy;
+      if (X >= 0 && Y >= 0 && X < W && Y < H && dx * dx + dy * dy <= r * r && D[Y * W + X] > 0) return true;
+    }
+    return false;
+  };
   const mask = P.map(q => at(best, q)), inside = mask.filter(([x, y]) => depth(x, y) > 0.5).length / m;
-  return {ok: inside >= 0.97 && best.v >= 0.25 * w, inside, depth: best.v, width: w, turn: best.th * 180 / Math.PI,
+  const onTrack = mask.filter(([x, y]) => near(x, y)).length / m;
+  return {ok: onTrack >= 0.97 && best.v >= 0.25 * w, inside, onTrack, depth: best.v, width: w, turn: best.th * 180 / Math.PI,
           tf: {th: best.th, s: best.s, tx: best.tx, ty: best.ty}, art: mask.map(([x, y]) => [vb[0] + x / S, vb[1] + y / S])};
 }
 function artGeom(A, W, Hmax){
