@@ -186,6 +186,7 @@ img.logo.big{width:34px;height:22px;vertical-align:-5px}
 .carcard table td:last-child{text-align:right}
 @media (max-width:560px){.carcard{position:static;width:auto;box-shadow:none;margin-top:8px}}
 @media (max-width:560px){.tabs a{padding:8px 6px}}
+@media (max-width:440px){.tabs{gap:0}.tabs a{padding:8px 3px;font-size:13px}}   /* 7 tabs on one line down to 360 px */
 .dcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:10px}
 .dcard .h{font-weight:650;font-size:15px;display:flex;align-items:center;gap:7px}
 .dcard .h .dot{margin:0}
@@ -199,7 +200,7 @@ img.logo.big{width:34px;height:22px;vertical-align:-5px}
 </head>
 <body>
 <nav id="tabs" class="tabs" style="display:none">
-  <a href="#team" data-tab="team">Team<span class="np"> car</span></a><a href="#race" data-tab="race">Race</a><a href="#field" data-tab="field">Field</a><a href="#report" data-tab="report">Report</a><a href="#drivers" data-tab="drivers">Drivers</a><a href="#fuel" data-tab="fuel">Fuel<span class="np"> data</span></a>
+  <a href="#team" data-tab="team">Team<span class="np"> car</span></a><a href="#race" data-tab="race">Race</a><a href="#field" data-tab="field">Field</a><a href="#report" data-tab="report">Report</a><a href="#drivers" data-tab="drivers">Drivers</a><a href="#sessions" data-tab="sessions">Sessions</a><a href="#fuel" data-tab="fuel">Fuel<span class="np"> data</span></a>
 </nav>
 <div id="app"><div class="banner info">Connecting to the hub…</div></div>
 <script>
@@ -248,7 +249,8 @@ function askKey(){
 
 // ---- tabs: each one polls its own endpoint, only while it is shown (and the page is visible)
 const TABS = {team: {every: 1000, load: loadTeam}, race: {every: 1000, load: loadRace}, field: {every: 2000, load: loadField},
-              report: {every: 10000, load: loadReport}, drivers: {every: 10000, load: loadDrivers}, fuel: {every: 5000, load: loadFuel}};
+              report: {every: 10000, load: loadReport}, drivers: {every: 10000, load: loadDrivers},
+              sessions: {every: 30000, load: loadSessions}, fuel: {every: 5000, load: loadFuel}};
 let tab = "team", gen = 0, timer = null;
 function start(){
   tab = TABS[location.hash.slice(1)] ? location.hash.slice(1) : "team";
@@ -293,7 +295,7 @@ function offline(e){
 let teamData = null, teamAt = 0;
 async function loadTeam(){
   let data;
-  try { data = await (await api("/api/state")).json(); }
+  try { data = await (await api("/api/state" + (pinned && selected ? "?session=" + encodeURIComponent(selected) : ""))).json(); }
   catch (e) { if (offline(e) && teamData) render(teamData); return; }
   teamData = data; teamAt = Date.now();
   render(data);
@@ -332,9 +334,9 @@ function render(data){
   if (!c) { app.innerHTML = connDiv() + landing(cars); bindCars(data, cars); return; }
   const f = freshOf(c), m = c.meta || {};
   const colors = driverColors(c.laps || [], [m.current_driver, ...(c.agents || []).map(a => a.name)]);
-  let h = connDiv();
+  let h = connDiv() + archDiv(pinned && archived && c.key === archived.key);
   if (cars.length > 1) {
-    h += `<div class="cars">` + cars.map(x => `<button data-k="${esc(x.key)}" class="${x.key === selected ? "on" : ""}">#${esc(x.meta.car_number)} ${esc(x.meta.team || "")} · ${esc(x.meta.session_type || "")}${(x.fresh || {}).state === "ended" ? ` <span class="muted">· ended</span>` : ""}</button>`).join("") + `</div>`;
+    h += `<div class="cars">` + cars.map(x => `<button data-k="${esc(x.key)}" class="${x.key === selected ? "on" : ""}">#${esc(x.meta.car_number)} ${esc(x.meta.team || "")} · ${esc(x.meta.session_type || "")}${(x.fresh || {}).state === "ended" ? ` <span class="muted">· ended ${esc(atText(x.fresh.since))}</span>` : ""}</button>`).join("") + `</div>`;
   }
   h += f.state === "ended" ? reviewPart(c, f, cars) : livePart(c, f, colors, data.agent_version);
   h += lapsPart(c, colors);
@@ -355,7 +357,7 @@ function bindCars(data, cars){
 
 function landing(cars){
   let h = `<div class="banner info">Hub is running. Waiting for agents – start <b>agent.py</b> on each teammate's PC and join the session.</div>`;
-  if (!cars.length) return h;
+  if (!cars.length) return h + `<p class="note">Earlier sessions: see <a href="#sessions">Sessions</a>.</p>`;
   const rows = cars.map(x => {
     const f = freshOf(x), m = x.meta || {}, laps = x.laps || [];
     return `<tr><td class="l"><button class="linkbtn" data-k="${esc(x.key)}">${esc(m.session_type || "Session")}</button>
@@ -363,7 +365,7 @@ function landing(cars){
       <td>${laps.length ? laps[laps.length - 1].lap : "–"}</td><td>${(x.stops || []).length}</td><td class="l"><span class="nw">${atText(f.since)}</span><div class="sub">${agoText(f.age)}</div></td></tr>`;
   }).join("");
   return h + `<h2>Recent sessions</h2><div class="card tw"><table class="ov tight"><tr><th class="l">Session</th><th>Laps</th><th>Stops</th><th class="l">Last data</th></tr>${rows}</table>
-    <p class="note">Sessions of the last 12 hours. Their laps and stops stay saved on the hub.</p></div>`;
+    <p class="note">Sessions of the last 12 hours. Earlier ones stay saved on the hub: see <a href="#sessions">Sessions</a>.</p></div>`;
 }
 
 function livePart(c, f, colors, want){
@@ -617,10 +619,10 @@ function bindSessions(sessions){
 }
 function renderField(data){
   if (tab !== "field") return;
-  const v = data.view;
-  let h = connDiv();
+  const v = data.view, arch = !!archived && fieldSel === archived.field;
+  let h = connDiv() + archDiv(arch);
   if (!v) {
-    app.innerHTML = h + `<div class="banner info">No predictions yet. The agents predict the opponents' pit stops once a race session starts (practice too when <b>Track practice</b> is on under <a href="#fuel">Fuel data</a>).</div>`;
+    app.innerHTML = h + (arch ? `<div class="banner info">The opponents' pit stops weren't predicted in this session.</div>` : `<div class="banner info">No predictions yet. The agents predict the opponents' pit stops once a race session starts (practice too when <b>Track practice</b> is on under <a href="#fuel">Fuel data</a>).</div>`);
     return;
   }
   h += sessionButtons(data.sessions, v.session);
@@ -742,7 +744,7 @@ function renderRace(d){
   const m = d.meta || {}, r = d.race || {}, f = raceFresh(d), frozen = f.state === "frozen", race = isRace(d);
   const {rows, classes, cls, shown} = raceRows(d), lead = rows[0];
   // ---- header
-  let h = "";
+  let h = archDiv(!!archived && d.session === archived.key);
   if ((d.sessions || []).length > 1)
     h += `<div class="cars">` + d.sessions.map(x => `<button data-rk="${esc(x.key)}" class="${x.key === d.session ? "on" : ""}">${esc(x.track || "")} · ${esc(x.session_type || "")}${x.state === "ended" ? ` <span class="muted">· ended</span>` : ""}</button>`).join("") + `</div>`;
   h += `<div class="top"><span class="team">${esc(m.track || "Race")}</span><span class="sub">${esc(m.session_type || "")} · ${plural(rows.length, "car")}${classes.length > 1 ? ` · ${plural(classes.length, "class", "classes")}` : ""}</span>
@@ -750,7 +752,8 @@ function renderRace(d){
       ${r.time_remain != null && f.state !== "ended" ? `<span><span class="sub">time left</span> <span class="big">${clock(r.time_remain)}</span></span>` : ""}
       ${race && lead && lead.prog != null ? `<span><span class="sub">leader ${f.state === "ended" ? "finished" : "on"} lap</span> <span class="big">${f.state === "ended" ? lead.laps : lapOf(lead.prog)}</span></span>` : ""}
     </span>${dot(f)}</span></div>`;
-  if (!d.has_board) h += `<div class="banner warn">No positions from the agents yet. If the session is running, the agents need the update with the Race tab: on each teammate's PC stop the agent (Ctrl+C), run <code>git pull</code> in the iracing-pitwall folder and start it again.</div>`;
+  if (!d.has_board && f.state === "ended") h += `<div class="banner info">No leaderboard for this session: the agents didn't send every car's positions yet then.</div>`;
+  else if (!d.has_board) h += `<div class="banner warn">No positions from the agents yet. If the session is running, the agents need the update with the Race tab: on each teammate's PC stop the agent (Ctrl+C), run <code>git pull</code> in the iracing-pitwall folder and start it again.</div>`;
   else if (frozen) h += `<div class="banner">${hubDown ? `Greyed out: the last leaderboard the hub sent, from ${atText(f.since, true)} (${agoText(f.age)}).`
     : `No data from any teammate since ${atText(f.since, true)} (${agoText(f.age)}). Are the agents running and is iRacing open? Greyed out: the last positions.`}</div>`;
   else if (f.state === "ended") h += `<div class="banner info">Session over: the last positions the agents sent, ${atText(f.since)}.</div>`;
@@ -1122,6 +1125,53 @@ window.addEventListener("resize", () => { if (tab === "race" && raceData && race
 
 // ---- Drivers tab: the team's drivers over every session on the hub (teamcore.driver_stats);
 // driver colours in the order of their laps, the same all over the tab
+// ---- Sessions tab: every session on the hub (the other tabs list the last 12 hours). Opening one
+// points Team car, Race, Field and Report at it, with a banner on each to get back to now.
+let archived = null, sessData = null;            // archived: {key, field, label} of the session opened
+const fieldKeyOf = key => String(key).split("_").slice(0, 2).join("_");    // its opponents' session
+const sessLabel = (type, track, when) => `${type || "Session"} at ${track || "?"}, ${atText(when)}`;
+const openBtn = (key, type, track, when, text, to = "team") =>
+  `<button class="linkbtn" data-open="${esc(key)}" data-to="${to}" data-label="${esc(sessLabel(type, track, when))}">${esc(text)}</button>`;
+function openSession(key, label, to){
+  archived = {key, field: fieldKeyOf(key), label};
+  selected = key; pinned = true; fieldSel = archived.field; reportEtag = null;
+  if (location.hash === "#" + to) start(); else location.hash = "#" + to;
+}
+const archDiv = on => on ? `<div class="banner info">You're looking at an earlier session: ${esc(archived.label)}.
+  <button class="linkbtn" id="backnow">Back to now</button> · <a href="#sessions">All sessions</a></div>` : "";
+app.addEventListener("click", e => {
+  if (e.target.closest("#backnow")) { archived = null; selected = null; pinned = false; fieldSel = null; reportEtag = null; restart(); return; }
+  const o = e.target.closest("[data-open]");
+  if (o) openSession(o.dataset.open, o.dataset.label, o.dataset.to || "team");
+});
+async function loadSessions(){
+  let d;
+  try { d = await (await api("/api/sessions", {}, 10000)).json(); }
+  catch (e) { if (offline(e) && sessData) renderSessions(sessData); return; }
+  sessData = d;
+  renderSessions(d);
+}
+function renderSessions(d){
+  if (tab !== "sessions") return;
+  const ss = d.sessions || [];
+  let h = connDiv() + `<div class="top"><span class="team">Sessions</span><span class="sub">${plural(ss.length, "session")} on the hub, newest first</span></div>`;
+  if (!ss.length) { app.innerHTML = h + `<div class="banner info">No sessions on the hub yet: they appear here once a teammate has driven a lap.</div>`; return; }
+  const rows = ss.map(x => {
+    const live = x.state === "live" ? ` <span class="live"><i></i>live</span>` : x.state === "frozen" ? ` <span class="live stale"><i></i>no data</span>` : "";
+    const links = [openBtn(x.key, x.session_type, x.track, x.when, "Race", "race"), x.field ? openBtn(x.key, x.session_type, x.track, x.when, "Report", "report") : ""].filter(Boolean).join(" · ");
+    const drv = (x.drivers || []).join(", ");
+    return `<tr><td class="l">${openBtn(x.key, x.session_type, x.track, x.when, x.session_type || "Session")}${live}
+        <div class="sub">${esc(x.track || "")}</div>
+        <div class="sub">${esc([atText(x.when), `#${x.num ?? "?"} ${x.car || ""}`.trim()].join(" · "))}</div>
+        <div class="sub po">${esc([drv, plural(x.stops, "stop"), x.best ? "best " + lapTime(x.best) : ""].filter(Boolean).join(" · "))}</div>
+        <div class="sub">${links}</div></td>
+      <td class="l np">${esc(drv || "–")}</td><td>${x.laps}</td><td class="np">${x.stops}</td><td class="np">${lapTime(x.best)}</td></tr>`;
+  }).join("");
+  h += `<div class="card tw"><table class="ov tight"><tr><th class="l">Session</th><th class="l np">Drivers</th><th>Laps</th><th class="np">Stops</th><th class="np">Best lap</th></tr>${rows}</table>
+    <p class="note">Open a session to see it in Team car, Race, Field and Report; <i>Back to now</i> on any of them returns to the current session. Best lap: the team's fastest lap without pit lane or caution.</p></div>`;
+  app.innerHTML = h;
+}
+
 let drvData = null, drvSig = "", drvKind = "race", drvAll = false, drvW = 0;
 try { drvKind = sessionStorage.getItem("teamdash.drvkind") || "race"; } catch (e) {}
 async function loadDrivers(){
@@ -1166,7 +1216,7 @@ function renderDrivers(d){
   // ---- per race, newest first
   const races = drvAll ? d.races : d.races.slice(0, 10);
   h += `<h2>Per ${what}</h2><div class="tcards">` + races.map(r => `<section class="card trk"><div class="h3">${esc(r.track)}</div>
-      <div class="sub">${esc([atText(r.when), r.session_type, r.car, plural(r.laps, "lap")].filter(Boolean).join(" · "))}</div>
+      <div class="sub">${esc([atText(r.when), r.session_type, r.car, plural(r.laps, "lap")].filter(Boolean).join(" · "))} · ${openBtn(r.key, r.session_type, r.track, r.when, "open")}</div>
       <div class="tw"><table class="ov tight"><tr><th class="l">Driver</th><th>Laps</th><th>Fastest</th><th>Average</th></tr>`
       + r.drivers.map(x => `<tr><td class="l">${carLabel(colors[x.driver], x.driver)}</td><td>${x.laps}</td><td>${x.best === r.fastest ? `<b>${lapTime(x.best)}</b>` : lapTime(x.best)}</td><td>${lapTime(x.avg)}</td></tr>`).join("")
       + `</table></div></section>`).join("")
@@ -1214,7 +1264,9 @@ async function loadReport(){
     if (r.status === 304) { if (!document.getElementById("report")) renderReport(reportData); return; }
     if (r.status === 404) {
       reportEtag = null;
-      if (tab === "report") app.innerHTML = `<div class="banner info">No predictions yet: the report fills in during the race.</div>`;
+      const arch = !!archived && fieldSel === archived.field;
+      if (tab === "report") app.innerHTML = archDiv(arch) + (arch ? `<div class="banner info">No report for this session: the opponents' pit stops weren't predicted.</div>`
+        : `<div class="banner info">No predictions yet: the report fills in during the race.</div>`);
       return;
     }
     reportData = await r.json();
@@ -1230,7 +1282,7 @@ function renderReport(d){
   if (!d || tab !== "report") return;
   reportW = chartW(1000);
   const s = d.summary || {}, fin = d.final || {};
-  let h = `<div id="conn" class="banner" style="display:none"></div><div id="report">`;
+  let h = `<div id="conn" class="banner" style="display:none"></div>${archDiv(!!archived && fieldSel === archived.field)}<div id="report">`;
   h += `<div class="top"><span class="team">Pit prediction report</span><span class="sub">${esc(d.track || "")} · ${esc(d.session_type || "")} · ${d.counts.cars} cars · ${d.counts.stops} stops · ${d.counts.preds} predictions · from ${esc(d.source || "–")}'s PC</span>
     <span class="right"><span class="sub">${d.race_over ? "final" : "race running: updates every 10 s"}</span></span></div>`;
   h += `<div class="tiles t2">${tile("Fuel stops: mean error", s.mae != null ? `${f1(s.mae, 2)} <small>laps</small>` : "–", `${s.n || 0} predictions scored`)}${tile("Bias", s.bias != null ? `${sgn(s.bias)} <small>laps</small>` : "–", "+ = cars stop earlier than predicted")}${tile("Exact lap", pct(s.exact_lap), "")}${tile("Within ±1 lap", pct(s.within_1), "")}${tile("Final stops in the window", pct(fin.in_window), `${fin.n || 0} predictions`)}</div>`;

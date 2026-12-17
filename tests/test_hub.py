@@ -237,6 +237,43 @@ class SessionList(unittest.TestCase):
             self.assertEqual(keys(now + 13 * 3600), [])                  # no fallback to an old session
             hub.close()
 
+    def test_every_session_is_in_the_sessions_tab(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            hub = Hub("k", tmp)
+            now = time.time()
+            test_drive = dict(snap(10.0, session_type="Offline Testing"), sub=7)
+            hub.push([test_drive])                                    # never a lap
+            race = snap(10.0, {"finish_in_s": 3000.0})
+            pit = {**race, "type": "pit", "phase": "in", "t": 99.6, "progress": 0.9, "driver": "Jim"}
+            hub.push([race, {**race, "type": "lap", "lap": 1, "driver": "Jim", "lap_time": 96.0, "t": 106.0},
+                      {**race, "type": "lap", "lap": 2, "driver": "Bas", "lap_time": 95.5, "t": 201.5}, pit])
+            later = now + 13 * 3600                                    # gone from the Team car tab
+            self.assertEqual(hub.state(later)["cars"], [])
+            listed = hub.sessions(later)["sessions"]
+            self.assertEqual([s["key"] for s in listed], ["1_0_10"])  # not the lapless test drive
+            s = listed[0]
+            self.assertEqual((s["session_type"], s["laps"], s["stops"], s["drivers"], s["best"], s["recent"], s["state"]),
+                             ("Race", 2, 1, ["Jim", "Bas"], 95.5, False, "ended"))
+            self.assertIsNone(s["field"])                              # the agents predicted no opponents
+            self.assertTrue(hub.sessions(now + 60)["sessions"][0]["recent"])
+            # opened from there: the Team car tab gets it as one more session
+            self.assertEqual([c["key"] for c in hub.state(later, session="1_0_10")["cars"]], ["1_0_10"])
+            self.assertEqual(hub.state(later, session="9_9_9")["cars"], [])
+            self.assertEqual([c["key"] for c in hub.state(now + 60, session="1_0_10")["cars"]], ["1_0_10", "7_0_10"])
+            srv, base = start_server(hub)
+            try:
+                self.assertEqual(status(base + "/api/sessions"), 401)
+                req = urllib.request.Request(base + "/api/state?session=1_0_10", headers={"X-Team-Key": "k"})
+                with urllib.request.urlopen(req, timeout=3) as r:
+                    self.assertIn("1_0_10", [c["key"] for c in json.loads(r.read())["cars"]])
+                req = urllib.request.Request(base + "/api/sessions", headers={"X-Team-Key": "k"})
+                with urllib.request.urlopen(req, timeout=3) as r:
+                    self.assertEqual([s["key"] for s in json.loads(r.read())["sessions"]], ["1_0_10", "7_0_10"])
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                hub.close()
+
 
 class DriverPcDropsOut(unittest.TestCase):
     def test_plan_continues_on_an_estimate(self):

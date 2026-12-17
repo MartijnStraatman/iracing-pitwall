@@ -218,6 +218,10 @@ picture (one that saw the green flag); when that PC goes quiet, it switches to a
   included): a card per driver (laps, races, time driven, stints, team's fastest lap,
   incidents), each driver's best and average lap per track side by side with the gaps and
   every green lap as a dot, and per race each driver's laps, fastest and average lap.
+- **Sessions** tab: every session on the hub, newest first (the other tabs list only the last
+  12 hours): when, where, car, drivers, laps, stops and best lap. Open one (or *open* on a race
+  in the Drivers tab) to see it in Team car, Race, Field and Report as it ended; a banner on
+  each says it's an earlier session, with *Back to now*.
 - **Fuel data** tab: add fuel per lap by picking a track and a car (see *Race day*); a card per
   track with each car's fuel per lap, tank and laps per tank (change a number in place, × to
   remove it); the tanks per car model (tank, usable, fill rate); and the

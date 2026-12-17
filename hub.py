@@ -132,14 +132,19 @@ class Hub:
             self.files.clear()
             self.field.close()
 
-    def state(self, now=None):
+    def state(self, now=None, session=None):
         """The dashboard's sessions, newest first: active in the last RECENT_S, at most MAX_CARS,
         without the ones that ended without a lap (a test drive, also one that only drove into
         the pits: a stop alone is nothing to review). Older sessions are not shown: an empty
-        list means the dashboard waits for the agents."""
+        list means the dashboard waits for the agents. `session`: one more, last, picked from
+        the Sessions tab (any session on the hub)."""
         now = time.time() if now is None else now
         with self.lock:
-            views = [c.view(now) for c in self._shown(now)]
+            shown = self._shown(now)
+            extra = self.cars.get(session) if session else None
+            if extra is not None and extra not in shown:
+                shown.append(extra)
+            views = [c.view(now) for c in shown]
             for v in views:
                 sub, num, _ = v["key"].split("_")
                 fs = self.field.get(f"{sub}_{num}")
@@ -154,6 +159,31 @@ class Hub:
             if c.laps or c.freshness(now)["state"] != "ended":
                 show.append(c)
         return show
+
+    def sessions(self, now=None):
+        """The Sessions tab: every session on the hub, newest first, but the ones that ended without
+        a lap: what, where and when, laps, stops, drivers, best lap, and the key of its opponents'
+        session (Field and Report) if the agents predicted one."""
+        now = time.time() if now is None else now
+        with self.lock:
+            out, recent = [], self._shown(now)
+            for c in sorted(self.cars.values(), key=lambda c: -c.updated):
+                f = c.freshness(now)
+                if not c.laps and f["state"] == "ended":
+                    continue
+                laps, m = c.lap_list(), c.meta
+                drivers = []
+                for lap in laps:
+                    if lap.get("driver") and lap["driver"] not in drivers:
+                        drivers.append(lap["driver"])
+                sub, num, _ = c.key.split("_")
+                fs = self.field.get(f"{sub}_{num}")
+                out.append({"key": c.key, "session_type": m.get("session_type"), "track": m.get("track"),
+                            "car": m.get("car_name"), "team": m.get("team"), "num": m.get("car_number"),
+                            "when": c.race_wall or c.updated, "state": f["state"], "recent": c in recent,
+                            "laps": len(laps), "stops": len(c.stops), "drivers": drivers, "best": TeamCar._best(laps),
+                            "field": fs.key if fs else None})
+        return {"server_time": now, "sessions": out}
 
     # ---- the Race tab and the Drivers tab ------------------------------------
     def race(self, session=None, now=None):
@@ -356,7 +386,9 @@ def make_handler(hub: Hub):
             if not self._authorized():
                 return self._send(401, '{"error": "wrong or missing team key"}')
             if path == "/api/state":
-                return self._json(200, hub.state())
+                return self._json(200, hub.state(session=q.get("session")))
+            if path == "/api/sessions":
+                return self._json(200, hub.sessions())
             if path == "/api/field":
                 return self._json(200, hub.field_state(q.get("session")))
             if path == "/api/field/report":
