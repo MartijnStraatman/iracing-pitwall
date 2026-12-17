@@ -185,7 +185,9 @@ kubectl apply -k .                                  # cluster, see k8s/README.md
   The layers become one picture in the page's colours (white layers tinted, pit road and
   start/finish their own); the cars move on top. Without internet in the browser it tries again
   after a minute. Logos come straight from iRacing's image server, loaded on the side and shown
-  once whole (some are MB-sized). Checked in Chrome and WebKit.
+  once whole (some are MB-sized). iRacing's SVGs have only a viewBox: the page writes its width and height
+  into each before drawing, else Firefox draws them wrong into the canvas and the fit fails. Checked in
+  Chrome, WebKit and Firefox.
 - Pit menu check (2026-12-16): the app only reads the pit menu, never sets it (the crew chief
   does; setting it from the agent comes after the first live race). `plan()["pit_menu"]` compares
   it with the next stop: *low* under the advice − 1 L, *high* over it + one lap of fuel (≥ 3 L,

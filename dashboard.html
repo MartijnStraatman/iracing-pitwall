@@ -901,9 +901,15 @@ function artLoad(art){
 async function artLoadNow(art){
   // the first folder that has the track (iRacing answers 403 for one that doesn't); null if none does
   const get = async url => { const r = await fetch(url, {mode: "cors", cache: "force-cache"}); return r.ok ? r.text() : null; };
+  const sized = txt => {                         // iRacing's have only a viewBox: Firefox then draws them wrong
+    const tag = /<svg\b[^>]*>/.exec(txt);        // into a canvas (so the outline didn't fit), with a size it doesn't
+    if (!tag || /\swidth=/.test(tag[0])) return txt;
+    const m = /viewBox="\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/.exec(tag[0]);
+    return m ? txt.replace(/<svg\b/, `<svg width="${m[1]}" height="${m[2]}"`) : txt;
+  };
   const svgImg = async txt => {                  // from a blob: the page's own, so a canvas can read it
     const im = new Image();
-    im.src = URL.createObjectURL(new Blob([txt], {type: "image/svg+xml"}));
+    im.src = URL.createObjectURL(new Blob([sized(txt)], {type: "image/svg+xml"}));
     await im.decode();
     return im;
   };
