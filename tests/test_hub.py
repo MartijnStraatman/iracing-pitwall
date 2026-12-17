@@ -52,35 +52,30 @@ def status(url, key=None, data=None):
         return e.code
 
 
-class ConfigMapFiles(unittest.TestCase):
-    """The hub's files go into a ConfigMap (kustomization.yaml): YAML refuses some characters, and
-    the build then fails in the cluster only (U+FFFF in dashboard.html did, 2026-12-16)."""
+class ImageFiles(unittest.TestCase):
+    """The hub runs from its image (Dockerfile): every module of ours it imports must be copied in,
+    and the agent's files too (hashed by the hub: which agents are out of date)."""
 
-    # YAML 1.2 printable: tab, LF, CR, x20-x7E, x85, xA0-xD7FF, xE000-xFFFD, x10000-x10FFFF
-    NOT_YAML = re.compile("[^\t\n\r\x20-\x7e\x85%s-%s%s-%s%s-%s]" % tuple(
-        chr(c) for c in (0xA0, 0xD7FF, 0xE000, 0xFFFD, 0x10000, 0x10FFFF)))
-
-    def test_files_are_valid_yaml_text(self):
+    def test_the_image_has_every_file_the_hub_needs(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        with open(os.path.join(root, "kustomization.yaml"), encoding="utf-8") as f:
-            text = f.read()
-        files = re.findall(r"^ +- (\S+\.(?:py|html|json))\b", text.split("configMapGenerator:", 1)[1], re.M)
-        self.assertIn("hub.py", files)
-        self.assertIn("dashboard.html", files)
-        self.assertIn("iracing_catalog.json", files)
-        for name in hubmod.AGENT_FILES:              # hashed by the hub: which agents are out of date
+        with open(os.path.join(root, "Dockerfile"), encoding="utf-8") as f:
+            text = f.read().replace("\\\n", " ")
+        files = [w for line in re.findall(r"^COPY (.+)$", text, re.M) for w in line.split()[:-1]]
+        for name in ("hub.py", "dashboard.html", "iracing_catalog.json", *hubmod.AGENT_FILES):
             self.assertIn(name, files)
-        for name in files:                           # every module of ours the hub imports is there too
-            if name.endswith(".py") and name not in hubmod.AGENT_FILES:
-                with open(os.path.join(root, name), encoding="utf-8") as f:
-                    for mod in re.findall(r"^(?:from|import) (\w+)", f.read(), re.M):
-                        if os.path.exists(os.path.join(root, mod + ".py")):
-                            self.assertIn(mod + ".py", files, f"{name} imports {mod}")
-        for name in files:
+        todo, seen = ["hub.py"], set()
+        while todo:                                  # hub.py and what it imports, and so on
+            name = todo.pop()
+            if name in seen:
+                continue
+            seen.add(name)
+            self.assertIn(name, files, "the hub needs it")
             with open(os.path.join(root, name), encoding="utf-8") as f:
-                for n, line in enumerate(f, 1):
-                    bad = self.NOT_YAML.search(line)
-                    self.assertIsNone(bad, f"{name}:{n}: {bad and repr(bad.group())} is not allowed in YAML")
+                for mod in re.findall(r"^\s*(?:from|import) (\w+)", f.read(), re.M):
+                    if os.path.exists(os.path.join(root, mod + ".py")):
+                        todo.append(mod + ".py")
+        for d in re.findall(r"(\w+)/", " ".join(files)):
+            self.assertTrue(os.path.isdir(os.path.join(root, d)), d)
 
 
 class IracingMap(unittest.TestCase):

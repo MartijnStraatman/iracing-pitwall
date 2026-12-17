@@ -27,7 +27,8 @@ The hub is meant to run on a home-lab Kubernetes cluster (3× NUC, Talos Linux) 
 | `simulate_team.py` | Deterministic fake 3 h Misano race (seed 3): two drivers swapping at every stop, collision on lap 15 (+5 % fuel), a caution. Drives real `TeamAgent`s through a fake irsdk view per teammate. `--live` serves the dashboard (with the field), `--http` goes through `HubClient`, `--field` adds four opponents that make fuel stops (one car model without fuel data) and `FieldWatcher`s. A made-up track shape (`track_point`) gives the driving PC `VelocityX`/`Yaw` for the outline. `--track vir` (`use_track`): the same race on VIR (path `virginia 2022 full`, ID 465), shaped by `simulate_vir.json` (the outline the agent drew from a real .ibt), so the Race tab shows iRacing's map with the cars on it; the agent's outline from the simulated laps is the .ibt's within 1.1 m RMS. |
 | `simulate_field.py` | pitpredict's `simulate.py` FakeIR (110-min multiclass race, seed 7, practice and qualifying first) through `FieldWatcher` and the hub. |
 | `tests/` | `unittest` suite on top of the simulators (full race vs truth, fuel plan, key, logins and teams over HTTP (`Logins`), restart, PC drop-out, pit-event gating, HTTP path; `test_accounts.py`: passwords, links, idle logins, the hub key, who may reset whom, team 1's old data; `test_laps.py`: lap validation, store, compare on made-up laps with known brake points and speeds, endpoints; `test_field.py`: parity with a plain pitcore loop, report, two agents, primary failover, fuel data during the race, endpoints). |
-| `kustomization.yaml`, `k8s/` | Kubernetes deployment: kustomize-generated ConfigMap with the hub's files (`hub.py`, `accounts.py`, `teamcore.py`, `fieldstore.py`, `fieldreport.py`, `board.py`, `laps.py`, `pitcore.py`, `dashboard.html`, the catalog and the agent's files), stock `python:3.13-slim`, PVC, Service; `k8s/ingress.yaml` (applied on its own, not in the kustomization) puts it on the tailnet as the HTTPS device `teamdash-hub` (Tailscale Ingress). Runbook: `k8s/README.md`. |
+| `Dockerfile`, `.github/workflows/image.yml` | The hub's image (decided 2026-12-18: the whole app in an image, no ConfigMap): `python:3.13-slim` + `cryptography` (web push), the hub's modules, the dashboard, the catalog and the agent's files (hashed: `agent_version`), user 65534. CI on every push to main: the tests (`uv run --group hub`), build, a smoke test, push `ghcr.io/martijnstraatman/iracing-pitwall:<commit>` and `:main`. |
+| `kustomization.yaml`, `k8s/` | Kubernetes deployment: the image (`images:` tag `main`; Flux on the home-lab sets the pinned commit's), optional Secret `teamdash-mail` as env (`TEAMDASH_SMTP_*`, `TEAMDASH_MAIL_FROM`), PVC, Service; `k8s/ingress.yaml` (applied on its own, not in the kustomization) puts it on the tailnet as the HTTPS device `teamdash-hub` (Tailscale Ingress). Runbook: `k8s/README.md`. |
 | `RACE_DAY.md` | The team's checklist: rehearsal, before the start, during the race, when something breaks. |
 
 ## Commands
@@ -240,8 +241,9 @@ kubectl apply -k .                                  # cluster, see k8s/README.md
 
 - Python ≥ 3.10: no 3.12-only syntax (e.g. nested same-quote f-strings). `hub.py`,
   `accounts.py`, `teamcore.py`, `fieldstore.py`, `fieldreport.py` and `pitcore.py` stay stdlib-only (pitcore
-  imports PyYAML only in `Config.load`); the agent needs only `pyirsdk`. A new hub module goes
-  into the configMapGenerator in `kustomization.yaml`.
+  imports PyYAML only in `Config.load`); the agent needs only `pyirsdk`. The hub's one
+  dependency (`cryptography`, web push) is in the image and the `hub` dependency group. A new
+  hub module goes into the Dockerfile's COPY (`tests/test_hub.py` `ImageFiles` checks).
 - `pitcore.py` stays as close to pitpredict's as possible, so fixes can be carried both ways;
   `tests/test_field.py` checks that the hub stores exactly what a plain pitcore loop logs.
 - Keep the simulator deterministic; tests assert against its truth (`race.truth_laps`,

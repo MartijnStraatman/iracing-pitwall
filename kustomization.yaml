@@ -7,20 +7,8 @@ resources:
   - k8s/pvc.yaml
   - k8s/deployment.yaml
   - k8s/service.yaml
-configMapGenerator:
-  # The hub's code goes into a ConfigMap, so no image needs to be built or pushed.
-  # Every change gets a new name suffix, which restarts the hub with the new code.
-  - name: teamdash-app
-    files:
-      - hub.py
-      - teamcore.py
-      - fieldstore.py
-      - fieldreport.py
-      - board.py
-      - laps.py                       # laps from .ibt files (Compare laps)
-      - accounts.py                   # users, teams, agent keys (sqlite, in /data)
-      - pitcore.py
-      - dashboard.html
-      - iracing_catalog.json          # iRacing's cars and tracks (make_catalog.py)
-      - agent.py                      # not run by the hub: hashed, so it can tell which agents
-      - fieldwatch.py                 # are out of date (hub.agent_version)
+images:
+  # The hub's image (Dockerfile, built by .github/workflows/image.yml). Flux on the home-lab
+  # cluster sets the tag to the commit it applies; by hand, pick a commit's tag or main.
+  - name: ghcr.io/martijnstraatman/iracing-pitwall
+    newTag: main

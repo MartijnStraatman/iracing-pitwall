@@ -1,0 +1,5 @@
+*
+!*.py
+!dashboard.html
+!iracing_catalog.json
+!static/

@@ -21,10 +21,10 @@ What's here:
 
 | file | |
 |---|---|
-| `../kustomization.yaml` | puts it together; turns the hub's files (`hub.py`, `teamcore.py`, `fieldstore.py`, `fieldreport.py`, `pitcore.py`, `dashboard.html`) into a ConfigMap (no image to build) |
+| `../kustomization.yaml` | puts it together; the hub's image `ghcr.io/martijnstraatman/iracing-pitwall` (built by GitHub Actions for every commit on main, `../Dockerfile`) with the tag `main`, or set a commit's |
 | `namespace.yaml` | namespace `teamdash`, Pod Security `restricted` |
 | `pvc.yaml` | 1 Gi volume for the saved laps, stops, predictions and fuel data (default StorageClass) |
-| `deployment.yaml` | one hub pod, stock `python:3.13-slim`, non-root, read-only root filesystem |
+| `deployment.yaml` | one hub pod from the image, non-root, read-only root filesystem; the mail account from the optional Secret `teamdash-mail` |
 | `service.yaml` | Service on port 8765, inside the cluster |
 | `ingress.yaml` | Tailscale Ingress: the device `teamdash-hub` with HTTPS. Not in `kustomization.yaml`: applied on its own (step 2) |
 
@@ -117,7 +117,7 @@ grant to `tag:k8s` port 443.
 | task | how |
 |---|---|
 | logs | `kubectl -n teamdash logs deploy/teamdash-hub -f` |
-| new version of the code | `git pull`, `kubectl apply -k .` – the new ConfigMap restarts the hub. Not during a race. |
+| new version of the code | set the commit's tag in `kustomization.yaml` (`images:`; its image is on ghcr.io once the commit's GitHub Actions run is green), `kubectl apply -k .` restarts the hub. Not during a race. |
 | hub settings (`--reserve`, `--margin`, `--pit-loss`) | add them to `command` in `deployment.yaml`, `kubectl apply -k .` |
 | new team key | `kubectl -n teamdash delete secret teamdash-key`, create it again (step 2), `kubectl -n teamdash rollout restart deploy/teamdash-hub` |
 | race data to your PC | `kubectl -n teamdash get pods` (pod name), then `kubectl -n teamdash cp <pod>:/data ./hub_data` |

@@ -1,0 +1,18 @@
+# The hub as one image: hub.py and its modules, the dashboard, iRacing's catalog and the agent's
+# files (hashed, so the hub can tell which agents are out of date; never run here). Built and
+# pushed for every commit on main by .github/workflows/image.yml:
+#   ghcr.io/martijnstraatman/iracing-pitwall:<commit>   (and :main)
+FROM python:3.13-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+# web push needs it (VAPID signatures, the payload's encryption); everything else is stdlib
+RUN pip install --no-cache-dir "cryptography==51.0.1"
+
+WORKDIR /app
+COPY hub.py accounts.py teamcore.py fieldstore.py fieldreport.py board.py laps.py pitcore.py \
+     dashboard.html iracing_catalog.json agent.py fieldwatch.py ./
+
+USER 65534:65534
+EXPOSE 8765
+ENTRYPOINT ["python", "/app/hub.py"]
+CMD ["--port", "8765", "--data", "/data"]
