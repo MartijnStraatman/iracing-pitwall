@@ -768,8 +768,25 @@ function logoImg(url, cls = ""){
   }
   return logoState[url] ? `<img class="logo ${cls}" src="${esc(url)}" alt="">` : "";
 }
+// a class colour that's white, grey or missing (iRacing gives a one-class session white) is hard to see on
+// iRacing's track, tinted light grey in dark mode: it becomes a bright one no other class has
+const RACE_BRIGHT = ["#ffc400", "#00c8ff", "#ff5fa2", "#5ce65c"];
+const rgbOf = c => { const m = /^#?([0-9a-f]{6})$/i.exec(String(c || "").trim()); if (!m) return null;
+  const n = parseInt(m[1], 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
+function raceColors(rows){
+  const dull = c => { const v = rgbOf(c); return !v || Math.max(...v) - Math.min(...v) < 60; };
+  const used = [...new Set(rows.map(r => r.color).filter(c => !dull(c)))].map(rgbOf), map = {};
+  for (const c of new Set(rows.map(r => r.color || ""))) {
+    if (!dull(c)) continue;
+    const far = RACE_BRIGHT.find(b => { const v = rgbOf(b); return used.every(u => Math.hypot(u[0] - v[0], u[1] - v[1], u[2] - v[2]) > 120); });
+    map[c] = far || RACE_BRIGHT[0];
+    used.push(rgbOf(map[c]));
+  }
+  for (const r of rows) if ((r.color || "") in map) r.color = map[r.color || ""];
+}
 function raceRows(d){
   const rows = d.rows || [], us = rows.find(r => r.us);
+  raceColors(rows);
   const classes = [...new Set(rows.map(r => r.cls).filter(Boolean))];
   const cls = classes.length > 1 && raceClass !== "all" && us ? us.cls : null;      // our class by default
   return {rows, classes, cls, shown: cls ? rows.filter(r => r.cls === cls) : rows};
@@ -889,9 +906,11 @@ function raceMapDraw(d, rows, cls, f){
     const sig = [color, pit, r.us, r.num].join("|");
     if (sig !== o.sig) {
       o.sig = sig;
-      o.el.innerHTML = `<circle r="13" fill="transparent"/><circle class="ring" r="${r.us ? 11 : 9.5}"/>`
-        + `<circle r="${r.us ? 7 : 5.5}" fill="${pit ? "var(--surface-1)" : color}" stroke="${pit ? color : "var(--text-muted)"}" stroke-width="${pit ? 2.4 : 1}"/>`
-        + (r.us ? `<text x="13" y="4">#${esc(r.num ?? "")}</text>` : "");
+      const R = (r.us ? 7 : 5.5) + (raceW >= 600 ? 1 : 0);
+      o.el.innerHTML = `<circle r="14" fill="transparent"/><circle class="ring" r="${R + 4}"/>`
+        + `<circle r="${R + 1.5}" fill="var(--surface-1)"/>`
+        + `<circle r="${R}" fill="${pit ? "var(--surface-1)" : color}" stroke="${pit ? color : "none"}" stroke-width="2.4"/>`
+        + (r.us ? `<text x="${R + 6}" y="4">#${esc(r.num ?? "")}</text>` : "");
     }
     o.el.setAttribute("class", `cd${r.us ? " us" : ""}${cls && r.cls !== cls ? " dim" : ""}`);
     o.row = r;
