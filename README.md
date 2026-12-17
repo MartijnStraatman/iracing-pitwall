@@ -213,7 +213,9 @@ picture (one that saw the green flag); when that PC goes quiet, it switches to a
   the cars by their lap progress. The hub keeps the outline for next time. iRacing's map and
   the logos come from iRacing's public servers straight to the browser (no login; the hub
   needs no internet). Without iRacing's map (none for the track, or the outline doesn't fit
-  it) the dashboard draws the agent's outline, north up.
+  it) the dashboard draws the agent's outline, north up. On a wide screen the map takes most of
+  the room, beside a compact leaderboard; *Smaller map* (under the map) gives the board its
+  full width back, and the browser remembers it.
 - **Drivers** tab (every 10 s): every team race on the hub (or every session, practice
   included): a card per driver (laps, races, time driven, stints, team's fastest lap,
   incidents), each driver's best and average lap per track side by side with the gaps and
