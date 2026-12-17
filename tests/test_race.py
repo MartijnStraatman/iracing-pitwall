@@ -117,6 +117,8 @@ class RaceTab(unittest.TestCase):
         for row in race["drivers"]:
             self.assertAlmostEqual(row["best"], min(truth[row["driver"]]), places=2)
         self.assertEqual(race["fastest"], min(r["best"] for r in race["drivers"]))
+        quickest = min(truth, key=lambda k: min(truth[k]))
+        self.assertEqual({x["driver"]: x["fastest_in"] for x in d["drivers"]}, {k: int(k == quickest) for k in truth})
         track = d["tracks"][0]
         self.assertEqual(track["drivers"][0]["gap_best"], 0.0)
         self.assertGreater(track["drivers"][1]["gap_best"], 0.0)

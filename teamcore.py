@@ -457,7 +457,8 @@ class TeamCar:
 
 def driver_stats(cars, kind="race"):
     """The Drivers tab, over every team session on the hub (`kind` "race": race sessions only, or
-    "all"): per driver the totals; per race each driver's laps, fastest and average lap; per track
+    "all"): per driver the totals (with `fastest_in`: sessions in which they set the team's
+    fastest lap); per race each driver's laps, fastest and average lap; per track
     (and car) everyone's best and average side by side. Averages use green laps (lap_list)."""
     races, totals, tracks = [], {}, {}
     for c in cars:
@@ -478,7 +479,8 @@ def driver_stats(cars, kind="race"):
             best = TeamCar._best(dl)
             rows.append({"driver": d, "laps": len(dl), "best": best,
                          "avg": round(statistics.mean(green), 3) if green else None, "green_laps": len(green)})
-            t = totals.setdefault(d, {"driver": d, "races": 0, "laps": 0, "time_s": 0.0, "stints": 0, "incidents": 0})
+            t = totals.setdefault(d, {"driver": d, "races": 0, "laps": 0, "time_s": 0.0, "stints": 0, "incidents": 0,
+                                      "fastest_in": 0})
             t["races"] += 1
             t["laps"] += len(dl)
             t["time_s"] += sum(l["lap_time"] for l in dl if (l.get("lap_time") or 0) > 0)
@@ -490,9 +492,12 @@ def driver_stats(cars, kind="race"):
             if best and (tr["best"] is None or best < tr["best"]):
                 tr["best"] = best
         rows.sort(key=lambda r: -r["laps"])
+        fastest = min((r["best"] for r in rows if r["best"]), default=None)
+        for r in rows:
+            if fastest is not None and r["best"] == fastest:          # the team's fastest lap of the session
+                totals[r["driver"]]["fastest_in"] += 1
         races.append({"key": c.key, "track": track, "car": model, "session_type": stype,
-                      "when": c.race_wall or c.updated, "laps": len(laps), "drivers": rows,
-                      "fastest": min((r["best"] for r in rows if r["best"]), default=None)})
+                      "when": c.race_wall or c.updated, "laps": len(laps), "drivers": rows, "fastest": fastest})
     for t in totals.values():
         t["time_s"] = round(t["time_s"], 1)
         t["inc_per_100"] = round(100.0 * t["incidents"] / t["laps"], 1) if t["laps"] else None

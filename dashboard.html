@@ -182,12 +182,21 @@ box-shadow:0 8px 24px rgba(0,0,0,.18);padding:9px 11px;font-size:12px;pointer-ev
 .carcard table td:first-child{color:var(--text-secondary);text-align:left;padding-right:10px;white-space:nowrap}
 .carcard table td:last-child{text-align:right}
 @media (max-width:560px){.carcard{position:static;width:auto;box-shadow:none;margin-top:8px}}
-@media (max-width:560px){.tabs a{padding:8px 7px;font-size:13px}}
+@media (max-width:560px){.tabs a{padding:8px 6px}}
+.dcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:10px}
+.dcard .h{font-weight:650;font-size:15px;display:flex;align-items:center;gap:7px}
+.dcard .h .dot{margin:0}
+.dcard .big{font-size:28px;font-weight:650;margin:2px 0 6px}
+.dcard .big small{font-size:14px;font-weight:500;color:var(--text-secondary)}
+.dcard table td{border:0;padding:2px 0;font-size:13px;white-space:normal}
+.dcard table td:first-child{text-align:left;color:var(--text-secondary)}
+.trk .h3{font-weight:650;font-size:15px}
+.trk .chart{margin-top:10px}
 </style>
 </head>
 <body>
 <nav id="tabs" class="tabs" style="display:none">
-  <a href="#team" data-tab="team">Team car</a><a href="#race" data-tab="race">Race</a><a href="#field" data-tab="field">Field</a><a href="#report" data-tab="report">Report</a><a href="#fuel" data-tab="fuel">Fuel data</a>
+  <a href="#team" data-tab="team">Team<span class="np"> car</span></a><a href="#race" data-tab="race">Race</a><a href="#field" data-tab="field">Field</a><a href="#report" data-tab="report">Report</a><a href="#drivers" data-tab="drivers">Drivers</a><a href="#fuel" data-tab="fuel">Fuel<span class="np"> data</span></a>
 </nav>
 <div id="app"><div class="banner info">Connecting to the hub…</div></div>
 <script>
@@ -236,7 +245,7 @@ function askKey(){
 
 // ---- tabs: each one polls its own endpoint, only while it is shown (and the page is visible)
 const TABS = {team: {every: 1000, load: loadTeam}, race: {every: 1000, load: loadRace}, field: {every: 2000, load: loadField},
-              report: {every: 10000, load: loadReport}, fuel: {every: 5000, load: loadFuel}};
+              report: {every: 10000, load: loadReport}, drivers: {every: 10000, load: loadDrivers}, fuel: {every: 5000, load: loadFuel}};
 let tab = "team", gen = 0, timer = null;
 function start(){
   tab = TABS[location.hash.slice(1)] ? location.hash.slice(1) : "team";
@@ -911,6 +920,91 @@ function bindRace(){
   for (const id of ["rboard", "rmapc"]) document.getElementById(id).addEventListener("mouseleave", () => { raceHover = null; raceShow(); });
 }
 window.addEventListener("resize", () => { if (tab === "race" && raceData && raceGeom) renderRace(raceData); });
+
+// ---- Drivers tab: the team's drivers over every session on the hub (teamcore.driver_stats);
+// driver colours in the order of their laps, the same all over the tab
+let drvData = null, drvSig = "", drvKind = "race", drvAll = false, drvW = 0;
+try { drvKind = sessionStorage.getItem("teamdash.drvkind") || "race"; } catch (e) {}
+async function loadDrivers(){
+  let d;
+  try { d = await (await api("/api/drivers?kind=" + drvKind, {}, 10000)).json(); }
+  catch (e) { if (offline(e) && drvData && !document.getElementById("drivers")) renderDrivers(drvData); return; }
+  const sig = JSON.stringify(d);
+  if (sig === drvSig && document.getElementById("drivers")) return;      // nothing new: leave the page be
+  drvSig = sig; drvData = d;
+  renderDrivers(d);
+}
+window.addEventListener("resize", () => { if (tab === "drivers" && drvData && Math.abs(chartW(560) - drvW) > 40) renderDrivers(drvData); });
+function renderDrivers(d){
+  if (tab !== "drivers") return;
+  drvW = chartW(560);
+  const ds = (d.drivers || []).filter(x => x.driver !== "?"), colors = {}, what = d.kind === "all" ? "session" : "race";
+  ds.forEach((x, i) => colors[x.driver] = `var(--d${(i % 4) + 1})`);
+  let h = connDiv() + `<div id="drivers"><div class="top"><span class="team">Drivers</span><span class="sub">${plural(d.races.length, what)} on the hub</span>
+    <span class="right"><span class="seg" style="margin:0">${[["race", "Races"], ["all", "All sessions"]].map(([k, t]) => `<button data-dk="${k}" class="${d.kind === k ? "on" : ""}">${t}</button>`).join("")}</span></span></div>`;
+  if (!ds.length) {
+    app.innerHTML = h + `<div class="banner info">No ${what}s with laps on the hub yet.${d.kind === "race" ? " Practice and qualifying count under <b>All sessions</b>." : ""}</div></div>`;
+    bindDrivers(); return;
+  }
+  // ---- a card per driver
+  h += `<div class="dcards">` + ds.map(x => `<div class="card dcard"><div class="h"><span class="dot" style="width:11px;height:11px;background:${colors[x.driver]}"></span>${esc(x.driver)}</div>
+    <div class="big">${x.laps} <small>laps</small></div><table>
+    <tr><td>${what === "race" ? "Races" : "Sessions"}</td><td>${x.races}</td></tr>
+    <tr><td>Time driven</td><td>${clock(x.time_s)}</td></tr>
+    <tr><td>Stints</td><td>${x.stints}</td></tr>
+    <tr><td>Team's fastest lap</td><td>${x.fastest_in ? `in ${plural(x.fastest_in, what)}` : "–"}</td></tr>
+    <tr><td>Incidents</td><td>${x.incidents}${x.inc_per_100 != null ? ` <span class="muted">· ${f1(x.inc_per_100, 1)} per 100 laps</span>` : ""}</td></tr></table></div>`).join("") + `</div>`;
+  // ---- best lap per track (and car), side by side
+  const gap = (g, v) => g ? "+" + f1(g, 3) : v ? `<span class="muted">fastest</span>` : "–";
+  h += `<h2>Best lap per track</h2><div class="tcards">` + d.tracks.map(t => {
+    const rows = t.drivers.map(r => `<tr><td class="l">${carLabel(colors[r.driver], r.driver)}</td>
+      <td>${r.best === t.fastest ? `<b>${lapTime(r.best)}</b>` : lapTime(r.best)}${r.gap_best ? `<div class="sub po">+${f1(r.gap_best, 3)}</div>` : ""}</td><td class="np">${gap(r.gap_best, r.best)}</td>
+      <td>${lapTime(r.avg)}${r.gap_avg ? `<div class="sub po">+${f1(r.gap_avg, 3)}</div>` : ""}</td><td class="np">${gap(r.gap_avg, r.avg)}</td><td>${r.laps}</td></tr>`).join("");
+    return `<section class="card trk"><div class="h3">${esc(t.track)}</div><div class="sub">${esc(t.car)} · ${plural(t.laps, "lap")}</div>
+      <div class="tw"><table class="ov tight"><tr><th class="l">Driver</th><th>Best</th><th class="np">Gap</th><th>Average</th><th class="np">Gap</th><th>Laps</th></tr>${rows}</table></div>
+      <div class="chart">${stripChart(t.drivers, colors)}</div></section>`;
+  }).join("") + `</div><p class="note">Average: green laps (no pit, caution, swap or slow laps). Each dot below a table is one green lap; the line is the driver's average.</p>`;
+  // ---- per race, newest first
+  const races = drvAll ? d.races : d.races.slice(0, 10);
+  h += `<h2>Per ${what}</h2><div class="tcards">` + races.map(r => `<section class="card trk"><div class="h3">${esc(r.track)}</div>
+      <div class="sub">${esc([atText(r.when), r.session_type, r.car, plural(r.laps, "lap")].filter(Boolean).join(" · "))}</div>
+      <div class="tw"><table class="ov tight"><tr><th class="l">Driver</th><th>Laps</th><th>Fastest</th><th>Average</th></tr>`
+      + r.drivers.map(x => `<tr><td class="l">${carLabel(colors[x.driver], x.driver)}</td><td>${x.laps}</td><td>${x.best === r.fastest ? `<b>${lapTime(x.best)}</b>` : lapTime(x.best)}</td><td>${lapTime(x.avg)}</td></tr>`).join("")
+      + `</table></div></section>`).join("")
+    + `</div>${d.races.length > 10 ? `<p class="note"><button class="linkbtn" id="dmore">${drvAll ? "Show the last 10" : `Show all ${d.races.length}`}</button></p>` : ""}
+    <p class="note">Fastest in bold: the team's fastest lap of that ${what}.</p></div>`;
+  app.innerHTML = h;
+  bindDrivers();
+}
+function bindDrivers(){
+  app.querySelectorAll("[data-dk]").forEach(b => b.onclick = () => {
+    drvKind = b.dataset.dk; drvSig = "";
+    try { sessionStorage.setItem("teamdash.drvkind", drvKind); } catch (e) {}
+    restart();
+  });
+  const more = document.getElementById("dmore");
+  if (more) more.onclick = () => { drvAll = !drvAll; renderDrivers(drvData); };
+}
+function stripChart(rows, colors){
+  // every green lap of each driver as a dot on one lap-time axis, a driver per row; the line: the average
+  const rs = rows.filter(r => (r.times || []).length);
+  if (!rs.length) return "";
+  const all = rs.flatMap(r => r.times);
+  let x0 = Math.min(...all), x1 = Math.max(...all);
+  const pad = (x1 - x0) * 0.06 || 0.5; x0 -= pad; x1 += pad;
+  const W = chartW(560), L = Math.min(110, Math.round(W * 0.27)), R = 12, T = 4, rh = 30, B = 22, H = T + rs.length * rh + B;
+  const sx = v => L + (v - x0) / (x1 - x0) * (W - L - R);
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px" role="img" aria-label="Green lap times per driver">`;
+  const xt = niceTicks(x0, x1, Math.max(3, Math.round((W - L) / 95)));
+  for (const v of xt.ticks) s += `<line x1="${sx(v)}" x2="${sx(v)}" y1="${T}" y2="${H - B}" stroke="var(--grid)"/><text x="${sx(v)}" y="${H - 6}" text-anchor="middle">${esc(lapAxis(v, xt.dec))}</text>`;
+  rs.forEach((r, i) => {
+    const cy = T + i * rh + rh / 2;
+    s += `<text x="${L - 8}" y="${cy + 4}" text-anchor="end" style="font-size:11px;fill:var(--text-primary)">${esc(r.driver)}</text>`;
+    r.times.forEach((t, j) => { s += `<circle cx="${sx(t).toFixed(1)}" cy="${(cy + ((j * 7919) % 13 / 12 - 0.5) * rh * 0.55).toFixed(1)}" r="2.6" fill="${colors[r.driver] || "var(--text-muted)"}" opacity=".6"/>`; });
+    if (r.avg) s += `<line x1="${sx(r.avg)}" x2="${sx(r.avg)}" y1="${cy - rh * 0.42}" y2="${cy + rh * 0.42}" stroke="var(--text-primary)" stroke-width="2"><title>${esc(r.driver)}: average ${lapTime(r.avg)} over ${plural(r.times.length, "green lap")}</title></line>`;
+  });
+  return s + `</svg>`;
+}
 
 // ---- Report tab: pitpredict's post-race report, live
 let reportEtag = null, reportData = null;

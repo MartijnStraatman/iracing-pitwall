@@ -33,8 +33,9 @@ PC takes over by itself, and everyone keeps seeing the same picture.
   works out the fuel plan, saves laps, stops and predictions to `hub_data/` (a restarted hub
   carries on where it was), keeps the fuel data and serves the dashboard. Plain Python, no
   extra packages, almost no CPU.
-- The **dashboard** refreshes by itself: the team car every second, the field every 2 seconds,
-  the report every 10 seconds. It has four tabs: *Team car*, *Field*, *Report*, *Fuel data*.
+- The **dashboard** refreshes by itself: the team car and the race every second, the field
+  every 2 seconds, the report and the drivers every 10 seconds. It has six tabs: *Team car*,
+  *Race*, *Field*, *Report*, *Drivers*, *Fuel data*.
 
 ## Install (every teammate)
 
@@ -201,6 +202,17 @@ picture (one that saw the green flag); when that PC goes quiet, it switches to a
   grows during the race; after the flag it is the final report. *download the events* gives
   the raw events for pitpredict's `analyze.py`.
 - **Team car** tab: *Rivals in our class*, two positions ahead and two behind, with their next stop.
+- **Race** tab (every second): the leaderboard and the track map. Per car: position, gap to
+  the leader and the car ahead (overall or in our class), last, best, average and last-5
+  average lap, top speed and pit stops, with the driver and car model under the team. The map
+  shows every car on the track, north up, hollow in the pit lane; hover a car (tap on a phone)
+  for its team, drivers, position, pit stops, laps and top speed. The map appears after our
+  driver's first clean lap at a track: the driving PC's agent draws it from the car's speed
+  and heading (iRacing sends no positions on a map), and the hub keeps it for next time.
+- **Drivers** tab (every 10 s): every team race on the hub (or every session, practice
+  included): a card per driver (laps, races, time driven, stints, team's fastest lap,
+  incidents), each driver's best and average lap per track side by side with the gaps and
+  every green lap as a dot, and per race each driver's laps, fastest and average lap.
 - **Fuel data** tab: add fuel per lap by picking a track and a car (see *Race day*); a card per
   track with each car's fuel per lap, tank and laps per tank (change a number in place, × to
   remove it); the tanks per car model (tank, usable, fill rate); and the

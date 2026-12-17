@@ -37,6 +37,10 @@ Join a team practice session together, everyone with the agent running.
       with "driver swap" and about the fuel you added, and the line at the bottom says the fuel
       data now comes from the new driver's PC.
 - [ ] Field tab: our car is marked "(us)" on every PC's dashboard.
+- [ ] Race tab: the leaderboard shows every car in the session at once; after the driver's
+      first clean lap (no pit lane, not off track) the track map appears, north up, with every
+      car moving round it. Hover or tap a car: its team, drivers and pit stops.
+- [ ] Drivers tab: the practice laps show under *All sessions*.
 - [ ] Anything odd: note the time and what you saw, and tell the hub owner. The hub keeps
       everything, so it can be looked at afterwards.
 
