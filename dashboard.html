@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><!-- iRacing's maps and logos: not told the hub's address -->
 <title>Team dashboard</title>
 <style>
 :root{color-scheme:light;--surface-0:#f4f3f0;--surface-1:#fcfcfb;--text-primary:#0b0b0b;--text-secondary:#52514e;
@@ -178,6 +179,8 @@ button.primary:disabled{opacity:.5;cursor:default}
 .carcard{position:absolute;z-index:20;width:230px;background:var(--surface-1);border:1px solid var(--border);border-radius:10px;
 box-shadow:0 8px 24px rgba(0,0,0,.18);padding:9px 11px;font-size:12px;pointer-events:none}
 .carcard .h{font-weight:650;font-size:14px}
+img.logo{width:26px;height:16px;object-fit:contain;vertical-align:-3px;margin-right:6px}
+img.logo.big{width:34px;height:22px;vertical-align:-5px}
 .carcard table td{border:0;padding:1px 0;white-space:normal;vertical-align:top}
 .carcard table td:first-child{color:var(--text-secondary);text-align:left;padding-right:10px;white-space:nowrap}
 .carcard table td:last-child{text-align:right}
@@ -707,6 +710,19 @@ function raceFresh(d){
   return {...f, age, state: f.state === "live" && (hubDown || age > 10) ? "frozen" : f.state};
 }
 const isRace = d => String((d.meta || {}).session_type || "").toLowerCase().startsWith("race");
+// a make's logo (iRacing's, some MB-sized): loaded once on the side and shown from the next poll on, whole
+const logoState = {};
+function logoImg(url, cls = ""){
+  if (!url) return "";
+  if (!(url in logoState)) {
+    logoState[url] = false;
+    const im = new Image();
+    im.onload = () => { logoState[url] = true; };
+    im.onerror = () => { logoState[url] = null; };
+    im.src = url;
+  }
+  return logoState[url] ? `<img class="logo ${cls}" src="${esc(url)}" alt="">` : "";
+}
 function raceRows(d){
   const rows = d.rows || [], us = rows.find(r => r.us);
   const classes = [...new Set(rows.map(r => r.cls).filter(Boolean))];
@@ -749,7 +765,7 @@ function renderRace(d){
     const p = cls ? x.cpos : x.pos, sub = [x.driver && x.driver !== x.team ? x.driver : null, x.car].filter(Boolean).join(" · ");
     const pit = x.in_stall ? ` <span class="tag">in pit stall</span>` : x.on_pit ? ` <span class="tag">pit lane</span>` : "";
     return `<tr data-i="${x.idx}" class="${x.us ? "us" : ""}${sel === x.idx ? " sel" : ""}"><td>${p > 0 ? p : "–"}</td>
-      <td class="l"><div class="carc"><span class="dot" style="background:${esc(x.color || "var(--text-muted)")}"></span><span>#${esc(x.num ?? "?")} ${esc(x.team || "")}${x.us ? " (us)" : ""}${pit}</span></div>
+      <td class="l"><div class="carc"><span class="dot" style="background:${esc(x.color || "var(--text-muted)")}"></span><span>${logoImg(x.logo)}#${esc(x.num ?? "?")} ${esc(x.team || "")}${x.us ? " (us)" : ""}${pit}</span></div>
         <div class="sub">${esc(sub)}<span class="c5s"> · ${plural(x.stops, "stop")}</span></div></td>
       <td>${gapTxt(cls ? x.cgap : x.gap, i === 0)}</td><td class="c9">${i ? gapTxt(cls ? x.cint : x.int, false) : ""}</td>
       <td class="c5">${lapTime(x.last)}</td><td>${x.best === fastest ? `<b>${lapTime(x.best)}</b>` : lapTime(x.best)}${x.avg ? `<div class="sub c5s nw">avg ${lapTime(x.avg)}</div>` : ""}</td>
@@ -770,7 +786,8 @@ function raceMapDraw(d, rows, cls, f){
   const host = document.getElementById("rmapc");
   host.classList.toggle("frozen", f.state === "frozen");
   const tm = d.map && raceMap.key === `${d.map.track_path}|${d.map.version}` ? raceMap.data : null;
-  if (!tm) {
+  const A = d.art ? artReady(d.art, tm) : null;          // iRacing's map, with our outline fitted onto it
+  if (!tm && !A) {
     if (!host.dataset.empty) {
       host.innerHTML = `<div class="empty" style="padding:18px 2px">The map appears after our driver's first clean lap at this track.</div>
         <p class="note">The driving PC's agent draws it from the car's speed and heading (iRacing sends no positions on a map), so that agent needs the update with the Race tab.</p>`;
@@ -778,21 +795,32 @@ function raceMapDraw(d, rows, cls, f){
     }
     return;
   }
-  const W = Math.max(240, host.clientWidth - 28);
-  if (!raceGeom || Math.abs(W - raceW) > 20) {
+  const W = Math.max(240, host.clientWidth - 28), sig = [W, raceMap.key, A ? A.key : "", dark()].join("|");
+  if (!raceGeom || raceGeom.sig !== sig) {
     raceW = W;
     const side = matchMedia("(min-width:1200px)").matches;
-    raceGeom = mapGeom(tm.points, tm.north, W, side ? Math.max(320, innerHeight - 170) : Math.max(220, Math.min(480, innerHeight * 0.48)));
-    const P = raceGeom.pts, n = P.length, path = "M" + P.map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join("L") + "Z";
-    const [a, c] = [P[n - 1], P[1]], dl = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1, ux = (c[0] - a[0]) / dl, uy = (c[1] - a[1]) / dl;
-    const s0 = P[0], k = P[Math.round(n * 0.025)];
-    const sf = `<line class="sf" x1="${s0[0] - uy * 10}" y1="${s0[1] + ux * 10}" x2="${s0[0] + uy * 10}" y2="${s0[1] - ux * 10}"/>`;
-    const ar = `<polygon class="dir" points="${k[0] + ux * 6},${k[1] + uy * 6} ${k[0] - ux * 4 - uy * 4.5},${k[1] - uy * 4 + ux * 4.5} ${k[0] - ux * 4 + uy * 4.5},${k[1] - uy * 4 - ux * 4.5}"/>`;
+    const Hmax = side ? Math.max(320, innerHeight - 170) : Math.max(220, Math.min(480, innerHeight * 0.48));
+    raceGeom = A ? artGeom(A, W, Hmax) : mapGeom(tm.points, tm.north, W, Hmax);
+    raceGeom.sig = sig;
+    let base;
+    if (raceGeom.bitmap) base = `<image href="${raceGeom.bitmap}" x="0" y="0" width="${W}" height="${raceGeom.H}"/>`;
+    else {
+      const P = raceGeom.pts, n = P.length, path = "M" + P.map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join("L") + "Z";
+      const [a, c] = [P[n - 1], P[1]], dl = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1, ux = (c[0] - a[0]) / dl, uy = (c[1] - a[1]) / dl;
+      const s0 = P[0], k = P[Math.round(n * 0.025)];
+      base = `<path class="road-o" d="${path}"/><path class="road-i" d="${path}"/>`
+        + `<line class="sf" x1="${s0[0] - uy * 10}" y1="${s0[1] + ux * 10}" x2="${s0[0] + uy * 10}" y2="${s0[1] - ux * 10}"/>`
+        + `<polygon class="dir" points="${k[0] + ux * 6},${k[1] + uy * 6} ${k[0] - ux * 4 - uy * 4.5},${k[1] - uy * 4 + ux * 4.5} ${k[0] - ux * 4 + uy * 4.5},${k[1] - uy * 4 - ux * 4.5}"/>`;
+    }
     host.innerHTML = `<div class="mapwrap"><svg id="rmap" viewBox="0 0 ${W} ${raceGeom.H}" width="${W}" height="${raceGeom.H}" role="img" aria-label="Track map with every car's position">
-        <path class="road-o" d="${path}"/><path class="road-i" d="${path}"/>${sf}${ar}<g id="rcars"></g></svg>
+        ${base}<g id="rcars"></g></svg>
         <div id="rcard" class="carcard" style="display:none"></div></div><div id="rlegend"></div>`;
     delete host.dataset.empty;
     raceDots = {};
+  }
+  if (!raceGeom.pts) {                    // iRacing's map, but no outline of ours yet to put the cars on
+    document.getElementById("rlegend").innerHTML = `<p class="note">The cars appear on the map after our driver's first clean lap at this track. Map: iRacing's.</p>`;
+    return;
   }
   // ---- the dots: where each car was when the board was sent, and how fast it goes round
   const live = f.state === "live", t0 = raceAt - (d.board_age || 0) * 1000;
@@ -827,10 +855,175 @@ function raceMapDraw(d, rows, cls, f){
   const classes = [...new Map(rows.filter(r => r.cls).map(r => [r.cls, r.color])).entries()];
   document.getElementById("rlegend").innerHTML = `<div class="legend" style="margin-top:8px">${classes.length > 1 ? classes.map(([c, col]) => `<span><i style="background:${esc(col || "var(--text-muted)")}"></i>${esc(c)}</span>`).join("") : ""}
       <span><i style="background:var(--surface-1);border:2px solid var(--text-muted);box-sizing:border-box"></i>in the pit lane</span>
-      <span><svg width="14" height="12"><line x1="7" y1="1" x2="7" y2="11" stroke="var(--text-primary)" stroke-width="3"/></svg>start/finish</span></div>
-    <p class="note">Hover a car (tap on a phone) for its team, drivers and pit stops.${tm.by ? ` Track drawn from ${esc(tm.by)}'s lap` : " Track drawn from a clean lap"}${tm.north ? ", north up" : ""}.</p>`;
+      <span><svg width="14" height="12"><line x1="7" y1="1" x2="7" y2="11" stroke="${raceGeom.bitmap ? "#d82520" : "var(--text-primary)"}" stroke-width="3"/></svg>start/finish</span></div>
+    <p class="note">Hover a car (tap on a phone) for its team, drivers and pit stops. ${raceGeom.bitmap ? `Map: iRacing's; the cars are placed by ${tm.by ? esc(tm.by) + "'s" : "our driver's"} lap.`
+      : `Track drawn from ${tm.by ? esc(tm.by) + "'s" : "a clean"} lap${tm.north ? ", north up" : ""}.`}</p>`;
   raceShow();
   if (!raceRaf) { raceRaf = true; requestAnimationFrame(raceFrame); }
+}
+// ---- iRacing's own map of the track: SVG layers on its CDN, loaded from here (it allows any origin,
+// so their pixels can be read); the hub says which folders to try (board.art_folders). Our outline
+// (metres, from the driving PC) is fitted onto its track ribbon (the "active" layer) once per map
+// and outline, here: the turn, scale and shift that put it deepest inside the ribbon, i.e. on its
+// centre line. A fit that leaves points outside is refused (the outline is drawn on its own then).
+// The layers are drawn once into one picture in the page's colours; the cars move on top.
+const ART_ORDER = ["background", "inactive", "active", "pitroad", "start-finish", "turns"];
+const dark = () => matchMedia("(prefers-color-scheme: dark)").matches;
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (tab === "race" && raceData) renderRace(raceData); });
+let artJobs = {}, artImgs = {key: null, p: null};
+function artReady(art, tm){
+  // the art (and the fit of our outline) when ready; null while loading, or if our outline didn't fit
+  const key = `${art.id}|${tm ? raceMap.key : "-"}`, j = artJobs[key];
+  if (j) return j.done ? j.result : null;
+  artJobs[key] = {done: false};
+  (async () => {
+    let result = null;
+    try {
+      const L = await artLoad(art);
+      const fit = L && tm ? artFit(L, tm.points) : null;
+      if (L && (!tm || fit.ok)) result = {key, L, fit};
+      else if (fit) console.warn("track map: our outline doesn't fit iRacing's map", fit);
+    } catch (e) {                                  // no internet here: tried again in a minute
+      console.warn("track map:", e);
+      setTimeout(() => { delete artJobs[key]; artImgs = {key: null, p: null}; }, 60000);
+    }
+    artJobs[key] = {done: true, result};
+    if (tab === "race" && raceData) renderRace(raceData);
+  })();
+  return null;
+}
+function artLoad(art){
+  // one load per track, whichever outline it's for
+  const key = String(art.id);
+  if (artImgs.key !== key) artImgs = {key, p: artLoadNow(art)};
+  return artImgs.p;
+}
+async function artLoadNow(art){
+  // the first folder that has the track (iRacing answers 403 for one that doesn't); null if none does
+  const get = async url => { const r = await fetch(url, {mode: "cors", cache: "force-cache"}); return r.ok ? r.text() : null; };
+  const svgImg = async txt => {                  // from a blob: the page's own, so a canvas can read it
+    const im = new Image();
+    im.src = URL.createObjectURL(new Blob([txt], {type: "image/svg+xml"}));
+    await im.decode();
+    return im;
+  };
+  let folder = null, active = null;
+  for (const f of art.folders) { active = await get(f + "active.svg"); if (active && active.includes("<svg")) { folder = f; break; } }
+  if (!folder) return null;
+  const imgs = {active: await svgImg(active)};
+  await Promise.all(ART_ORDER.filter(n => n !== "active").map(async n => {
+    try { const t = await get(folder + n + ".svg"); if (t && t.includes("<svg")) imgs[n] = await svgImg(t); } catch (e) { /* a layer less */ }
+  }));
+  const m = /viewBox="\s*([-\d.]+)[\s,]+([-\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/.exec(active);
+  const vb = m ? m.slice(1).map(Number) : [0, 0, 1920, 1080];
+  const S = Math.min(1, 1000 / vb[2]), W = Math.round(vb[2] * S), H = Math.round(vb[3] * S);
+  const alpha = n => {
+    const c = document.createElement("canvas"); c.width = W; c.height = H;
+    const g = c.getContext("2d", {willReadFrequently: true});
+    g.drawImage(imgs[n], 0, 0, W, H);
+    return g.getImageData(0, 0, W, H).data;
+  };
+  // depth: each ribbon pixel's distance to the nearest pixel outside it (two chamfer passes)
+  const act = alpha("active"), D = new Float32Array(W * H), R2 = Math.SQRT2;
+  for (let i = 0; i < W * H; i++) D[i] = act[i * 4 + 3] > 127 ? 1e6 : 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = y * W + x; if (!D[i]) continue;
+    D[i] = Math.min(D[i], (x ? D[i - 1] : 0) + 1, (y ? D[i - W] : 0) + 1, (x && y ? D[i - W - 1] : 0) + R2, (y && x < W - 1 ? D[i - W + 1] : 0) + R2);
+  }
+  for (let y = H - 1; y >= 0; y--) for (let x = W - 1; x >= 0; x--) {
+    const i = y * W + x; if (!D[i]) continue;
+    const dn = y < H - 1;
+    D[i] = Math.min(D[i], (x < W - 1 ? D[i + 1] : 0) + 1, (dn ? D[i + W] : 0) + 1, (dn && x < W - 1 ? D[i + W + 1] : 0) + R2, (dn && x ? D[i + W - 1] : 0) + R2);
+  }
+  // what to show: the track, pit road, start/finish and the turn numbers (not all of the site plan)
+  let x0 = W, y0 = H, x1 = 0, y1 = 0;
+  for (const n of ["active", "pitroad", "start-finish", "turns"]) {
+    if (!imgs[n]) continue;
+    const a = n === "active" ? act : alpha(n);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++)
+      if (a[(y * W + x) * 4 + 3] > 40) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  }
+  const pad = 0.025 * Math.max(x1 - x0, y1 - y0);
+  const box = [vb[0] + (x0 - pad) / S, vb[1] + (y0 - pad) / S, vb[0] + (x1 + pad) / S, vb[1] + (y1 + pad) / S];
+  return {imgs, vb, S, W, H, D, box};
+}
+function artFit(L, pts){
+  const {W, H, D, S, vb} = L;
+  const depth = (x, y) => {                          // bilinear, 0 outside the picture
+    if (!(x >= 0 && y >= 0 && x < W - 1 && y < H - 1)) return 0;
+    const xi = x | 0, yi = y | 0, fx = x - xi, fy = y - yi, i = yi * W + xi;
+    return (D[i] * (1 - fx) + D[i + 1] * fx) * (1 - fy) + (D[i + W] * (1 - fx) + D[i + W + 1] * fx) * fy;
+  };
+  let n = 0, sd = 0, x0 = W, x1 = 0, y0 = H, y1 = 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const v = D[y * W + x]; if (!(v > 0)) continue;
+    n++; sd += v; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  if (!n) return {ok: false};
+  // ribbon width: the mean depth of a strip is a quarter of it, plus half a pixel each side (depth counts pixels)
+  const w = Math.max(1, 4 * sd / n - 2), P = pts.map(([x, y]) => [x, -y]), m = P.length;   // screen-like: y down
+  const at = (p, q) => { const c = Math.cos(p.th), si = Math.sin(p.th);
+    return [p.tx + p.s * (c * q[0] - si * q[1]), p.ty + p.s * (si * q[0] + c * q[1])]; };
+  const score = p => { let v = 0; for (const q of P) { const [x, y] = at(p, q); v += depth(x, y); } return v / m; };
+  // every half degree: the scale and shift that put our outline's box on the ribbon's (its centre line runs
+  // half a width inside); the best few are refined (turn, scale, shift), the deepest wins
+  const cands = [];
+  for (let a = 0; a < 720; a++) {
+    const th = a * Math.PI / 360, c = Math.cos(th), si = Math.sin(th);
+    let rx0 = Infinity, rx1 = -Infinity, ry0 = Infinity, ry1 = -Infinity;
+    for (const q of P) { const rx = c * q[0] - si * q[1], ry = si * q[0] + c * q[1];
+      if (rx < rx0) rx0 = rx; if (rx > rx1) rx1 = rx; if (ry < ry0) ry0 = ry; if (ry > ry1) ry1 = ry; }
+    const s = ((x1 - x0 - w) / ((rx1 - rx0) || 1) + (y1 - y0 - w) / ((ry1 - ry0) || 1)) / 2;
+    const p = {th, s, tx: (x0 + x1) / 2 - s * (rx0 + rx1) / 2, ty: (y0 + y1) / 2 - s * (ry0 + ry1) / 2};
+    cands.push({...p, v: score(p)});
+  }
+  cands.sort((a, b) => b.v - a.v);
+  let best = {v: -1};
+  for (let b of cands.slice(0, 3)) {
+    const step = {th: Math.PI / 360, s: b.s * 0.02, tx: 2, ty: 2};
+    for (let it = 0; it < 500 && step.tx > 0.02; it++) {
+      let moved = false;
+      for (const k of ["th", "s", "tx", "ty"]) for (const dir of [1, -1]) {
+        const p = {...b, [k]: b[k] + dir * step[k]}, v = score(p);
+        if (v > b.v) { b = {...p, v}; moved = true; }
+      }
+      if (!moved) for (const k in step) step[k] /= 2;
+    }
+    if (b.v > best.v) best = b;
+  }
+  const mask = P.map(q => at(best, q)), inside = mask.filter(([x, y]) => depth(x, y) > 0.5).length / m;
+  return {ok: inside >= 0.97 && best.v >= 0.25 * w, inside, depth: best.v, width: w, turn: best.th * 180 / Math.PI,
+          art: mask.map(([x, y]) => [vb[0] + x / S, vb[1] + y / S])};
+}
+function artGeom(A, W, Hmax){
+  const {imgs, vb, box} = A.L, m = W < 500 ? 6 : 12, bw = box[2] - box[0], bh = box[3] - box[1];
+  const k = Math.min((W - 2 * m) / bw, (Hmax - 2 * m) / bh), H = Math.round(bh * k + 2 * m);
+  const ox = (W - bw * k) / 2 - box[0] * k, oy = m - box[1] * k;
+  // the layers in one picture: those drawn white for iRacing's dark site take the page's text colours
+  const css = getComputedStyle(document.documentElement), col = v => css.getPropertyValue(v).trim();
+  const tint = {background: dark() ? [null, 0.75] : [col("--grid"), 1], inactive: [col("--text-muted"), 0.5],
+                active: [col("--text-secondary"), 1], turns: [col("--text-secondary"), 1]};
+  const dpr = Math.min(2, window.devicePixelRatio || 1), cv = document.createElement("canvas");
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  const g = cv.getContext("2d");
+  for (const n of ART_ORDER) {
+    if (!imgs[n]) continue;
+    const [color, alpha] = tint[n] || [null, 1];
+    let src = imgs[n], c2 = null;
+    if (color) {
+      c2 = document.createElement("canvas"); c2.width = cv.width; c2.height = cv.height;
+      const g2 = c2.getContext("2d");
+      g2.setTransform(k * dpr, 0, 0, k * dpr, ox * dpr, oy * dpr);
+      g2.drawImage(src, vb[0], vb[1], vb[2], vb[3]);
+      g2.setTransform(1, 0, 0, 1, 0, 0);
+      g2.globalCompositeOperation = "source-in";
+      g2.fillStyle = color; g2.fillRect(0, 0, c2.width, c2.height);
+    }
+    g.globalAlpha = alpha;
+    if (c2) { g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(c2, 0, 0); }
+    else { g.setTransform(k * dpr, 0, 0, k * dpr, ox * dpr, oy * dpr); g.drawImage(src, vb[0], vb[1], vb[2], vb[3]); }
+  }
+  return {H, bitmap: cv.toDataURL("image/png"), pts: A.fit ? A.fit.art.map(([x, y]) => [x * k + ox, y * k + oy]) : null};
 }
 function mapGeom(pts, north, W, Hmax){
   // metres (x east, y north) to screen px: y flipped; without a north-up outline, turned so it fills the box
@@ -853,7 +1046,7 @@ function mapAt(p){
 }
 let raceLastTs = null;
 function raceFrame(ts){
-  if (tab !== "race" || !document.getElementById("rmap") || !raceGeom) { raceRaf = false; raceLastTs = null; return; }
+  if (tab !== "race" || !document.getElementById("rmap") || !raceGeom || !raceGeom.pts) { raceRaf = false; raceLastTs = null; return; }
   const now = Date.now(), dt = raceLastTs == null ? 0 : Math.min(0.25, (ts - raceLastTs) / 1000);
   raceLastTs = ts;
   for (const o of Object.values(raceDots)) {
@@ -886,7 +1079,7 @@ function raceShow(){
     ...(r.avg ? [["Average", `${lapTime(r.avg)} <span class="muted">(${r.green_laps} laps)</span>`]] : []),
     ...(r.vmax ? [["Top speed", `${Math.round(r.vmax)} km/h`]] : []),
   ];
-  card.innerHTML = `<div class="h">#${esc(r.num ?? "?")} ${esc(r.team || "")}${r.us ? " (us)" : ""}</div>
+  card.innerHTML = `<div class="h">${logoImg(r.logo, "big")}#${esc(r.num ?? "?")} ${esc(r.team || "")}${r.us ? " (us)" : ""}</div>
     <div class="sub" style="margin-bottom:5px">${carLabel(r.color, [r.car, r.cls].filter(Boolean).join(" · "))}</div>
     <table>${rowsKV.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("")}</table>`;
   card.style.display = "block";

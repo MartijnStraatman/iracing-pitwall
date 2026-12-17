@@ -491,11 +491,16 @@ class TeamAgent:
             self._warn_once("the leaderboard", e)
         if driving:
             try:
+                yaw, north = _get(ir, "Yaw"), _get(ir, "YawNorth")
+                if north is None and yaw is not None:
+                    # YawNorth + Yaw is the session's TrackNorthOffset (4.27 rad on the VIR .ibt, as measured)
+                    off = parse_num(wi.get("TrackNorthOffset"), None)
+                    north = off - yaw if off is not None else None
                 tm = self.recorder.tick(t, pct[car] if pct else None, _get(ir, "VelocityX"), _get(ir, "VelocityY"),
-                                        _get(ir, "Yaw"), car_on_pit, on_track, track_m, _at(surf, car),
-                                        north=_get(ir, "YawNorth"))
+                                        yaw, car_on_pit, on_track, track_m, _at(surf, car), north=north)
                 if tm:
-                    tm.update(type="trackmap", track=self._track_name(wi), track_path=wi.get("TrackName"))
+                    tm.update(type="trackmap", track=self._track_name(wi), track_path=wi.get("TrackName"),
+                              track_id=wi.get("TrackID"))
                     msgs.append(self._stamp(tm, role, sub, snum, car, wall))
             except Exception as e:              # noqa: BLE001
                 self._warn_once("the track map", e)
@@ -562,7 +567,7 @@ class TeamAgent:
         trem = _get(ir, "SessionTimeRemain")
         laps_rem = _get(ir, "SessionLapsRemainEx")
         m = {"type": "snap", "t": t,
-             "meta": {"track": self._track_name(wi), "track_path": wi.get("TrackName"),
+             "meta": {"track": self._track_name(wi), "track_path": wi.get("TrackName"), "track_id": wi.get("TrackID"),
                       "track_len_m": (parse_num(wi.get("TrackLength"), 0) or 0) * 1000,
                       "car_name": me.get("CarScreenName"), "car_path": me.get("CarPath"),
                       "car_number": me.get("CarNumber"),

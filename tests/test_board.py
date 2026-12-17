@@ -10,7 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import simulate_team as S                                  # noqa: E402
 from agent import FieldBoard, TrackRecorder, track_outline  # noqa: E402
-from board import Board, TrackMaps, car_make               # noqa: E402
+from board import ART_BASE, Board, TrackMaps, art_folders, car_logo, car_make  # noqa: E402
 
 
 def drive(laps, v=44.0, hz=10.0, start=0.37, bad=None):
@@ -211,6 +211,28 @@ class Outlines(unittest.TestCase):
             self.assertTrue(maps.offer({**first, "closure_m": 9.0, "north": True}))    # north-up wins
             self.assertFalse(maps.offer({**first, "closure_m": 1.0}))
             self.assertTrue(TrackMaps(tmp).get("spa 2024 up")["north"])
+
+
+
+class IracingArt(unittest.TestCase):
+    def test_logos_only_for_makes_that_have_one(self):
+        self.assertTrue(car_logo("Ferrari").endswith("/ferrari-logo.png"))
+        self.assertTrue(car_logo("Aston Martin").endswith("/astonmartin-logo.png"))
+        self.assertTrue(car_logo(car_make("Mercedes-AMG GT3 2020")).endswith("/mercedes-logo.png"))
+        self.assertIsNone(car_logo("Super Formula"))
+        self.assertIsNone(car_logo(None))
+
+    def test_where_a_tracks_map_can_be(self):
+        # checked on iRacing's CDN: VIR is tracks_virginia/465-virginia-2022-full/
+        self.assertEqual(art_folders(465, "virginia 2022 full"),
+                         [ART_BASE + f for f in ("tracks_virginia/465-virginia-2022-full/",
+                                                 "tracks_virginia_2022/465-virginia-2022-full/",
+                                                 "tracks_virginia_2022_full/465-virginia-2022-full/")])
+        self.assertEqual(art_folders("7", "nurburgring gpshort")[0], ART_BASE + "tracks_nurburgring_gp/7-nurburgring-gpshort/")
+        self.assertEqual(art_folders(3, "lime_rock full")[0], ART_BASE + "tracks_lime_rock/3-lime-rock-full/")
+        self.assertEqual(art_folders(None, "spa"), [])
+        self.assertEqual(art_folders(12, ""), [])
+        self.assertEqual(art_folders("x", "spa"), [])
 
 
 if __name__ == "__main__":

@@ -39,6 +39,7 @@ CAUTION = (5400.0, 5700.0)
 PIT_IN, PIT_OUT, STALL = 0.955, 0.035, 0.985
 TRACK = "Misano World Circuit Marco Simoncelli - Grand Prix"     # as iRacing names it
 TRACK_PATH = "misano gp"
+TRACK_ID = 9001                         # not iRacing's: the made-up track has no map of iRacing's
 TEAM_MODEL = "Ferrari 296 GT3"
 # opponents: idx, lap s, model, tank, BoP fuel limit, VRS fuel/lap, true factor (field on)
 OPPONENTS = [(1, 94.6, "Porsche 911 GT3 R (992)", 100.0, 1.00, 2.70, 1.00),
@@ -246,7 +247,7 @@ class View:
         driving = DRIVERS[r.driver][0] == self.uid
         if key == "WeekendInfo":
             return {"TrackDisplayName": "Misano World Circuit Marco Simoncelli", "TrackConfigName": "Grand Prix",
-                    "TrackName": TRACK_PATH,
+                    "TrackName": TRACK_PATH, "TrackID": TRACK_ID, "TrackNorthOffset": f"{math.pi / 2:.4f} rad",
                     "TrackLength": "4.23 km", "SubSessionID": 777}
         if key == "SessionInfo":
             return {"Sessions": [{"SessionNum": 0, "SessionType": "Race"}]}

@@ -7,6 +7,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import statistics
 
 GREEN_FACTOR = 1.07        # a green lap: no pit lane, caution or lap 1, and <= 1.07x a quick lap (as teamcore)
@@ -27,6 +28,24 @@ def car_make(name):
     if len(words) >= 2 and " ".join(words[:2]).lower() in TWO_WORD_MAKES:
         return TWO_WORD_MAKES[" ".join(words[:2]).lower()]
     return words[0] if words else None
+
+
+# A make's logo on iRacing's public image server (no login): <slug>-logo.png. Only slugs checked
+# to exist (2026-12-17, every make in iracing_catalog.json), so a page never shows a broken image.
+LOGO_BASE = "https://images-static.iracing.com/img/logos/partners/"
+LOGOS = {"acura", "astonmartin", "audi", "bmw", "cadillac", "chevrolet", "classicteamlotus", "dallara", "ferrari",
+         "ford", "formulavee", "holden", "honda", "hpd", "hyundai", "kia", "lamborghini", "legends", "ligier", "mazda",
+         "mclaren", "mercedes", "nascar", "nissan", "pontiac", "porsche", "radical", "rayracing", "renault",
+         "rileytechnologies", "ruf", "scca", "skipbarber", "subaru", "toyota", "volkswagen", "williams"}
+LOGO_ALIASES = {"mercedesamg": "mercedes", "mercedesbenz": "mercedes", "vw": "volkswagen", "lotus": "classicteamlotus",
+                "ray": "rayracing", "riley": "rileytechnologies"}
+
+
+def car_logo(make):
+    """The URL of a make's logo, or None."""
+    slug = re.sub(r"[^a-z0-9]", "", str(make or "").lower())
+    slug = LOGO_ALIASES.get(slug, slug)
+    return f"{LOGO_BASE}{slug}-logo.png" if slug in LOGOS else None
 
 
 def _ok(v):
@@ -155,7 +174,8 @@ class Board:
             last = col("last", i)
             row = {"idx": idx, "us": idx == us, "num": lu.get("num"), "team": lu.get("team"),
                    "driver": lu.get("driver"), "drivers": list(self.seen.get(idx, [])),
-                   "car": lu.get("car"), "make": car_make(lu.get("car")), "cls": lu.get("class"),
+                   "car": lu.get("car"), "make": car_make(lu.get("car")), "logo": car_logo(car_make(lu.get("car"))),
+                   "cls": lu.get("class"),
                    "color": lu.get("color"),
                    "pos": col("pos", i) or None, "cpos": col("cpos", i) or None,
                    "laps": lc if lc is not None and lc >= 0 else None,
@@ -273,3 +293,34 @@ class TrackMaps:
             if k and k in self.maps:
                 return self.maps[k]
         return None
+
+
+# ---- iRacing's own track maps --------------------------------------------------------------------
+# Public files on iRacing's CDN (no login; it allows any origin, so the page loads them itself and
+# can read their pixels): tracks_<venue>/<TrackID>-<path with dashes>/<layer>.svg, the venue being
+# the start of the path (for all of the 313 maps in iRacing's 2022 list, with ART_VENUES).
+ART_BASE = "https://members-assets.iracing.com/public/track-maps/"
+ART_VENUES = {"nurburgring nordschleifetourist": "nurburgring_nordschleife", "nurburgring gpnochicane": "nurburgring_gp",
+              "nurburgring gpshort": "nurburgring_gp", "nurburgring sprintchicane": "nurburgring_gp",
+              "nurburgring sprintshort": "nurburgring_gp", "nurburgring mullenbachschleife": "nurburgring_gp",
+              "nurburgring combinedshortb": "nurburgring_combined", "nurburgring combinedshorta": "nurburgring_combined",
+              "nurburgring combinedlong": "nurburgring_combined"}
+
+
+def art_folders(track_id, path):
+    """The folders where iRacing's map of a track can be, likeliest first (URLs ending in /); [] if
+    the ID or path is missing. The page tries them in turn (a missing file answers 403)."""
+    toks = str(path or "").strip().lower().split()
+    try:
+        tid = int(track_id)
+    except (TypeError, ValueError):
+        return []
+    if not toks or tid <= 0:
+        return []
+    rest = f"{tid}-" + "-".join(toks).replace("_", "-")
+    out = []
+    for v in [ART_VENUES.get(" ".join(toks))] + ["_".join(toks[:k]) for k in range(1, len(toks) + 1)]:
+        url = f"{ART_BASE}tracks_{v}/{rest}/" if v else None
+        if url and url not in out:
+            out.append(url)
+    return out

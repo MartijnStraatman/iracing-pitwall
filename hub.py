@@ -23,7 +23,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from board import TrackMaps
+from board import TrackMaps, art_folders
 from fieldreport import report_data
 from fieldstore import Catalog, FieldStore, FuelConfig
 from teamcore import TeamCar, car_key, driver_stats
@@ -171,13 +171,16 @@ class Hub:
             stype = car.meta.get("session_type")
             tm = self.maps.get(car.meta.get("track_path"), car.meta.get("track"))
             b = car.board
+            folders = art_folders(car.meta.get("track_id"), car.meta.get("track_path"))
             sessions = [{"key": c.key, "session_type": c.meta.get("session_type"), "track": c.meta.get("track"),
                          "state": c.freshness(now)["state"]} for c in shown]
             return {"server_time": now, "session": car.key, "sessions": sessions, "meta": car.meta, "race": car.race,
                     "fresh": car.freshness(now), "us": us, "rows": b.rows(stype, us),
                     "board_age": round(now - b.pos_wall, 1) if b.pos_wall else None, "has_board": b.pos is not None,
                     "map": {"version": tm["version"], "track_path": tm.get("track_path") or car.meta.get("track_path"),
-                            "len_m": tm["len_m"], "north": bool(tm.get("north"))} if tm else None}
+                            "len_m": tm["len_m"], "north": bool(tm.get("north"))} if tm else None,
+                    # iRacing's own map: where it can be (the page loads it from iRacing's CDN)
+                    "art": {"id": int(car.meta["track_id"]), "folders": folders} if folders else None}
 
     def track_map(self, path, name=None):
         with self.lock:

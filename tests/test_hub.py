@@ -20,6 +20,7 @@ import agent                                  # noqa: E402
 import hub as hubmod                          # noqa: E402
 import simulate_team as S                     # noqa: E402
 from agent import HubClient, TeamAgent        # noqa: E402
+from board import ART_BASE                    # noqa: E402
 from hub import Hub, serve                    # noqa: E402
 from teamcore import TeamCar                  # noqa: E402
 
@@ -79,6 +80,19 @@ class ConfigMapFiles(unittest.TestCase):
                 for n, line in enumerate(f, 1):
                     bad = self.NOT_YAML.search(line)
                     self.assertIsNone(bad, f"{name}:{n}: {bad and repr(bad.group())} is not allowed in YAML")
+
+
+class IracingMap(unittest.TestCase):
+    def test_the_race_says_where_iracings_map_can_be(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            hub = Hub("k", tmp)
+            drive(S.TeamRace(), hub, until_lap=2)
+            art = hub.race()["art"]
+            self.assertEqual(art["id"], S.TRACK_ID)
+            self.assertEqual(art["folders"][0], f"{ART_BASE}tracks_misano/{S.TRACK_ID}-misano-gp/")
+            hub.cars[hub.race()["session"]].meta.pop("track_id")            # an agent from before
+            self.assertIsNone(hub.race()["art"])
+            hub.close()
 
 
 class TeamKey(unittest.TestCase):
