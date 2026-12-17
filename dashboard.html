@@ -196,6 +196,43 @@ img.logo.big{width:34px;height:22px;vertical-align:-5px}
 .dcard table td:first-child{text-align:left;color:var(--text-secondary)}
 .trk .h3{font-weight:650;font-size:15px}
 .trk .chart{margin-top:10px}
+#compare .card{margin:10px 0}
+#compare .h3{font-weight:650;font-size:15px;margin-bottom:2px}
+#compare .sub{font-size:12px;color:var(--text-muted)}
+#compare.drop{outline:2px dashed var(--d1);outline-offset:6px;border-radius:10px}
+.btn{display:inline-block;border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);border-radius:8px;padding:4px 12px;cursor:pointer;font:inherit;font-size:13px}
+.btn[hidden]{display:none}
+.cmpadd{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:8px 0 2px;font-size:13px}
+.upf{border-top:1px solid var(--grid);margin-top:10px;padding-top:8px}
+.upf .upn{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;overflow-wrap:anywhere}
+.upf progress{width:min(320px,70%);vertical-align:middle}
+.err{color:var(--bad)}
+.cmppick{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end}
+.cmppick label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--text-secondary);min-width:0;max-width:100%}
+.cmppick .k{display:flex;align-items:center;gap:6px}
+.cmppick .k .dot{margin:0}
+.cmppick select{font:inherit;font-size:13px;padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface-0);color:var(--text-primary);max-width:min(440px,calc(100vw - 70px))}
+.cmpsum .big{font-size:20px;font-weight:650;margin-top:6px}
+.where{margin:6px 0 0;padding-left:22px;font-size:13px}
+.where li{margin:5px 0}
+.cmphead{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;margin-bottom:8px}
+#cmap{display:block;margin:0 auto;max-width:100%;height:auto;touch-action:manipulation}
+#cmap .cl{fill:none;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+#cmap .ml{font-size:11px;font-weight:700;fill:var(--text-primary);stroke:var(--surface-1);stroke-width:3;paint-order:stroke;pointer-events:none}
+.cn{cursor:pointer}
+.cn rect{fill:var(--surface-1);stroke:var(--text-muted);stroke-width:1}
+.cn text{font-size:11px;font-weight:650;fill:var(--text-primary)}
+.cn.w rect{stroke:var(--text-primary);stroke-width:1.6}
+.cmpcharts{position:relative}
+#cmpsvg{display:block;touch-action:pan-y}
+.cmpread{position:absolute;top:22px;z-index:5;background:var(--surface-1);border:1px solid var(--border);border-radius:8px;padding:6px 9px;
+font-size:12px;box-shadow:0 6px 18px rgba(0,0,0,.16);pointer-events:none;white-space:nowrap}
+.cmpread table td{border:0;padding:1px 4px;text-align:right}
+.cmpread table td:first-child{text-align:left;color:var(--text-secondary);padding-left:0}
+.cmpt tr[data-corner]{cursor:pointer}
+.cmpt tr.sel td{background:var(--surface-0)}
+details.card summary{cursor:pointer;font-weight:600}
+details.card[open] summary{margin-bottom:6px}
 </style>
 </head>
 <body>
@@ -250,13 +287,14 @@ function askKey(){
 // ---- tabs: each one polls its own endpoint, only while it is shown (and the page is visible)
 const TABS = {team: {every: 1000, load: loadTeam}, race: {every: 1000, load: loadRace}, field: {every: 2000, load: loadField},
               report: {every: 10000, load: loadReport}, drivers: {every: 10000, load: loadDrivers},
-              sessions: {every: 30000, load: loadSessions}, fuel: {every: 5000, load: loadFuel}};
+              sessions: {every: 30000, load: loadSessions}, fuel: {every: 5000, load: loadFuel},
+              compare: {every: 30000, load: loadCompare, nav: "drivers"}};    // Compare laps: under Drivers
 let tab = "team", gen = 0, timer = null;
 function start(){
   tab = TABS[location.hash.slice(1)] ? location.hash.slice(1) : "team";
   const nav = document.getElementById("tabs");
   nav.style.display = "flex";
-  nav.querySelectorAll("a").forEach(a => a.classList.toggle("on", a.dataset.tab === tab));
+  nav.querySelectorAll("a").forEach(a => a.classList.toggle("on", a.dataset.tab === (TABS[tab].nav || tab)));
   app.innerHTML = `<div class="banner info">Loading…</div>`;
   restart();
 }
@@ -1002,13 +1040,18 @@ function artFit(L, pts){
   }
   const mask = P.map(q => at(best, q)), inside = mask.filter(([x, y]) => depth(x, y) > 0.5).length / m;
   return {ok: inside >= 0.97 && best.v >= 0.25 * w, inside, depth: best.v, width: w, turn: best.th * 180 / Math.PI,
-          art: mask.map(([x, y]) => [vb[0] + x / S, vb[1] + y / S])};
+          tf: {th: best.th, s: best.s, tx: best.tx, ty: best.ty}, art: mask.map(([x, y]) => [vb[0] + x / S, vb[1] + y / S])};
 }
 function artGeom(A, W, Hmax){
-  const {imgs, vb, box} = A.L, m = W < 500 ? 6 : 12, bw = box[2] - box[0], bh = box[3] - box[1];
+  const {box} = A.L, m = W < 500 ? 6 : 12, bw = box[2] - box[0], bh = box[3] - box[1];
   const k = Math.min((W - 2 * m) / bw, (Hmax - 2 * m) / bh), H = Math.round(bh * k + 2 * m);
   const ox = (W - bw * k) / 2 - box[0] * k, oy = m - box[1] * k;
-  // the layers in one picture: those drawn white for iRacing's dark site take the page's text colours
+  return {H, k, ox, oy, bitmap: artPaint(A.L, W, H, k, ox, oy), pts: A.fit ? A.fit.art.map(([x, y]) => [x * k + ox, y * k + oy]) : null};
+}
+function artPaint(L, W, H, k, ox, oy, skip){
+  // the layers in one picture, W x H px, iRacing's coordinates times k plus (ox, oy): those drawn
+  // white for iRacing's dark site take the page's text colours
+  const {imgs, vb} = L;
   const css = getComputedStyle(document.documentElement), col = v => css.getPropertyValue(v).trim();
   const tint = {background: dark() ? [null, 0.75] : [col("--grid"), 1], inactive: [col("--text-muted"), 0.5],
                 active: [col("--text-secondary"), 1], turns: [col("--text-secondary"), 1]};
@@ -1016,7 +1059,7 @@ function artGeom(A, W, Hmax){
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
   const g = cv.getContext("2d");
   for (const n of ART_ORDER) {
-    if (!imgs[n]) continue;
+    if (!imgs[n] || (skip && skip.includes(n))) continue;
     const [color, alpha] = tint[n] || [null, 1];
     let src = imgs[n], c2 = null;
     if (color) {
@@ -1032,7 +1075,7 @@ function artGeom(A, W, Hmax){
     if (c2) { g.setTransform(1, 0, 0, 1, 0, 0); g.drawImage(c2, 0, 0); }
     else { g.setTransform(k * dpr, 0, 0, k * dpr, ox * dpr, oy * dpr); g.drawImage(src, vb[0], vb[1], vb[2], vb[3]); }
   }
-  return {H, bitmap: cv.toDataURL("image/png"), pts: A.fit ? A.fit.art.map(([x, y]) => [x * k + ox, y * k + oy]) : null};
+  return cv.toDataURL("image/png");
 }
 function mapGeom(pts, north, W, Hmax){
   // metres (x east, y north) to screen px: y flipped; without a north-up outline, turned so it fills the box
@@ -1189,7 +1232,7 @@ function renderDrivers(d){
   drvW = chartW(560);
   const ds = (d.drivers || []).filter(x => x.driver !== "?"), colors = {}, what = d.kind === "all" ? "session" : "race";
   ds.forEach((x, i) => colors[x.driver] = `var(--d${(i % 4) + 1})`);
-  let h = connDiv() + `<div id="drivers"><div class="top"><span class="team">Drivers</span><span class="sub">${plural(d.races.length, what)} on the hub</span>
+  let h = connDiv() + `<div id="drivers"><div class="top"><span class="team">Drivers</span>${drvSwitch("drivers")}<span class="sub">${plural(d.races.length, what)} on the hub</span>
     <span class="right"><span class="seg" style="margin:0">${[["race", "Races"], ["all", "All sessions"]].map(([k, t]) => `<button data-dk="${k}" class="${d.kind === k ? "on" : ""}">${t}</button>`).join("")}</span></span></div>`;
   if (!ds.length) {
     app.innerHTML = h + `<div class="banner info">No ${what}s with laps on the hub yet.${d.kind === "race" ? " Practice and qualifying count under <b>All sessions</b>." : ""}</div></div>`;
@@ -1226,6 +1269,7 @@ function renderDrivers(d){
   bindDrivers();
 }
 function bindDrivers(){
+  app.querySelectorAll("[data-go]").forEach(b => b.onclick = () => { location.hash = "#" + b.dataset.go; });
   app.querySelectorAll("[data-dk]").forEach(b => b.onclick = () => {
     drvKind = b.dataset.dk; drvSig = "";
     try { sessionStorage.setItem("teamdash.drvkind", drvKind); } catch (e) {}
@@ -1254,6 +1298,682 @@ function stripChart(rows, colors){
   });
   return s + `</svg>`;
 }
+
+// ---- Compare laps (under Drivers): laps from iRacing's telemetry files (.ibt). A file is read here,
+// on the PC it's on (an hour is ~230 MB): only its laps go to the hub, each on a 2 m grid of the
+// distance along the lap. The hub compares two (laps.compare): the gap along the lap, the corners
+// (brake point, apex, throttle, speeds), 50 m segments and both racing lines from the GPS.
+const IBT_CH = {SessionTime: "t", SessionNum: "sn", Lap: "lap", LapDist: "d", LapDistPct: "p", Speed: "v", Throttle: "thr",
+  Brake: "brk", Gear: "gear", SteeringWheelAngle: "steer", LongAccel: "ax", LatAccel: "ay", Lat: "lat", Lon: "lon",
+  OnPitRoad: "pit", PlayerTrackSurface: "surf", PlayerCarMyIncidentCount: "inc", IsOnTrack: "on", LapLastLapTime: "llt"};
+const IBT_NEED = ["t", "lap", "d", "p", "v", "thr", "brk"], CMP_STEP = 2;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+function ibtInfo(y){
+  // the few things needed from the session YAML (no YAML parser here: iRacing's is regular enough)
+  const sect = name => { const m = new RegExp(`^${name}:[^\\n]*\\n`, "m").exec(y); if (!m) return "";
+    const rest = y.slice(m.index + m[0].length), j = rest.search(/^\S/m); return j < 0 ? rest : rest.slice(0, j); };
+  const get = (s, k) => { const m = new RegExp(`^\\s*${k}:[ \\t]*(.*)$`, "m").exec(s); return m ? m[1].trim().replace(/^"(.*)"$/, "$1") : null; };
+  const items = (s, k) => s.split(new RegExp(`^\\s*- (?=${k}:)`, "m")).slice(1);
+  const wk = sect("WeekendInfo"), di = sect("DriverInfo"), si = sect("SessionInfo");
+  const len = /([\d.]+)\s*(km|mi)/.exec(get(wk, "TrackLength") || "");
+  const drivers = items(di, "CarIdx").map(s => ({idx: +get(s, "CarIdx"), name: get(s, "UserName"), uid: +get(s, "UserID"),
+    team: get(s, "TeamName"), car: get(s, "CarScreenName"), car_path: get(s, "CarPath")}));
+  const me = +get(di, "DriverCarIdx"), uid = +get(di, "DriverUserID");
+  const d = drivers.find(x => x.uid === uid && x.idx === me) || drivers.find(x => x.idx === me) || {};
+  const sessions = {};
+  for (const s of items(si, "SessionNum")) sessions[+get(s, "SessionNum")] = get(s, "SessionType");
+  return {driver: d.name || null, driver_id: uid || d.uid || null, team: d.team || null, car: d.car || null, car_path: d.car_path || null,
+    track: get(wk, "TrackDisplayName") || get(wk, "TrackName"), track_path: get(wk, "TrackName"), track_id: +get(wk, "TrackID") || null,
+    track_len_m: len ? Math.round(parseFloat(len[1]) * (len[2] === "mi" ? 1609.344 : 1000) * 10) / 10 : null,
+    sub: +get(wk, "SubSessionID") || 0, sessions};
+}
+async function ibtRead(file, onProgress){
+  // every complete lap in an .ibt: line to line, never on pit road, no reset or tow, no gap in time
+  const buf = async (a, b) => new DataView(await file.slice(a, b).arrayBuffer());
+  const notIbt = "not an iRacing telemetry file (.ibt)";
+  if (file.size < 144) throw new Error(notIbt);
+  const h = await buf(0, 144), i32 = o => h.getInt32(o, true);
+  const sLen = i32(16), sOff = i32(20), nVars = i32(24), vOff = i32(28), bufLen = i32(36), bufOff = i32(52);
+  if (i32(0) < 1 || i32(0) > 9 || !(nVars > 0 && nVars < 5000) || !(bufLen > 0) || !(bufOff > 0 && bufOff < file.size)
+      || !(sOff > 0 && sOff + sLen <= file.size) || !(vOff > 0 && vOff + nVars * 144 <= file.size)) throw new Error(notIbt);
+  const fit = Math.floor((file.size - bufOff) / bufLen);
+  let nRec = i32(140);
+  if (!(nRec > 0) || nRec > fit) nRec = fit;           // a file iRacing didn't close: as many as there are
+  const vh = await buf(vOff, vOff + nVars * 144), dec = new TextDecoder("windows-1252"), at = {};
+  for (let i = 0; i < nVars; i++) {
+    const o = i * 144, name = dec.decode(new Uint8Array(vh.buffer, o + 16, 32)).replace(/\0[\s\S]*$/, "");
+    if (IBT_CH[name]) at[IBT_CH[name]] = [vh.getInt32(o, true), vh.getInt32(o + 4, true)];
+  }
+  const miss = IBT_NEED.filter(k => !at[k]);
+  if (miss.length) throw new Error("the file has no " + miss.join(", "));
+  const info = ibtInfo(dec.decode(new Uint8Array(await file.slice(sOff, sOff + sLen).arrayBuffer())));
+  info.start = Number(h.getBigInt64(112, true)) || null;
+  info.file = file.name;
+  if (!info.track_len_m || !info.driver || !info.track) throw new Error("the file doesn't say which track, car or driver");
+  const L = info.track_len_m, keys = Object.keys(at), laps = [], pend = [];
+  const rd = (dv, base, [ty, off]) => ty === 5 ? dv.getFloat64(base + off, true) : ty === 4 ? dv.getFloat32(base + off, true)
+    : ty === 2 || ty === 3 ? dv.getInt32(base + off, true) : dv.getUint8(base + off);
+  const lerp = (p, s, f) => { const x = {}; for (const k of keys) x[k] = ["gear", "pit", "surf", "inc", "lap", "sn"].includes(k) ? s[k] : p[k] + (s[k] - p[k]) * f; return x; };
+  const finish = pd => {
+    const c = pd.lap, ours = pd.t1 - c.t0;
+    const lt = pd.llt != null && Math.abs(pd.llt - ours) < 0.1 ? pd.llt : ours;      // iRacing's own time when it agrees
+    const {sessions, ...meta} = info;
+    return {...meta, session_num: c.sn ?? 0, session_type: sessions[c.sn] || null, lap: c.lap, lap_time: +lt.toFixed(3),
+      t_start: +c.t0.toFixed(3), off_s: +c.off.toFixed(1), incidents: Math.max(0, (pd.inc1 ?? 0) - (c.inc0 ?? 0)),
+      step: CMP_STEP, ch: cmpGrid(c.pts, L)};
+  };
+  let prev = null, cur = null;
+  const step = s => {
+    for (const p of pend) if (p.llt == null && s.llt > 0 && s.llt !== p.llt0) p.llt = s.llt;   // updates ~1.6 s after the line
+    while (pend.length && (pend[0].llt != null || s.t > pend[0].due)) laps.push(finish(pend.shift()));
+    const p = prev, out = at.on && !s.on;
+    prev = out ? null : s;
+    if (!p) return;
+    if (out || s.sn !== p.sn || !(s.t > p.t) || s.t - p.t > 0.5) { cur = null; return; }
+    const wrap = p.p > 0.9 && s.p < 0.1;
+    if (!wrap && Math.abs(s.p - p.p) > 0.02) cur = null;            // a tow or reset: that lap isn't one
+    if (wrap) {
+      const f = (1 - p.p) / ((1 - p.p) + s.p || 1), tc = p.t + f * (s.t - p.t), x = lerp(p, s, f);
+      if (cur) {
+        cur.pts.push({...x, d: L, t: tc});
+        if (!cur.pit) pend.push({lap: cur, t1: tc, due: tc + 3, llt0: s.llt, llt: null, inc1: s.inc});
+      }
+      cur = {pts: [{...x, d: 0, t: tc}], t0: tc, lap: s.lap, sn: s.sn, pit: !!s.pit, off: 0, inc0: s.inc};
+    }
+    if (!cur) return;
+    if (s.pit) cur.pit = true;
+    if (at.surf && s.surf === 0) cur.off += s.t - p.t;               // all four wheels off the track
+    cur.pts.push(s);
+  };
+  const CH = Math.max(1, Math.floor(16e6 / bufLen));
+  for (let r0 = 0; r0 < nRec; r0 += CH) {
+    const n = Math.min(CH, nRec - r0), dv = await buf(bufOff + r0 * bufLen, bufOff + (r0 + n) * bufLen);
+    for (let k = 0; k < n; k++) {
+      const s = {}, base = k * bufLen;
+      for (const key of keys) s[key] = rd(dv, base, at[key]);
+      step(s);
+    }
+    if (onProgress) onProgress((r0 + n) / nRec);
+  }
+  while (pend.length) laps.push(finish(pend.shift()));
+  for (const l of laps) if (l.ch.lat && l.ch.lat.every(v => v === 0)) { delete l.ch.lat; delete l.ch.lon; }
+  return {info, laps};
+}
+function cmpGrid(pts, L){
+  // a lap's samples (60 a second) on a grid every CMP_STEP metres of the distance along the lap
+  const n = Math.floor(L / CMP_STEP) + 1, has = k => typeof pts[0][k] === "number";
+  const ch = {t: [], v: [], thr: [], brk: []};
+  for (const k of ["gear", "steer", "ax", "ay", "lat", "lon"]) if (has(k)) ch[k] = [];
+  const dm = [];
+  let m = -Infinity;
+  for (const p of pts) { m = Math.max(m, p.d); dm.push(m); }          // never backwards
+  let j = 0;
+  for (let i = 0; i < n; i++) {
+    const g = i * CMP_STEP;
+    while (j < pts.length - 2 && dm[j + 1] < g) j++;
+    const a = pts[j], b = pts[j + 1], span = dm[j + 1] - dm[j], f = span > 0 ? clamp((g - dm[j]) / span, 0, 1) : 0;
+    const at = k => a[k] + (b[k] - a[k]) * f;
+    ch.t.push(+(at("t") - pts[0].t).toFixed(3));
+    ch.v.push(+(Math.max(0, at("v")) * 3.6).toFixed(1));
+    ch.thr.push(+clamp(at("thr") * 100, 0, 100).toFixed(1));
+    ch.brk.push(+clamp(at("brk") * 100, 0, 100).toFixed(1));
+    if (ch.gear) ch.gear.push(clamp((f < 0.5 ? a : b).gear, -1, 12));
+    if (ch.steer) ch.steer.push(Math.round(clamp(at("steer") * 180 / Math.PI, -1800, 1800)));
+    if (ch.ax) ch.ax.push(+clamp(at("ax") / 9.80665, -10, 10).toFixed(2));
+    if (ch.ay) ch.ay.push(+clamp(at("ay") / 9.80665, -10, 10).toFixed(2));
+    if (ch.lat) { ch.lat.push(+at("lat").toFixed(7)); ch.lon.push(+at("lon").toFixed(7)); }
+  }
+  return ch;
+}
+
+let cmpLaps = null, cmpEtag = null, cmpSel = null, cmpRes = null, cmpResKey = null, cmpBusy = null, cmpCache = {};
+let cmpZoom = null, cmpMode = "time", cmpCur = null, cmpGeo = null, cmpW = 0, cmpPrefer = null;
+const cmpFiles = [];
+try { cmpSel = JSON.parse(sessionStorage.getItem("teamdash.cmp") || "null"); } catch (e) {}
+const drvSwitch = on => `<span class="seg" style="margin:0">${[["drivers", "Statistics"], ["compare", "Compare laps"]].map(([k, t]) =>
+  `<button data-go="${k}" class="${on === k ? "on" : ""}">${t}</button>`).join("")}</span>`;
+const dayText = s => s ? new Date(s * 1000).toLocaleDateString(undefined, {day: "numeric", month: "short", year: "numeric"}) : "";
+const cleanLap = l => !(l.off_s > 0.5) && !l.incidents;
+async function loadCompare(){
+  let r;
+  try { r = await api("/api/laps", {headers: cmpEtag ? {"If-None-Match": cmpEtag} : {}}, 8000); }
+  catch (e) { if (offline(e) && cmpLaps && !document.getElementById("compare")) renderCompare(); return; }
+  if (r.status === 304) { if (!document.getElementById("compare")) renderCompare(); return; }
+  cmpLaps = (await r.json()).laps || [];
+  cmpEtag = r.headers.get("ETag");
+  renderCompare();
+}
+function renderCompare(){
+  if (tab !== "compare") return;
+  if (!document.getElementById("compare")) {
+    app.innerHTML = connDiv() + `<div id="compare"><div class="top"><span class="team">Drivers</span>${drvSwitch("compare")}</div>
+      <div id="cmpup"></div><div id="cmppick"></div><div id="cmpview"></div><div id="cmpman"></div></div>`;
+    bindCompare(document.getElementById("compare"));
+    cmpGeo = null;
+    cmpUpDraw();
+  }
+  if (!cmpLaps) return;
+  cmpPickDraw();
+  cmpManDraw();
+  cmpLoadRes();
+}
+
+// ---- adding laps: read the files here, then upload the laps ticked
+function cmpUpDraw(){
+  const host = document.getElementById("cmpup");
+  if (!host) return;
+  host.innerHTML = `<section class="card cmpup"><div class="h3">Add laps from iRacing's telemetry</div>
+    <div class="sub">Record with <b>Alt+L</b> in the car; the files are in <b>Documents\\iRacing\\telemetry</b>. The file is read on this PC: only its laps go to the hub.</div>
+    <div class="cmpadd"><label class="btn"><input type="file" id="cmpfile" accept=".ibt" multiple hidden>Add .ibt files</label><span class="muted">or drop them on this page</span></div>
+    ${cmpFiles.map(cmpFileHtml).join("")}</section>`;
+}
+function cmpFileHtml(f, i){
+  let h = `<div class="upf" id="cmpf${i}"><div class="upn"><b>${esc(f.name)}</b> <span class="muted">${f1(f.size / 1e6, 0)} MB</span>
+    ${f.state === "reading" || f.state === "uploading" ? "" : `<button class="linkbtn muted" data-rm="${i}">remove</button>`}</div>`;
+  if (f.state === "reading") return h + `<progress max="1" value="${f.pct || 0}"></progress> <span class="muted">reading…</span></div>`;
+  if (f.state === "error") return h + `<div class="err">${esc(f.msg)}</div></div>`;
+  const I = f.info, multi = new Set(f.laps.map(l => l.session_type)).size > 1;
+  h += `<div class="sub">${esc([I.driver, I.car, I.track, multi ? null : (f.laps[0] || {}).session_type, dayText(I.start)].filter(Boolean).join(" · "))}</div>`;
+  if (!f.laps.length) return h + `<div class="muted">No complete laps in this file: a lap counts from the line to the line, without the pit lane, a reset or a tow.</div></div>`;
+  const best = Math.min(...f.laps.map(l => l.lap_time)), n = f.pick.size, busy = f.state !== "read";
+  h += `<div class="tw"><table class="ov tight upl"><tr><th></th><th class="l">Lap</th><th>Time</th><th class="l">Notes</th></tr>` + f.laps.map((l, j) => {
+    const notes = [l.lap_time === best ? "fastest" : "", multi ? l.session_type : "", l.off_s > 0.5 ? `off track ${f1(l.off_s, 1)} s` : "",
+                   l.incidents ? plural(l.incidents, "incident") : "", l.ch.lat ? "" : "no GPS"].filter(Boolean).join(" · ");
+    return `<tr><td><input type="checkbox" data-f="${i}" data-l="${j}"${f.pick.has(j) ? " checked" : ""}${busy ? " disabled" : ""} aria-label="Upload lap ${l.lap}"></td>
+      <td class="l">${l.lap}</td><td>${lapTime(l.lap_time)}</td><td class="l">${esc(notes) || '<span class="muted">clean</span>'}</td></tr>`;
+  }).join("") + `</table></div>`;
+  if (f.state === "read") h += `<div class="cmpadd"><button class="primary" data-up="${i}"${n ? "" : " disabled"}>Upload ${plural(n, "lap")}</button>
+    <span class="muted">Laps off the track or with an incident aren't ticked.</span></div>`;
+  else h += `<div class="cmpadd ${f.bad ? "err" : "muted"}">${esc(f.msg || "")}</div>`;
+  return h + `</div>`;
+}
+async function cmpAddFiles(list){
+  for (const file of list) {
+    const f = {name: file.name, size: file.size, state: "reading", pct: 0};
+    cmpFiles.push(f);
+    if (!/\.ibt$/i.test(file.name)) { Object.assign(f, {state: "error", msg: "Not an .ibt file (iRacing's telemetry)."}); cmpUpDraw(); continue; }
+    cmpUpDraw();
+    try {
+      const out = await ibtRead(file, p => {
+        f.pct = p;
+        const el = document.querySelector(`#cmpf${cmpFiles.indexOf(f)} progress`);
+        if (el) el.value = p;
+      });
+      Object.assign(f, out, {state: "read", pick: new Set(out.laps.map((l, j) => cleanLap(l) ? j : -1).filter(j => j >= 0))});
+    } catch (e) {
+      console.error(e);
+      Object.assign(f, {state: "error", msg: "Can't read it: " + (e.message || e)});
+    }
+    cmpUpDraw();
+  }
+}
+async function cmpUpload(i){
+  const f = cmpFiles[i], picks = [...f.pick].sort((a, b) => a - b);
+  let up = 0, had = 0;
+  const bad = [];
+  f.state = "uploading";
+  for (const [k, j] of picks.entries()) {
+    f.msg = `Uploading ${k + 1} of ${picks.length}…`;
+    cmpUpDraw();
+    const l = f.laps[j];
+    try {
+      const r = await api("/api/laps", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({lap: l})}, 30000);
+      const b = await r.json().catch(() => ({}));
+      if (!r.ok) bad.push(`lap ${l.lap}: ${b.error || "refused (" + r.status + ")"}`);
+      else if (b.new) up++; else had++;
+    } catch (e) {
+      bad.push(`lap ${l.lap}: ${e.message === "key" ? "wrong team key" : "no answer from the hub"}`);
+      if (e.message === "key" || offline(e)) break;
+    }
+  }
+  f.state = "done";
+  f.bad = bad.length > 0;
+  f.msg = [up ? `${plural(up, "lap")} uploaded` : "", had ? `${had} already on the hub` : "", ...bad].filter(Boolean).join(" · ");
+  cmpUpDraw();
+  if (up || had) { cmpPrefer = {driver: f.info.driver, track: f.info.track_path}; cmpSel = null; cmpEtag = null; loadCompare(); }
+}
+
+// ---- which two laps
+function cmpDefaults(laps, prefer){
+  const fastest = arr => arr.slice().sort((x, y) => (cleanLap(y) - cleanLap(x)) || x.lap_time - y.lap_time)[0];
+  const newest = laps.reduce((m, l) => (l.uploaded || 0) > (m.uploaded || 0) ? l : m, laps[0]);
+  const me = prefer && laps.some(l => l.driver === prefer) ? prefer : newest.driver;
+  const a = fastest(laps.filter(l => l.driver === me));
+  let others = laps.filter(l => l.driver !== a.driver && l.car_path === a.car_path);
+  if (!others.length) others = laps.filter(l => l.driver !== a.driver);
+  if (!others.length) others = laps.filter(l => l.id !== a.id);
+  const b = fastest(others);
+  return {a: a.id, b: b ? b.id : null};
+}
+function cmpPickDraw(){
+  const host = document.getElementById("cmppick");
+  if (!cmpLaps.length) {
+    host.innerHTML = `<div class="banner info">No laps on the hub yet. Each driver adds their own telemetry file above; then pick two laps to compare.</div>`;
+    document.getElementById("cmpview").innerHTML = "";
+    return;
+  }
+  const tracks = new Map();
+  for (const l of cmpLaps) {
+    const t = tracks.get(l.track_path) || {k: l.track_path, name: l.track, n: 0, last: 0};
+    t.n++; t.last = Math.max(t.last, l.uploaded || 0);
+    tracks.set(l.track_path, t);
+  }
+  const tl = [...tracks.values()].sort((a, b) => b.last - a.last);
+  let s = cmpSel && tracks.has(cmpSel.track) ? {...cmpSel} : {track: (cmpPrefer && tracks.has(cmpPrefer.track) ? cmpPrefer.track : tl[0].k)};
+  const laps = cmpLaps.filter(l => l.track_path === s.track), has = id => laps.some(l => l.id === id);
+  if (!has(s.a) || !(s.b == null || has(s.b)) || s.a === s.b || !s.b) Object.assign(s, cmpDefaults(laps, cmpPrefer && cmpPrefer.driver));
+  cmpPrefer = null;
+  cmpSel = s;
+  try { sessionStorage.setItem("teamdash.cmp", JSON.stringify(s)); } catch (e) {}
+  const cars = new Set(laps.map(l => l.car)).size > 1;
+  const label = l => [lapTime(l.lap_time), `lap ${l.lap}`, [l.session_type, dayText(l.start)].filter(Boolean).join(" "),
+    cars ? l.car : "", l.off_s > 0.5 ? "off track" : "", l.incidents ? plural(l.incidents, "incident") : ""].filter(Boolean).join(" · ");
+  const drivers = [...new Set(laps.map(l => l.driver))].sort(byText);
+  const opts = sel => drivers.map(d => `<optgroup label="${esc(d)}">` + laps.filter(l => l.driver === d).sort((x, y) => x.lap_time - y.lap_time)
+    .map(l => `<option value="${l.id}"${l.id === sel ? " selected" : ""}>${esc(label(l))}</option>`).join("") + `</optgroup>`).join("");
+  host.innerHTML = `<div class="card cmppick">
+    <label><span class="k">Track</span><select id="cmptrack">${tl.map(t => `<option value="${esc(t.k)}"${t.k === s.track ? " selected" : ""}>${esc(t.name)} (${plural(t.n, "lap")})</option>`).join("")}</select></label>
+    <label><span class="k"><span class="dot" style="background:var(--d1)"></span>Lap A</span><select id="cmpa">${opts(s.a)}</select></label>
+    <button id="cmpswap" class="btn" title="Swap A and B" aria-label="Swap A and B">⇄</button>
+    <label><span class="k"><span class="dot" style="background:var(--d2)"></span>Lap B</span>${s.b ? `<select id="cmpb">${opts(s.b)}</select>` : `<span class="muted">one lap on this track so far</span>`}</label></div>`;
+}
+function cmpManDraw(){
+  const host = document.getElementById("cmpman");
+  if (!host) return;
+  if (!cmpLaps.length) { host.innerHTML = ""; return; }
+  const open = !!(document.getElementById("cmpmand") || {}).open;
+  const ls = cmpLaps.slice().sort((a, b) => byText(a.track, b.track) || byText(a.driver, b.driver) || a.lap_time - b.lap_time);
+  host.innerHTML = `<details class="card" id="cmpmand"${open ? " open" : ""}><summary>Laps on the hub (${ls.length})</summary><div class="tw">
+    <table class="ov tight"><tr><th class="l">Track</th><th class="l">Driver</th><th>Lap</th><th>Time</th><th class="l np">Session</th><th></th></tr>`
+    + ls.map(l => `<tr><td class="l">${esc(l.track)}<div class="sub">${esc(l.car || "")}</div></td><td class="l">${esc(l.driver)}</td><td>${l.lap}</td>
+      <td>${lapTime(l.lap_time)}</td><td class="l np">${esc([l.session_type, dayText(l.start)].filter(Boolean).join(" "))}</td>
+      <td><button class="linkbtn" data-del="${l.id}">delete</button></td></tr>`).join("")
+    + `</table></div></details>`;
+}
+
+// ---- the comparison
+async function cmpLoadRes(){
+  const s = cmpSel, view = document.getElementById("cmpview");
+  if (!view || !s) return;
+  if (!s.b) { view.innerHTML = `<div class="banner info">Add another lap on this track (a teammate's, or another of yours) to compare.</div>`; cmpRes = null; cmpResKey = null; return; }
+  const key = s.a + "|" + s.b;
+  if (cmpResKey === key && cmpRes) { if (!document.getElementById("cmapc")) cmpDraw(); return; }
+  if (cmpCache[key]) { cmpRes = cmpCache[key]; cmpResKey = key; cmpZoom = null; cmpCur = null; cmpDraw(); return; }
+  if (cmpBusy === key) return;
+  cmpBusy = key;
+  if (!document.getElementById("cmapc")) view.innerHTML = `<div class="banner info">Comparing…</div>`;
+  try {
+    const r = await api(`/api/laps/compare?a=${encodeURIComponent(s.a)}&b=${encodeURIComponent(s.b)}`, {}, 20000);
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || "refused (" + r.status + ")");
+    const keys = Object.keys(cmpCache);
+    if (keys.length >= 6) delete cmpCache[keys[0]];
+    cmpCache[key] = d;
+    if (cmpBusy !== key) return;                     // another pair was picked meanwhile
+    cmpRes = d; cmpResKey = key; cmpZoom = null; cmpCur = null;
+    cmpDraw();
+  } catch (e) {
+    if (e.message === "key") return;
+    const down = e.name === "AbortError" || e instanceof TypeError;
+    if (down) offline(e);
+    if (cmpBusy === key) view.innerHTML = `<div class="banner">Can't compare these laps: ${esc(down ? "no answer from the hub" : e.message)}</div>`;
+  } finally { if (cmpBusy === key) cmpBusy = null; }
+}
+const cmpName = (c, w) => {
+  const x = c[w], o = c[w === "a" ? "b" : "a"];
+  return x.driver === o.driver ? `${x.driver}, lap ${x.lap}` : x.driver;
+};
+function cmpDraw(){
+  const c = cmpRes, view = document.getElementById("cmpview");
+  if (!c || !view || tab !== "compare") return;
+  cmpW = chartW(1100); cmpGeo = null;
+  const total = c.gap[c.gap.length - 1], nA = esc(cmpName(c, "a")), nB = esc(cmpName(c, "b"));
+  const same = c.a.driver === c.b.driver;
+  const who = w => { const x = c[w]; return `<span><i style="background:var(--${w === "a" ? "d1" : "d2"})"></i><b>${esc(cmpName(c, w))}</b> ${lapTime(x.lap_time)}
+    <span class="muted">· ${same ? "" : `lap ${x.lap} · `}${esc([x.session_type, dayText(x.start)].filter(Boolean).join(" "))} · top ${f1(c.top[w], 0)} km/h</span></span>`; };
+  let h = `<section class="card cmpsum"><div class="legend">${who("a")}${who("b")}</div>
+    <div class="big">${Math.abs(total) < 0.0005 ? `${nA} and ${nB} are equally fast` : `${nA} is ${f1(Math.abs(total), 3)} s ${total > 0 ? "slower" : "faster"} than ${nB}`}</div>
+    ${c.a.car !== c.b.car ? `<div class="sub">Different cars: ${esc(c.a.car)} and ${esc(c.b.car)}.</div>` : ""}</section>`;
+  const worst = c.worst.map(n => c.corners[n - 1]);
+  h += `<section class="card"><div class="h3">Where ${nA} loses most</div>` + (worst.length
+    ? `<ol class="where">` + worst.map(k => `<li><button class="linkbtn" data-corner="${k.n}">Corner ${k.n}</button> <span class="muted">at ${f1(k.apex_d, 0)} m</span>
+        · <b>${f1(k.time, 2)} s</b>${k.reasons.length ? ": " + esc(k.reasons.join(", ")) : ""}</li>`).join("") + `</ol>`
+    : `<div class="muted" style="margin-top:4px">In no corner more than 0.02 s.</div>`)
+    + `<p class="note">A corner runs from halfway along the straight before it to halfway along the one after, so the corners add up to the whole gap. Corners are where ${esc(cmpName(c, c.ref))} (the faster lap) brakes.</p></section>`;
+  h += `<section class="card"><div class="cmphead"><div class="h3">Track <span id="cmpztitle" class="muted"></span></div>
+      <span class="seg" style="margin:0">${[["time", "Time"], ["speed", "Speed"]].map(([k, t]) => `<button data-mode="${k}" class="${cmpMode === k ? "on" : ""}">${t}</button>`).join("")}</span>
+      <button id="cmpwhole" class="btn"${cmpZoom ? "" : " hidden"}>Whole lap</button></div>
+    <div class="mapwrap" id="cmapc"></div><div id="cmaplegend"></div></section>`;
+  h += `<section class="card"><div class="cmphead"><div class="h3">Along the lap</div><button class="btn" data-whole="1"${cmpZoom ? "" : " hidden"}>Whole lap</button></div>
+    <div class="cmpcharts" id="cmpch"></div><p class="note">Hover (or drag on a phone) to read both laps at one spot; it shows on the map too. Click a corner's number to zoom into it.</p></section>`;
+  h += `<section class="card"><div class="h3">Corners</div><div class="tw" id="cmptab"></div>
+    <p class="note">Each speed: ${nA} / ${nB} in km/h, the difference below. Full throttle: metres after each driver's own slowest point. Click a corner to zoom into it.</p></section>`;
+  view.innerHTML = h;
+  cmpMapDraw(); cmpChartsDraw(); cmpTableDraw();
+}
+function cmpRange(c){
+  // what a zoom shows: the corner from a bit before the earliest braking to the full throttle after it
+  if (!cmpZoom) return [0, c.len_m];
+  const k = c.corners[cmpZoom - 1], ds = [k.brake_d, k.a.brake_d, k.b.brake_d].filter(v => v != null);
+  const fs = [k.apex_d + 120, k.a.full_d, k.b.full_d].filter(v => v != null);
+  return [Math.max(k.from_d, Math.min(...ds) - 50), Math.min(k.to_d, Math.max(...fs) + 40)];
+}
+function cmpTableDraw(){
+  const c = cmpRes, host = document.getElementById("cmptab");
+  if (!host) return;
+  if (!c.corners.length) { host.innerHTML = `<div class="muted">No braking zones found on the faster lap.</div>`; return; }
+  const pair = (a, b, unit = "", d = 0) => a == null || b == null ? `${f1(a, d)} / ${f1(b, d)}`
+    : `${f1(a, d)}<span class="muted"> / ${f1(b, d)}${unit}</span><div class="sub">${Math.abs(a - b) < 0.5 ? "same" : sgn(a - b, d)}</div>`;
+  const rows = c.corners.map(k => {
+    const A = k.a, B = k.b;
+    const bp = A.brake_d == null || B.brake_d == null ? (A.brake_d == null && B.brake_d == null ? "–" : A.brake_d == null ? "no brake" : "only A")
+      : Math.abs(A.brake_d - B.brake_d) < 1 ? "same" : `${f1(Math.abs(A.brake_d - B.brake_d), 0)} m ${A.brake_d < B.brake_d ? "earlier" : "later"}`;
+    const ft = x => x.full_d == null ? null : x.full_d - x.apex_d;
+    return `<tr data-corner="${k.n}" class="${cmpZoom === k.n ? "sel" : ""}"><td class="l"><b>${k.n}</b><div class="sub">at ${f1(k.apex_d, 0)} m</div></td>
+      <td>${k.time > 0 ? "+" : ""}${f1(k.time, 2)}<div class="sub">${Math.abs(k.time) < 0.01 ? "even" : k.time > 0 ? "lost" : "gained"}</div></td>
+      <td class="l">${bp}<div class="sub">${f1(A.brake_d, 0)} / ${f1(B.brake_d, 0)} m</div></td>
+      <td class="np">${pair(A.brake_v, B.brake_v)}</td><td class="nm">${pair(A.peak, B.peak, " %")}</td>
+      <td>${pair(A.apex_v, B.apex_v)}</td><td class="np">${pair(ft(A), ft(B), " m")}</td>
+      <td class="np">${pair(A.exit_v, B.exit_v)}</td><td class="nm">${pair(A.top_v, B.top_v)}</td></tr>`;
+  }).join("");
+  host.innerHTML = `<table class="ov tight cmpt"><tr><th class="l">Corner</th><th>Time (s)</th><th class="l">Brake point</th><th class="np">Speed at braking</th>
+    <th class="nm">Peak brake</th><th>Apex speed</th><th class="np">Full throttle</th><th class="np">Exit speed</th><th class="nm">Top speed after</th></tr>${rows}</table>`;
+}
+
+// ---- the map: iRacing's, with lap B's line fitted onto it (else the lines alone, north up)
+function artMap(L, tf, p){
+  const c = Math.cos(tf.th), s = Math.sin(tf.th), qx = p[0], qy = -p[1];
+  return [L.vb[0] + (tf.tx + tf.s * (c * qx - s * qy)) / L.S, L.vb[1] + (tf.ty + tf.s * (s * qx + c * qy)) / L.S];
+}
+const cmpArtKey = c => `${c.art.id}|cmp|${c.a.id}|${c.b.id}`;
+function cmpArtReady(c){
+  // fitted with the cleaner lap's line (one that went off the track doesn't fit the ribbon), else the other's
+  const key = cmpArtKey(c), j = artJobs[key];
+  if (j) return j.done ? j.result : null;
+  artJobs[key] = {done: false};
+  (async () => {
+    let result = null;
+    try {
+      const L = await artLoad(c.art), every = Math.max(1, Math.round(c.lines.b.length / 500)), fits = [];
+      for (const w of (c.a.off_s || 0) < (c.b.off_s || 0) ? ["a", "b"] : ["b", "a"]) {
+        if (!L) break;
+        const fit = artFit(L, c.lines[w].filter((_, i) => i % every === 0));
+        fits.push(fit);
+        if (fit.ok) { result = {L, fit}; break; }
+      }
+      if (L && !result) console.warn("compare: neither lap's line fits iRacing's map", fits);
+    } catch (e) {
+      console.warn("track map:", e);
+      setTimeout(() => { delete artJobs[key]; artImgs = {key: null, p: null}; }, 60000);
+    }
+    artJobs[key] = {done: true, result};
+    if (tab === "compare" && cmpRes === c) { cmpGeo = null; cmpMapDraw(); }
+  })();
+  return null;
+}
+function cmpMapDraw(){
+  const c = cmpRes, host = document.getElementById("cmapc");
+  if (!c || !host) return;
+  document.querySelectorAll("#cmpwhole, [data-whole]").forEach(b => b.hidden = !cmpZoom);
+  if (!c.lines) { host.innerHTML = `<div class="empty" style="padding:10px 0">These laps have no GPS positions, so no map.</div>`; return; }
+  const art = c.art ? cmpArtReady(c) : null, waiting = c.art && art === null && !(artJobs[cmpArtKey(c)] || {}).done;
+  const W = Math.max(240, host.clientWidth), Hmax = Math.max(240, Math.min(620, innerHeight * 0.62));
+  const sig = [W, cmpResKey, art ? "art" : waiting ? "wait" : "plain", dark(), cmpZoom, cmpMode].join("|");
+  if (cmpGeo && cmpGeo.sig === sig) return;
+  // ---- the whole lap on screen
+  let G, toS, n = c.lines.b.length;
+  if (art) {
+    G = artGeom(art, W, Hmax);
+    toS = p => { const [x, y] = artMap(art.L, art.fit.tf, p); return [x * G.k + G.ox, y * G.k + G.oy]; };
+  } else {
+    G = mapGeom(c.lines.b.concat(c.lines.a), true, W, Hmax);
+    const P = G.pts;
+    toS = null;
+    G.sa = P.slice(n); G.sb = P.slice(0, n);
+  }
+  const sa = G.sa || c.lines.a.map(toS), sb = G.sb || c.lines.b.map(toS);
+  // ---- zoomed into a corner: the same, closer (iRacing's layers drawn again at that scale)
+  let H = G.H, A = sa, B = sb, bitmap = G.bitmap, z = 1;
+  const [d0, d1] = cmpRange(c), i0 = Math.max(0, Math.floor(d0 / c.step)), i1 = Math.min(n - 1, Math.ceil(d1 / c.step));
+  if (cmpZoom) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const P of [sa, sb]) for (let i = i0; i <= i1; i++) { const [x, y] = P[i]; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+    const m = 30, Hz = Math.min(Hmax, Math.max(260, W * 0.75));
+    z = Math.min(60, (W - 2 * m) / ((x1 - x0) || 1), (Hz - 2 * m) / ((y1 - y0) || 1));
+    const mx = (W - (x1 - x0) * z) / 2, my = (Hz - (y1 - y0) * z) / 2, f = ([x, y]) => [(x - x0) * z + mx, (y - y0) * z + my];
+    H = Math.round(Hz); A = sa.map(f); B = sb.map(f);
+    bitmap = art ? artPaint(art.L, W, H, G.k * z, (G.ox - x0) * z + mx, (G.oy - y0) * z + my, ["turns"]) : null;
+  }
+  // ---- segments coloured by who's faster there (time) or by how much faster (speed)
+  const val = s => cmpMode === "time" ? -s.time : s.dv;                    // > 0: A better there
+  const mags = c.segments.map(s => Math.abs(val(s))).sort((a, b) => a - b);
+  const scale = Math.max(cmpMode === "time" ? 0.01 : 2, mags[Math.floor(mags.length * 0.9)] || 0);
+  const col = s => { const v = val(s), k = Math.min(1, Math.abs(v) / scale);
+    return k < 0.12 ? "var(--text-muted)" : `color-mix(in oklab, ${v > 0 ? "var(--d1)" : "var(--d2)"} ${Math.round(30 + 70 * k)}%, var(--text-muted))`; };
+  const path = (P, a, b) => { let s = ""; for (let i = a; i <= b; i++) s += (i === a ? "M" : "L") + P[i][0].toFixed(1) + "," + P[i][1].toFixed(1); return s; };
+  const lo = cmpZoom ? i0 : 0, hi = cmpZoom ? i1 : n - 1;
+  let svg = bitmap ? `<image href="${bitmap}" x="0" y="0" width="${W}" height="${H}"/>` : "";
+  const sw = cmpZoom ? 12 : 6;
+  for (const s of c.segments) {
+    const a = Math.max(lo, Math.round(s.from_d / c.step)), b = Math.min(hi, Math.round(s.to_d / c.step));
+    if (b > a) svg += `<path d="${path(B, a, b)}" style="stroke:${col(s)}" stroke-width="${sw}" stroke-linecap="round" fill="none" opacity="${cmpZoom ? 0.45 : 1}"/>`;
+  }
+  if (cmpZoom) {                                       // both racing lines, the brake point, apex and full throttle of each
+    svg += `<path d="${path(B, lo, hi)}" class="cl" style="stroke:var(--d2)"/><path d="${path(A, lo, hi)}" class="cl" style="stroke:var(--d1)"/>`;
+    const k = c.corners[cmpZoom - 1];
+    const mark = (P, w, d, shape, txt, side) => {
+      if (d == null) return "";
+      const i = clamp(Math.round(d / c.step), lo, hi), [x, y] = P[i], q = P[Math.min(hi, i + 2)], p0 = P[Math.max(lo, i - 2)];
+      let nx = -(q[1] - p0[1]), ny = q[0] - p0[0]; const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
+      const lx = x + nx * 16 * side, ly = y + ny * 16 * side, colr = w === "a" ? "var(--d1)" : "var(--d2)";
+      const m = shape === "sq" ? `<rect x="${x - 5}" y="${y - 5}" width="10" height="10" fill="${colr}" stroke="var(--surface-1)" stroke-width="2"/>`
+        : shape === "tri" ? `<polygon points="${x},${y - 6.5} ${x + 6},${y + 4.5} ${x - 6},${y + 4.5}" fill="${colr}" stroke="var(--surface-1)" stroke-width="2"/>`
+        : `<circle cx="${x}" cy="${y}" r="5.5" fill="${colr}" stroke="var(--surface-1)" stroke-width="2"/>`;
+      return m + (txt ? `<text x="${lx.toFixed(1)}" y="${(ly + 4).toFixed(1)}" text-anchor="middle" class="ml">${esc(txt)}</text>` : "");
+    };
+    for (const [w, P, side] of [["a", A, 1], ["b", B, -1]]) {
+      const x = k[w];
+      svg += mark(P, w, x.brake_d, "sq", x.brake_v != null ? f1(x.brake_v, 0) : "", side) + mark(P, w, x.apex_d, "dot", f1(x.apex_v, 0), side)
+        + mark(P, w, x.full_d, "tri", "", side);
+    }
+  }
+  // corner numbers (the 3 where A loses most with the time), clickable
+  for (const k of cmpZoom ? [] : c.corners) {
+    const [x, y] = B[Math.round(k.apex_d / c.step)], worst = c.worst.includes(k.n);
+    const t = worst && W >= 500 ? `${k.n} · ${f1(k.time, 2)} s` : String(k.n), w = 9 + t.length * 6.4;
+    const ox = x > W - w - 14 ? -w / 2 - 10 : w / 2 + 10;
+    svg += `<g class="cn${worst ? " w" : ""}" data-corner="${k.n}" transform="translate(${(x + ox).toFixed(1)},${y.toFixed(1)})"><rect x="${-w / 2}" y="-9" width="${w}" height="18" rx="9"/><text y="4" text-anchor="middle">${esc(t)}</text></g>`;
+  }
+  const zt = document.getElementById("cmpztitle");
+  if (zt) zt.textContent = cmpZoom ? `Corner ${cmpZoom}` : "";
+  svg += `<g id="cmpdots" style="display:none"><circle id="cmpda" r="6" fill="var(--d1)" stroke="var(--surface-1)" stroke-width="2"/><circle id="cmpdb" r="6" fill="var(--d2)" stroke="var(--surface-1)" stroke-width="2"/></g>`;
+  host.innerHTML = `<svg id="cmap" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Track map: where each lap is faster">${svg}</svg>`;
+  cmpGeo = {sig, A, B, lo, hi, W, H};
+  const strong = cmpMode === "time" ? "the more time it gains" : "the bigger the difference";
+  document.getElementById("cmaplegend").innerHTML = `<div class="legend" style="margin-top:8px">
+      <span><i style="background:var(--d1)"></i>${nAesc(c)} faster here</span><span><i style="background:var(--d2)"></i>${esc(cmpName(c, "b"))} faster here</span>
+      <span><i style="background:var(--text-muted)"></i>about even</span>
+      ${cmpZoom ? `<span><svg width="12" height="12"><rect x="1" y="1" width="10" height="10" fill="var(--text-secondary)"/></svg>brake point</span>
+      <span><svg width="12" height="12"><circle cx="6" cy="6" r="5" fill="var(--text-secondary)"/></svg>slowest point (apex)</span>
+      <span><svg width="12" height="12"><polygon points="6,0.5 11.5,10.5 0.5,10.5" fill="var(--text-secondary)"/></svg>full throttle</span>` : ""}</div>
+    <p class="note">${cmpMode === "time" ? "Every 50 m in the colour of the lap that's faster there" : "Every 50 m in the colour of the lap with the higher speed there"}: the stronger, ${strong}.
+      ${cmpZoom ? `Lines: both laps' racing lines; the numbers are each lap's speed (km/h) at its brake point and apex.` : "Click a corner's number to zoom into it."}
+      ${art ? "Map: iRacing's." : waiting ? "" : "Drawn from the laps' GPS, north up."}</p>`;
+  cmpShowCur();
+}
+const nAesc = c => esc(cmpName(c, "a"));
+
+// ---- the charts: one panel per channel over the distance, a shared crosshair
+const CMP_PANELS = [
+  {k: "gap", t: "Gap (s): above 0, A is behind", h: 90},
+  {k: "v", t: "Speed (km/h)", h: 170},
+  {k: "dv", t: "Speed difference A − B (km/h)", h: 80},
+  {k: "thr", t: "Throttle (%)", h: 64, fix: [0, 100]},
+  {k: "brk", t: "Brake (%)", h: 64, fix: [0, 100]},
+  {k: "ax", t: "Acceleration (g): below 0 braking", h: 90},
+  {k: "gear", t: "Gear", h: 56}];
+function cmpChartsDraw(){
+  const c = cmpRes, host = document.getElementById("cmpch");
+  if (!c || !host) return;
+  const Ta = c.trace.a, Tb = c.trace.b, n = c.n, step = c.step, W = cmpW, Lm = 44, Rm = 10, T = 4, gapP = 12, titleH = 15, B = 22;
+  const [d0, d1] = cmpRange(c), i0 = Math.max(0, Math.floor(d0 / step)), i1 = Math.min(n - 1, Math.ceil(d1 / step));
+  const sx = d => Lm + (d - d0) / ((d1 - d0) || 1) * (W - Lm - Rm);
+  const g0 = cmpZoom ? c.gap[i0] : 0;
+  const series = {gap: [cmpZoom ? c.gap.map(v => v - g0) : c.gap], v: [Ta.v, Tb.v], dv: [Ta.v.map((v, i) => v - Tb.v[i])], thr: [Ta.thr, Tb.thr], brk: [Ta.brk, Tb.brk],
+                  ax: Ta.ax && Tb.ax ? [Ta.ax, Tb.ax] : null, gear: Ta.gear && Tb.gear ? [Ta.gear, Tb.gear] : null};
+  const panels = CMP_PANELS.filter(p => series[p.k]);
+  let y = T, s = "", geo = [];
+  const xt = niceTicks(d0, d1, Math.max(3, Math.round((W - Lm) / 110)));
+  const Htot = T + panels.reduce((a, p) => a + titleH + p.h + gapP, 0) + B;
+  for (const v of xt.ticks) s += `<line x1="${sx(v)}" x2="${sx(v)}" y1="${T}" y2="${Htot - B}" stroke="var(--grid)"/><text x="${sx(v)}" y="${Htot - 6}" text-anchor="middle">${f1(v, 0)} m</text>`;
+  for (const p of panels) {
+    const S = series[p.k];
+    let lo = Infinity, hi = -Infinity;
+    for (const a of S) for (let i = i0; i <= i1; i++) { const v = a[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+    if (p.fix) [lo, hi] = p.fix;
+    else if (p.k === "gap" || p.k === "dv") { const m = Math.max(Math.abs(lo), Math.abs(hi), p.k === "gap" ? 0.05 : 5); lo = -m * 1.1; hi = m * 1.1; }
+    else if (p.k === "gear") { lo -= 0.5; hi += 0.5; }
+    else if (p.k === "ax") { lo = Math.min(lo, 0); hi = Math.max(hi, 0); const pad = (hi - lo) * 0.08; lo -= pad; hi += pad; }
+    else { const pad = (hi - lo) * 0.08 || 5; lo -= pad; hi += pad; }
+    const top = y + titleH, sy = v => top + p.h - (v - lo) / ((hi - lo) || 1) * p.h;
+    const title = p.k === "gap" && cmpZoom ? `Time lost in corner ${cmpZoom} (s): above 0, A loses` : p.t;
+    s += `<text x="${Lm}" y="${y + 11}" style="fill:var(--text-primary);font-size:11px;font-weight:600">${esc(title)}</text>`;
+    const yt = p.k === "gear" ? {ticks: [...new Set([Math.ceil(lo), Math.round((lo + hi) / 2), Math.floor(hi)])], dec: 0} : niceTicks(lo, hi, p.h > 100 ? 4 : 3);
+    for (const v of yt.ticks) if (v >= lo && v <= hi)
+      s += `<line x1="${Lm}" x2="${W - Rm}" y1="${sy(v).toFixed(1)}" y2="${sy(v).toFixed(1)}" stroke="var(--grid)"${v === 0 && (p.k === "gap" || p.k === "dv") ? ' style="stroke:var(--text-muted)"' : ""}/><text x="${Lm - 5}" y="${(sy(v) + 3).toFixed(1)}" text-anchor="end">${f1(v, yt.dec)}</text>`;
+    const pth = a => { let q = ""; for (let i = i0; i <= i1; i++) q += (i === i0 ? "M" : "L") + sx(i * step).toFixed(1) + "," + sy(a[i]).toFixed(1); return q; };
+    if (p.k === "gap" || p.k === "dv") {               // filled to 0 in the colour of whoever's ahead (gap) or faster (dv)
+      const a = S[0], z = sy(0), area = pth(a) + `L${sx(i1 * step).toFixed(1)},${z.toFixed(1)}L${sx(i0 * step).toFixed(1)},${z.toFixed(1)}Z`, id = "cc" + p.k;
+      const up = p.k === "gap" ? "var(--d2)" : "var(--d1)", down = p.k === "gap" ? "var(--d1)" : "var(--d2)";
+      s += `<clipPath id="${id}u"><rect x="${Lm}" y="${top}" width="${W - Lm - Rm}" height="${Math.max(0, z - top)}"/></clipPath>
+        <clipPath id="${id}d"><rect x="${Lm}" y="${z}" width="${W - Lm - Rm}" height="${Math.max(0, top + p.h - z)}"/></clipPath>
+        <path d="${area}" fill="${up}" opacity=".3" clip-path="url(#${id}u)"/><path d="${area}" fill="${down}" opacity=".3" clip-path="url(#${id}d)"/>
+        <path d="${pth(a)}" fill="none" stroke="var(--text-secondary)" stroke-width="1.5"/>`;
+    } else {
+      s += `<path d="${pth(S[1])}" fill="none" stroke="var(--d2)" stroke-width="1.6"/><path d="${pth(S[0])}" fill="none" stroke="var(--d1)" stroke-width="1.6"/>`;
+    }
+    geo.push({k: p.k, top, h: p.h, sy, S});
+    y = top + p.h + gapP;
+  }
+  // corners: a faint line at each apex, its number on top (click to zoom)
+  for (const k of c.corners) {
+    if (k.apex_d < d0 || k.apex_d > d1) continue;
+    const x = sx(k.apex_d), worst = c.worst.includes(k.n);
+    s += `<line x1="${x}" x2="${x}" y1="${T + titleH}" y2="${Htot - B}" stroke="var(--text-muted)" stroke-dasharray="2 4" opacity=".6"/>
+      <g class="cn${worst ? " w" : ""}" data-corner="${k.n}" transform="translate(${x.toFixed(1)},${T + titleH + 9})"><rect x="-10" y="-9" width="20" height="18" rx="9"/><text y="4" text-anchor="middle">${k.n}</text></g>`;
+  }
+  s += `<line id="cmpx" x1="0" x2="0" y1="${T}" y2="${Htot - B}" stroke="var(--text-primary)" stroke-width="1" style="display:none"/>
+    <rect id="cmphit" x="${Lm}" y="${T}" width="${W - Lm - Rm}" height="${Htot - B - T}" fill="transparent"/>`;
+  host.innerHTML = `<svg id="cmpsvg" viewBox="0 0 ${W} ${Htot}" width="100%" style="max-width:${W}px" role="img" aria-label="Both laps along the distance: gap, speed, throttle, brake, acceleration, gear">${s}</svg><div id="cmpread" class="cmpread" style="display:none"></div>`;
+  host.dataset.d0 = d0; host.dataset.d1 = d1;
+  cmpCh = {sx, d0, d1, Lm, Rm, W, i0, i1, geo};
+  cmpShowCur();
+}
+let cmpCh = null;
+function cmpShowCur(){
+  // the spot picked on the chart or the map: the crosshair, both laps' values, a dot for each on the map
+  const c = cmpRes, i = cmpCur;
+  const line = document.getElementById("cmpx"), read = document.getElementById("cmpread"), dots = document.getElementById("cmpdots");
+  const on = c && i != null && cmpCh && i >= cmpCh.i0 && i <= cmpCh.i1;
+  if (line) line.style.display = on ? "" : "none";
+  if (read) read.style.display = on ? "" : "none";
+  if (dots) dots.style.display = on && cmpGeo && i >= cmpGeo.lo && i <= cmpGeo.hi ? "" : "none";
+  if (!on) return;
+  const x = cmpCh.sx(i * c.step);
+  if (line) { line.setAttribute("x1", x); line.setAttribute("x2", x); }
+  if (dots && cmpGeo) {
+    const a = cmpGeo.A[i], b = cmpGeo.B[i];
+    document.getElementById("cmpda").setAttribute("cx", a[0]); document.getElementById("cmpda").setAttribute("cy", a[1]);
+    document.getElementById("cmpdb").setAttribute("cx", b[0]); document.getElementById("cmpdb").setAttribute("cy", b[1]);
+  }
+  if (read) {
+    const A = c.trace.a, B = c.trace.b, key = v => `<svg width="12" height="8"><line x1="0" y1="4" x2="12" y2="4" stroke="var(--${v})" stroke-width="2.5"/></svg>`;
+    const row = (t, a, b, d = 0, u = "") => `<tr><td>${t}</td><td><b>${f1(a, d)}</b></td><td><b>${f1(b, d)}</b></td><td class="muted">${u}</td></tr>`;
+    read.innerHTML = `<div class="muted">${f1(i * c.step, 0)} m · gap <b style="color:var(--text-primary)">${sgn(c.gap[i], 3)} s</b></div><table>
+      <tr><td></td><td>${key("d1")}</td><td>${key("d2")}</td><td></td></tr>
+      ${row("Speed", A.v[i], B.v[i], 0, "km/h")}${row("Throttle", A.thr[i], B.thr[i], 0, "%")}${row("Brake", A.brk[i], B.brk[i], 0, "%")}
+      ${A.ax ? row("Accel.", A.ax[i], B.ax[i], 2, "g") : ""}${A.gear ? row("Gear", A.gear[i], B.gear[i]) : ""}</table>`;
+    const host = document.getElementById("cmpch"), svg = document.getElementById("cmpsvg"), k = svg.clientWidth / cmpCh.W || 1;
+    const px = x * k, w = read.offsetWidth;
+    read.style.left = (px + 14 + w <= host.clientWidth ? px + 14 : Math.max(0, px - 14 - w)) + "px";
+  }
+}
+function bindCompare(root){
+  root.addEventListener("click", e => {
+    const t = e.target;
+    const go = t.closest("[data-go]");
+    if (go) { location.hash = "#" + go.dataset.go; return; }
+    const cn = t.closest("[data-corner]");
+    if (cn) { const n = Number(cn.dataset.corner); cmpZoom = cmpZoom === n && !cn.closest(".where") ? null : n; cmpRedraw(); if (cn.closest("#cmptab, .where")) document.getElementById("cmapc").scrollIntoView({block: "nearest", behavior: "smooth"}); return; }
+    if (t.closest("#cmpwhole, [data-whole]")) { cmpZoom = null; cmpRedraw(); return; }
+    const md = t.closest("[data-mode]");
+    if (md) { cmpMode = md.dataset.mode; document.querySelectorAll("[data-mode]").forEach(b => b.classList.toggle("on", b === md)); cmpGeo = null; cmpMapDraw(); return; }
+    if (t.closest("#cmpswap") && cmpSel && cmpSel.b) { cmpSel = {...cmpSel, a: cmpSel.b, b: cmpSel.a}; cmpPickDraw(); cmpLoadRes(); return; }
+    const up = t.closest("[data-up]");
+    if (up) { cmpUpload(Number(up.dataset.up)); return; }
+    const rm = t.closest("[data-rm]");
+    if (rm) { cmpFiles.splice(Number(rm.dataset.rm), 1); cmpUpDraw(); return; }
+    const del = t.closest("[data-del]");
+    if (del) { cmpDelete(del.dataset.del); return; }
+  });
+  root.addEventListener("change", e => {
+    const t = e.target;
+    if (t.id === "cmpfile") { cmpAddFiles([...t.files]); t.value = ""; return; }
+    if (t.id === "cmptrack") { cmpSel = {track: t.value}; cmpPickDraw(); cmpLoadRes(); return; }
+    if (t.id === "cmpa" || t.id === "cmpb") { cmpSel = {...cmpSel, [t.id === "cmpa" ? "a" : "b"]: t.value}; if (cmpSel.a === cmpSel.b) cmpSel[t.id === "cmpa" ? "b" : "a"] = null; cmpPickDraw(); cmpLoadRes(); return; }
+    if (t.dataset.f != null) {
+      const f = cmpFiles[Number(t.dataset.f)], j = Number(t.dataset.l);
+      if (t.checked) f.pick.add(j); else f.pick.delete(j);
+      const b = document.querySelector(`[data-up="${t.dataset.f}"]`);
+      if (b) { b.textContent = "Upload " + plural(f.pick.size, "lap"); b.disabled = !f.pick.size; }
+    }
+  });
+  root.addEventListener("dragover", e => { if ([...(e.dataTransfer.types || [])].includes("Files")) { e.preventDefault(); root.classList.add("drop"); } });
+  root.addEventListener("dragleave", e => { if (e.target === root || !root.contains(e.relatedTarget)) root.classList.remove("drop"); });
+  root.addEventListener("drop", e => { e.preventDefault(); root.classList.remove("drop"); if (e.dataTransfer.files.length) cmpAddFiles([...e.dataTransfer.files]); });
+  const pick = (e, el) => {
+    if (!cmpRes) return;
+    if (el.id === "cmphit" || el.closest("#cmpsvg")) {
+      if (!cmpCh) return;
+      const svg = document.getElementById("cmpsvg"), r = svg.getBoundingClientRect(), x = (e.clientX - r.left) / (r.width || 1) * cmpCh.W;
+      if (x < cmpCh.Lm || x > cmpCh.W - cmpCh.Rm) return;
+      const d = cmpCh.d0 + (x - cmpCh.Lm) / (cmpCh.W - cmpCh.Lm - cmpCh.Rm) * (cmpCh.d1 - cmpCh.d0);
+      cmpCur = clamp(Math.round(d / cmpRes.step), cmpCh.i0, cmpCh.i1);
+    } else if (cmpGeo) {
+      const svg = document.getElementById("cmap"), r = svg.getBoundingClientRect(), k = cmpGeo.W / (r.width || 1);
+      const x = (e.clientX - r.left) * k, y = (e.clientY - r.top) * k;
+      let best = null, bd = (24 * k) ** 2;
+      for (let i = cmpGeo.lo; i <= cmpGeo.hi; i++) { const p = cmpGeo.B[i], q = (p[0] - x) ** 2 + (p[1] - y) ** 2; if (q < bd) { bd = q; best = i; } }
+      if (best == null) return;
+      cmpCur = best;
+    }
+    cmpShowCur();
+  };
+  root.addEventListener("pointermove", e => { const el = e.target.closest("#cmpsvg, #cmap"); if (el) pick(e, e.target); });
+  root.addEventListener("pointerdown", e => { const el = e.target.closest("#cmpsvg, #cmap"); if (el && !e.target.closest("[data-corner]")) pick(e, e.target); });
+}
+function cmpRedraw(){
+  cmpGeo = null;
+  cmpMapDraw(); cmpChartsDraw();
+  document.querySelectorAll("#cmptab tr[data-corner]").forEach(r => r.classList.toggle("sel", Number(r.dataset.corner) === cmpZoom));
+}
+async function cmpDelete(id){
+  const l = (cmpLaps || []).find(x => x.id === id);
+  if (!l || !confirm(`Delete ${l.driver}'s lap ${l.lap} (${lapTime(l.lap_time)}) at ${l.track} from the hub?`)) return;
+  try {
+    const r = await api("/api/laps/" + encodeURIComponent(id), {method: "DELETE"}, 8000);
+    if (!r.ok && r.status !== 404) throw new Error("refused (" + r.status + ")");
+  } catch (e) { if (!offline(e)) toast("Can't delete it: " + e.message, "bad"); return; }
+  for (const k of Object.keys(cmpCache)) if (k.includes(id)) delete cmpCache[k];
+  if (cmpSel && (cmpSel.a === id || cmpSel.b === id)) cmpSel = {track: cmpSel.track};
+  cmpEtag = null;
+  loadCompare();
+}
+window.addEventListener("resize", () => {
+  if (tab !== "compare" || !cmpRes) return;
+  if (Math.abs(chartW(1100) - cmpW) > 40) cmpDraw(); else { cmpGeo = null; cmpMapDraw(); }
+});
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (tab === "compare" && cmpRes) { cmpGeo = null; cmpMapDraw(); } });
 
 // ---- Report tab: pitpredict's post-race report, live
 let reportEtag = null, reportData = null;

@@ -218,6 +218,21 @@ picture (one that saw the green flag); when that PC goes quiet, it switches to a
   included): a card per driver (laps, races, time driven, stints, team's fastest lap,
   incidents), each driver's best and average lap per track side by side with the gaps and
   every green lap as a dot, and per race each driver's laps, fastest and average lap.
+- **Compare laps** (a switch at the top of the Drivers tab): your lap against a teammate's,
+  from iRacing's telemetry files. Record with **Alt+L** in the car (the files go to
+  `Documents\iRacing\telemetry`), then *Add .ibt files* (or drop them on the page): the page
+  reads the file on your PC and lists its complete laps; the clean ones are ticked; *Upload*
+  sends only those laps to the hub (the file itself, ~230 MB an hour, stays on your PC). Pick a
+  track and two laps (each driver's best by default) to see:
+  - where you lose most: the 3 corners, with the time and what you do differently (brake
+    point, speed into the braking, at the apex, on exit and at the end of the straight, full
+    throttle);
+  - the track (iRacing's map where it has one): every 50 m in the colour of the lap that's
+    faster there, by time or by speed; click a corner to zoom in on both racing lines with
+    each lap's brake point, apex and full throttle and the speeds there;
+  - along the lap: the gap, speed, speed difference, throttle, brake, acceleration and gear of
+    both laps, with a crosshair that shows both laps' values and where both cars are;
+  - every corner in a table. *Laps on the hub* lists the laps, to delete a wrong one.
 - **Sessions** tab: every session on the hub, newest first (the other tabs list only the last
   12 hours): when, where, car, drivers, laps, stops and best lap. Open one (or *open* on a race
   in the Drivers tab) to see it in Team car, Race, Field and Report as it ended; a banner on
@@ -319,6 +334,8 @@ on the code with Claude Code.
 | `fieldstore.py` | on the hub: the predictions per agent, the fuel data, iRacing's car and track names |
 | `iracing_catalog.json`, `make_catalog.py` | iRacing's cars and tracks for the picklists, and the script that makes it |
 | `fieldreport.py` | on the hub: the report's numbers |
+| `board.py` | on the hub: the Race tab's leaderboard and track outlines |
+| `laps.py` | on the hub: laps from telemetry files, and comparing two |
 | `dashboard.html` | the dashboard page |
 | `simulate_team.py` | fake team race for testing |
 | `simulate_field.py` | pitpredict's fake multiclass race for testing the predictor |

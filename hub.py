@@ -8,11 +8,13 @@ Everyone's agent sends to it, and everyone opens the dashboard:
 
 Laps and stops are also written to hub_data/ so a restarted hub picks up where it was, and so
 are the opponents' pit-stop predictions the agents send (hub_data/field/) and the fuel data
-edited on the dashboard (hub_data/fuel_config.json). Only the standard library is used.
+edited on the dashboard (hub_data/fuel_config.json), and the laps uploaded from iRacing's
+telemetry files to compare drivers (hub_data/laps/). Only the standard library is used.
 """
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 import os
@@ -26,10 +28,12 @@ from urllib.parse import parse_qs, urlparse
 from board import TrackMaps, art_folders
 from fieldreport import report_data
 from fieldstore import Catalog, FieldStore, FuelConfig
+from laps import LapStore, compare as compare_laps
 from teamcore import TeamCar, car_key, driver_stats
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAX_BODY = 1_000_000
+MAX_LAP_BODY = 4_000_000  # one lap from an .ibt (Compare laps): ~150 KB, a 25 km track's under 2 MB
 RECENT_S = 12 * 3600      # sessions shown on the dashboard: active in the last 12 hours
 AGENT_FILES = ("agent.py", "fieldwatch.py", "pitcore.py")    # = agent.AGENT_FILES (in the ConfigMap)
 
@@ -64,6 +68,7 @@ class Hub:
         self.catalog.learn(self.field.known()["models"])     # before the fuel data's names become keys
         self.fuel = FuelConfig(data_dir, self.catalog)
         self.maps = TrackMaps(data_dir)
+        self.laps = LapStore(data_dir)
         self.agent_version = agent_version()
 
     # ---- persistence -------------------------------------------------------
@@ -303,6 +308,17 @@ class Hub:
             self.fuel.set(self.fuel.doc)
         return known
 
+    def lap_compare(self, a, b):
+        """Lap a against lap b (Compare laps), with where iRacing's map of the track can be;
+        None if either is gone. ValueError for laps on different tracks."""
+        la, lb = self.laps.get(a), self.laps.get(b)
+        if la is None or lb is None:
+            return None
+        out = compare_laps(la, lb)
+        folders = art_folders(lb.get("track_id"), lb.get("track_path"))
+        out["art"] = {"id": int(lb["track_id"]), "folders": folders} if folders else None
+        return out
+
     def set_fuel(self, doc, base=None):
         with self.lock:
             self._learn()
@@ -343,10 +359,15 @@ def make_handler(hub: Hub):
             got = self.headers.get("X-Team-Key") or (q.get("key") or [None])[0]
             return got is not None and secrets.compare_digest(str(got), hub.key)
 
-        def _send(self, code, body, ctype="application/json", headers=None):
+        def _send(self, code, body, ctype="application/json", headers=None, gz=False):
             data = body if isinstance(body, bytes) else body.encode("utf-8")
+            gz = gz and len(data) > 20000 and "gzip" in (self.headers.get("Accept-Encoding") or "")
+            if gz:                              # laps: a few hundred KB of numbers
+                data = gzip.compress(data, 5)
             self.send_response(code)
             self.send_header("Content-Type", ctype)
+            if gz:
+                self.send_header("Content-Encoding", "gzip")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
             for k, v in (headers or {}).items():
@@ -354,10 +375,11 @@ def make_handler(hub: Hub):
             self.end_headers()
             self.wfile.write(data)
 
-        def _json(self, code, obj, etag=None):
-            return self._send(code, json.dumps(obj), headers={"ETag": etag} if etag else None)
+        def _json(self, code, obj, etag=None, gz=False):
+            return self._send(code, json.dumps(obj, separators=(",", ":")) if gz else json.dumps(obj),
+                              headers={"ETag": etag} if etag else None, gz=gz)
 
-        def _cached(self, etag, make):
+        def _cached(self, etag, make, gz=False):
             """304 when the client already has this version, else the JSON that make() returns."""
             if self.headers.get("If-None-Match") == etag:
                 self.send_response(304)
@@ -365,11 +387,11 @@ def make_handler(hub: Hub):
                 self.send_header("Cache-Control", "no-cache")
                 self.end_headers()
                 return None
-            return self._json(200, make(), etag)
+            return self._json(200, make(), etag, gz)
 
-        def _body(self):
+        def _body(self, limit=MAX_BODY):
             n = int(self.headers.get("Content-Length") or 0)
-            if n <= 0 or n > MAX_BODY:
+            if n <= 0 or n > limit:
                 raise ValueError("bad size")
             return json.loads(self.rfile.read(n))
 
@@ -420,19 +442,58 @@ def make_handler(hub: Hub):
                 return self._json(200, hub.drivers(q.get("kind", "race")))
             if path == "/api/catalog":              # iRacing's cars and tracks, for the picklists
                 return self._cached(hub.catalog.etag, lambda: hub.catalog.data)
+            if path == "/api/laps":                 # Compare laps: every uploaded lap
+                return self._cached(f'"laps-{hub.laps.version}"', lambda: {"laps": hub.laps.list()})
+            if path == "/api/laps/compare":
+                a, b = q.get("a"), q.get("b")
+                try:
+                    out = hub.lap_compare(a, b)
+                except ValueError as e:
+                    return self._json(400, {"error": str(e)})
+                if out is None:
+                    return self._send(404, '{"error": "no such lap"}')
+                return self._cached(f'"cmp-{out["version"]}-{a}-{b}"', lambda: out, gz=True)
+            if path.startswith("/api/laps/"):
+                lap = hub.laps.get(path[len("/api/laps/"):])
+                if lap is None:
+                    return self._send(404, '{"error": "no such lap"}')
+                return self._cached(f'"lap-{lap["id"]}"', lambda: lap, gz=True)
             return self._send(404, '{"error": "not found"}')
 
         def do_POST(self):
-            if urlparse(self.path).path != "/api/push":
+            path = urlparse(self.path).path
+            if path not in ("/api/push", "/api/laps"):
                 return self._send(404, '{"error": "not found"}')
             if not self._authorized():
                 return self._send(401, '{"error": "wrong or missing team key"}')
+            if path == "/api/laps":                 # one lap the dashboard read from an .ibt
+                try:
+                    body = self._body(MAX_LAP_BODY)
+                except ValueError as e:
+                    return self._json(400 if str(e) != "bad size" else 413, {"error": str(e) if str(e) == "bad size" else "bad json"})
+                try:
+                    lid, new = hub.laps.add(body.get("lap") if isinstance(body, dict) else None)
+                except ValueError as e:
+                    return self._json(400, {"error": str(e)})
+                except OverflowError as e:
+                    return self._json(507, {"error": str(e)})
+                return self._json(200, {"id": lid, "new": new})
             try:
                 body = self._body()
             except ValueError as e:
                 return self._json(400, {"error": str(e) if str(e) == "bad size" else "bad json"})
             hub.push(body.get("messages", []) if isinstance(body, dict) else [])
             return self._json(200, {"ok": True, "agent_version": hub.agent_version})   # agents warn if theirs differs
+
+        def do_DELETE(self):
+            path = urlparse(self.path).path
+            if not path.startswith("/api/laps/"):
+                return self._send(404, '{"error": "not found"}')
+            if not self._authorized():
+                return self._send(401, '{"error": "wrong or missing team key"}')
+            if not hub.laps.delete(path[len("/api/laps/"):]):
+                return self._send(404, '{"error": "no such lap"}')
+            return self._json(200, {"ok": True})
 
         def do_PUT(self):
             if urlparse(self.path).path != "/api/fuel-config":

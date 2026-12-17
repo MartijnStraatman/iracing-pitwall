@@ -17,6 +17,7 @@ configMapGenerator:
       - fieldstore.py
       - fieldreport.py
       - board.py
+      - laps.py                       # laps from .ibt files (Compare laps)
       - pitcore.py
       - dashboard.html
       - iracing_catalog.json          # iRacing's cars and tracks (make_catalog.py)
