@@ -74,6 +74,19 @@ class Outline(unittest.TestCase):
         self.assertIsNone(track_outline(skewed, S.TRACK_M))                    # heading off: doesn't close
 
 
+    def test_turned_north_up_with_yaw_north(self):
+        # the sim's frame turned by 0.7 rad against the compass: YawNorth (a compass heading) turns it back
+        smp = [(t, t * 44.0 / S.TRACK_M, vx, vy, yaw + 0.7) for t, _, vx, vy, yaw, _, _ in drive(1.02, start=0.0)]
+        plain = track_outline(smp, S.TRACK_M)
+        self.assertFalse(plain["north"])
+        self.assertGreater(rms_vs_truth(plain["points"]), 50)
+        north = track_outline([s + ((math.pi / 2 - (s[4] - 0.7)) % (2 * math.pi),) for s in smp], S.TRACK_M)
+        self.assertTrue(north["north"])
+        self.assertLess(rms_vs_truth(north["points"]), 2.0)
+        noisy = [s + (math.pi / 2 - s[4] + (0.1 if i % 2 else 0.0),) for i, s in enumerate(smp)]
+        self.assertFalse(track_outline(noisy, S.TRACK_M)["north"])      # doesn't hold: left as it is
+
+
 class CarLaps(unittest.TestCase):
     def test_every_cars_lap_with_its_top_speed_pit_and_stall(self):
         fb, track_m, v = FieldBoard(), 1000.0, 50.0                 # 20 s laps at 180 km/h
@@ -195,6 +208,9 @@ class Outlines(unittest.TestCase):
             self.assertEqual(again.get("spa 2024 up")["by"], "Bas")
             self.assertIsNone(again.get(None, "Spa"))                         # stored by its path
             self.assertIsNone(again.get("monza full"))
+            self.assertTrue(maps.offer({**first, "closure_m": 9.0, "north": True}))    # north-up wins
+            self.assertFalse(maps.offer({**first, "closure_m": 1.0}))
+            self.assertTrue(TrackMaps(tmp).get("spa 2024 up")["north"])
 
 
 if __name__ == "__main__":

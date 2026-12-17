@@ -163,18 +163,21 @@ class Hub:
         with self.lock:
             shown = self._shown(now)
             car = self.cars.get(session) if session else None
-            car = car or (shown[0] if shown else None)
+            # as the Team car tab: the newest session that hasn't ended, else the newest
+            car = car or next((c for c in shown if c.freshness(now)["state"] != "ended"), shown[0] if shown else None)
             if car is None:
                 return None
             us = int(car.key.split("_")[2])
             stype = car.meta.get("session_type")
             tm = self.maps.get(car.meta.get("track_path"), car.meta.get("track"))
             b = car.board
-            return {"server_time": now, "session": car.key, "meta": car.meta, "race": car.race,
+            sessions = [{"key": c.key, "session_type": c.meta.get("session_type"), "track": c.meta.get("track"),
+                         "state": c.freshness(now)["state"]} for c in shown]
+            return {"server_time": now, "session": car.key, "sessions": sessions, "meta": car.meta, "race": car.race,
                     "fresh": car.freshness(now), "us": us, "rows": b.rows(stype, us),
                     "board_age": round(now - b.pos_wall, 1) if b.pos_wall else None, "has_board": b.pos is not None,
                     "map": {"version": tm["version"], "track_path": tm.get("track_path") or car.meta.get("track_path"),
-                            "len_m": tm["len_m"]} if tm else None}
+                            "len_m": tm["len_m"], "north": bool(tm.get("north"))} if tm else None}
 
     def track_map(self, path, name=None):
         with self.lock:

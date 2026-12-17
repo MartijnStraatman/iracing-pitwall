@@ -305,8 +305,11 @@ class OverHttp(unittest.TestCase):
                 self.assertEqual(status(base + "/api/race"), 401)
                 req = urllib.request.Request(base + "/api/race", headers={"X-Team-Key": "k"})
                 with urllib.request.urlopen(req, timeout=3) as r:
-                    rows = json.loads(r.read())["rows"]
+                    rd = json.loads(r.read())
+                rows = rd["rows"]
                 self.assertEqual(len(rows), len(race.cars))
+                self.assertEqual([x["key"] for x in rd["sessions"]], [rd["session"]])
+                self.assertTrue(rd["has_board"] and rd["map"]["north"])
                 us = next(r for r in rows if r["us"])
                 self.assertEqual((us["num"], us["stops"], us["laps"]), ("10", 1, 39))
                 self.assertTrue(all(r["avg"] and r["vmax"] for r in rows))

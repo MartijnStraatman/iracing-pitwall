@@ -253,13 +253,14 @@ class TrackMaps:
             return False
         if not key or pts is None or not len_m > 0 or not closure >= 0:
             return False
-        score = closure / len_m
+        score, north = closure / len_m, bool(m.get("north"))
         old = self.maps.get(key)
-        if old and old.get("score", 1.0) <= score:
+        # a north-up outline (from an agent that reads YawNorth) beats one that isn't, else the best closed
+        if old and (bool(old.get("north")), -old.get("score", 1.0)) >= (north, -score):
             return False
         body = json.dumps(pts, separators=(",", ":"))
         self.maps[key] = {"track": m.get("track"), "track_path": m.get("track_path"), "len_m": round(len_m, 1),
-                          "closure_m": round(closure, 1), "score": score, "by": m.get("from"),
+                          "closure_m": round(closure, 1), "score": score, "north": north, "by": m.get("from"),
                           "version": hashlib.sha256(body.encode()).hexdigest()[:12], "points": pts}
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:

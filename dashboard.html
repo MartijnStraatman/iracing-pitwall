@@ -150,11 +150,44 @@ button.primary:disabled{opacity:.5;cursor:default}
 .btn{border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);border-radius:8px;padding:4px 12px;cursor:pointer;font:inherit}
 .keyform{max-width:420px;margin:60px auto}
 .keyform input{width:100%;padding:8px;font-size:16px;border-radius:8px;border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary)}
+/* Race tab: the map beside the leaderboard on a wide screen, above it otherwise; the board's
+   columns go by the card's own width (.c9 hidden <= 900 px, .c7 <= 720, .c5 <= 560, .c5s only then) */
+.rgrid{display:grid;gap:10px}
+.rgrid .rmap{order:-1;min-width:0}
+@media (min-width:1200px){.rgrid{grid-template-columns:minmax(0,1fr) clamp(380px,34vw,640px)}
+  .rgrid .rmap{order:2;position:sticky;top:10px;align-self:start}}
+.rb{container-type:inline-size;min-width:0;align-self:start}
+.c5s{display:none}
+@container (max-width:900px){.c9{display:none}}
+@container (max-width:720px){.c7{display:none}}
+@container (max-width:560px){.c5{display:none}span.c5s{display:inline}div.c5s{display:block}}
+.rb tr[data-i]{cursor:pointer}
+.rb tr.sel td{background:var(--surface-0)}
+.mapwrap{position:relative}
+#rmap{display:block;margin:0 auto;max-width:100%;height:auto;touch-action:manipulation}
+#rmap .road-o{fill:none;stroke:var(--border);stroke-width:13;stroke-linejoin:round}
+#rmap .road-i{fill:none;stroke:var(--surface-0);stroke-width:8;stroke-linejoin:round}
+#rmap .sf{stroke:var(--text-primary);stroke-width:3}
+#rmap .dir{fill:var(--text-muted)}
+#rmap .cd{cursor:pointer}
+#rmap .cd .ring{fill:none;stroke:var(--text-primary);stroke-width:1.6;display:none}
+#rmap .cd.us .ring,#rmap .cd.sel .ring{display:block}
+#rmap .cd.sel .ring{stroke-dasharray:3 2}
+#rmap .cd.dim{opacity:.3}
+#rmap .cd text{font-size:11px;font-weight:700;fill:var(--text-primary);stroke:var(--surface-1);stroke-width:3;paint-order:stroke;pointer-events:none}
+.carcard{position:absolute;z-index:20;width:230px;background:var(--surface-1);border:1px solid var(--border);border-radius:10px;
+box-shadow:0 8px 24px rgba(0,0,0,.18);padding:9px 11px;font-size:12px;pointer-events:none}
+.carcard .h{font-weight:650;font-size:14px}
+.carcard table td{border:0;padding:1px 0;white-space:normal;vertical-align:top}
+.carcard table td:first-child{color:var(--text-secondary);text-align:left;padding-right:10px;white-space:nowrap}
+.carcard table td:last-child{text-align:right}
+@media (max-width:560px){.carcard{position:static;width:auto;box-shadow:none;margin-top:8px}}
+@media (max-width:560px){.tabs a{padding:8px 7px;font-size:13px}}
 </style>
 </head>
 <body>
 <nav id="tabs" class="tabs" style="display:none">
-  <a href="#team" data-tab="team">Team car</a><a href="#field" data-tab="field">Field</a><a href="#report" data-tab="report">Report</a><a href="#fuel" data-tab="fuel">Fuel data</a>
+  <a href="#team" data-tab="team">Team car</a><a href="#race" data-tab="race">Race</a><a href="#field" data-tab="field">Field</a><a href="#report" data-tab="report">Report</a><a href="#fuel" data-tab="fuel">Fuel data</a>
 </nav>
 <div id="app"><div class="banner info">Connecting to the hub…</div></div>
 <script>
@@ -202,7 +235,7 @@ function askKey(){
 }
 
 // ---- tabs: each one polls its own endpoint, only while it is shown (and the page is visible)
-const TABS = {team: {every: 1000, load: loadTeam}, field: {every: 2000, load: loadField},
+const TABS = {team: {every: 1000, load: loadTeam}, race: {every: 1000, load: loadRace}, field: {every: 2000, load: loadField},
               report: {every: 10000, load: loadReport}, fuel: {every: 5000, load: loadFuel}};
 let tab = "team", gen = 0, timer = null;
 function start(){
@@ -464,7 +497,7 @@ function lapsPart(c, colors){
   return h;
 }
 
-function plural(n, w){ return `${n} ${w}${n === 1 ? "" : "s"}`; }
+function plural(n, w, many){ return `${n} ${n === 1 ? w : many || w + "s"}`; }
 function tile(k, v, s, cls=""){ return `<div class="card tile ${cls}"><div class="k">${esc(k)}</div><div class="v">${v}</div><div class="s">${s || ""}</div></div>`; }
 
 function lapAxis(v, d){ const m = Math.floor(v / 60); return `${m}:${(v - m * 60).toFixed(d).padStart(d ? 3 + d : 2, "0")}`; }
@@ -638,6 +671,246 @@ function renderField(data){
     renderField(data);
   });
 }
+
+// ---- Race tab: the leaderboard and the track map. Every car's laps come from every agent
+// (board.py); the outline from the driving PC (agent.TrackRecorder). The page is built once per
+// session and map: a poll redraws the header and the table and moves the dots' targets, and a
+// requestAnimationFrame loop glides the dots between polls at each car's lap pace.
+let raceData = null, raceAt = 0, raceClass = null, raceMap = {key: null, data: null}, raceGeom = null;
+let raceHover = null, racePin = null, raceDots = {}, raceRaf = false, raceW = 0;
+try { raceClass = sessionStorage.getItem("teamdash.raceclass"); } catch (e) {}
+async function loadRace(){
+  let d;
+  try { d = await (await api("/api/race" + (pinned && selected ? "?session=" + encodeURIComponent(selected) : ""))).json(); }
+  catch (e) { if (offline(e) && raceData) renderRace(raceData); return; }
+  if (!pinned && d.session) selected = d.session;
+  if (d.map && raceMap.key !== `${d.map.track_path}|${d.map.version}`) {
+    try {
+      const r = await api(`/api/trackmap?path=${encodeURIComponent(d.map.track_path || "")}&track=${encodeURIComponent((d.meta || {}).track || "")}`, {}, 8000);
+      if (r.status === 200) { raceMap = {key: `${d.map.track_path}|${d.map.version}`, data: await r.json()}; raceGeom = null; }
+    } catch (e) { if (e && e.message === "key") return; }        // the old outline stays until it loads
+  }
+  raceData = d; raceAt = Date.now();
+  renderRace(d);
+}
+function raceFresh(d){
+  const f = d.fresh || {state: "live", age: 0}, age = f.age == null ? null : f.age + since(raceAt);
+  return {...f, age, state: f.state === "live" && (hubDown || age > 10) ? "frozen" : f.state};
+}
+const isRace = d => String((d.meta || {}).session_type || "").toLowerCase().startsWith("race");
+function raceRows(d){
+  const rows = d.rows || [], us = rows.find(r => r.us);
+  const classes = [...new Set(rows.map(r => r.cls).filter(Boolean))];
+  const cls = classes.length > 1 && raceClass !== "all" && us ? us.cls : null;      // our class by default
+  return {rows, classes, cls, shown: cls ? rows.filter(r => r.cls === cls) : rows};
+}
+function renderRace(d){
+  if (tab !== "race") return;
+  if (!d.session) { app.innerHTML = connDiv() + `<div class="banner info">No session yet: the leaderboard shows once an agent joins one.</div>`; return; }
+  let root = document.getElementById("race");
+  if (!root || root.dataset.s !== d.session) {
+    app.innerHTML = `${connDiv()}<div id="race" data-s="${esc(d.session)}"><div id="rhead"></div>
+      <div class="rgrid"><div class="card rb tw" id="rboard"></div><div class="card rmap" id="rmapc"></div></div></div>`;
+    raceGeom = null; raceDots = {}; raceHover = racePin = null;
+    bindRace();
+  }
+  const m = d.meta || {}, r = d.race || {}, f = raceFresh(d), frozen = f.state === "frozen", race = isRace(d);
+  const {rows, classes, cls, shown} = raceRows(d), lead = rows[0];
+  // ---- header
+  let h = "";
+  if ((d.sessions || []).length > 1)
+    h += `<div class="cars">` + d.sessions.map(x => `<button data-rk="${esc(x.key)}" class="${x.key === d.session ? "on" : ""}">${esc(x.track || "")} · ${esc(x.session_type || "")}${x.state === "ended" ? ` <span class="muted">· ended</span>` : ""}</button>`).join("") + `</div>`;
+  h += `<div class="top"><span class="team">${esc(m.track || "Race")}</span><span class="sub">${esc(m.session_type || "")} · ${plural(rows.length, "car")}${classes.length > 1 ? ` · ${plural(classes.length, "class", "classes")}` : ""}</span>
+    <span class="right"><span class="nums${frozen ? " frozen" : ""}">
+      ${r.time_remain != null && f.state !== "ended" ? `<span><span class="sub">time left</span> <span class="big">${clock(r.time_remain)}</span></span>` : ""}
+      ${race && lead && lead.prog != null ? `<span><span class="sub">leader ${f.state === "ended" ? "finished" : "on"} lap</span> <span class="big">${f.state === "ended" ? lead.laps : lapOf(lead.prog)}</span></span>` : ""}
+    </span>${dot(f)}</span></div>`;
+  if (!d.has_board) h += `<div class="banner warn">No positions from the agents yet. If the session is running, the agents need the update with the Race tab: on each teammate's PC stop the agent (Ctrl+C), run <code>git pull</code> in the iracing-pitwall folder and start it again.</div>`;
+  else if (frozen) h += `<div class="banner">${hubDown ? `Greyed out: the last leaderboard the hub sent, from ${atText(f.since, true)} (${agoText(f.age)}).`
+    : `No data from any teammate since ${atText(f.since, true)} (${agoText(f.age)}). Are the agents running and is iRacing open? Greyed out: the last positions.`}</div>`;
+  else if (f.state === "ended") h += `<div class="banner info">Session over: the last positions the agents sent, ${atText(f.since)}.</div>`;
+  if (r.caution && f.state === "live") h += `<div class="banner warn">Caution</div>`;
+  document.getElementById("rhead").innerHTML = h;
+  // ---- leaderboard
+  const sel = racePin ?? raceHover;
+  const fastest = Math.min(...shown.map(x => x.best).filter(v => v > 0));
+  const gapTxt = (g, first) => !g ? (first ? `<span class="muted">${race ? "leader" : "fastest"}</span>` : "–")
+    : g.laps != null ? `+${plural(g.laps, "lap")}` : `+${f1(g.s, race ? 1 : 3)}`;
+  const tr = shown.map((x, i) => {
+    const p = cls ? x.cpos : x.pos, sub = [x.driver && x.driver !== x.team ? x.driver : null, x.car].filter(Boolean).join(" · ");
+    const pit = x.in_stall ? ` <span class="tag">in pit stall</span>` : x.on_pit ? ` <span class="tag">pit lane</span>` : "";
+    return `<tr data-i="${x.idx}" class="${x.us ? "us" : ""}${sel === x.idx ? " sel" : ""}"><td>${p > 0 ? p : "–"}</td>
+      <td class="l"><div class="carc"><span class="dot" style="background:${esc(x.color || "var(--text-muted)")}"></span><span>#${esc(x.num ?? "?")} ${esc(x.team || "")}${x.us ? " (us)" : ""}${pit}</span></div>
+        <div class="sub">${esc(sub)}<span class="c5s"> · ${plural(x.stops, "stop")}</span></div></td>
+      <td>${gapTxt(cls ? x.cgap : x.gap, i === 0)}</td><td class="c9">${i ? gapTxt(cls ? x.cint : x.int, false) : ""}</td>
+      <td class="c5">${lapTime(x.last)}</td><td>${x.best === fastest ? `<b>${lapTime(x.best)}</b>` : lapTime(x.best)}${x.avg ? `<div class="sub c5s nw">avg ${lapTime(x.avg)}</div>` : ""}</td>
+      <td class="c5">${lapTime(x.avg)}</td><td class="c7">${lapTime(x.avg5)}</td><td class="c7">${x.vmax ? Math.round(x.vmax) : "–"}</td>
+      <td class="c9">${x.laps ?? "–"}</td><td class="c5">${x.stops}</td></tr>`;
+  }).join("");
+  let b = classes.length > 1 ? `<div class="seg">${[["ours", "Our class"], ["all", "All classes"]].map(([k, t]) => `<button data-rc="${k}" class="${(k === "all") === !cls ? "on" : ""}">${t}</button>`).join("")}</div>` : "";
+  b += `<table class="ov tight"><tr><th>${cls ? "Class P" : "P"}</th><th class="l">Car</th><th>Gap</th><th class="c9">Int</th><th class="c5">Last</th><th>Best</th><th class="c5">Avg</th><th class="c7">Last 5 avg</th><th class="c7">Top speed km/h</th><th class="c9">Laps</th><th class="c5">Pit stops</th></tr>
+    ${tr || `<tr><td class="l muted" colspan="11">no cars yet</td></tr>`}</table>
+    <p class="note">Avg: green laps (no pit lane, caution or lap 1, no slow laps); last 5 avg: the last 5 of them. Top speed: from lap progress over a second (±2 km/h). Pit stops: stops in the pit stall. ${race ? "Gap and Int: to the leader and the car ahead." : "Gap and Int: best lap behind the fastest and the car ahead."}</p>`;
+  const board = document.getElementById("rboard");
+  board.innerHTML = b;
+  board.classList.toggle("frozen", frozen);
+  // ---- map
+  raceMapDraw(d, rows, cls, f);
+}
+function raceMapDraw(d, rows, cls, f){
+  const host = document.getElementById("rmapc");
+  host.classList.toggle("frozen", f.state === "frozen");
+  const tm = d.map && raceMap.key === `${d.map.track_path}|${d.map.version}` ? raceMap.data : null;
+  if (!tm) {
+    if (!host.dataset.empty) {
+      host.innerHTML = `<div class="empty" style="padding:18px 2px">The map appears after our driver's first clean lap at this track.</div>
+        <p class="note">The driving PC's agent draws it from the car's speed and heading (iRacing sends no positions on a map), so that agent needs the update with the Race tab.</p>`;
+      host.dataset.empty = "1"; raceGeom = null;
+    }
+    return;
+  }
+  const W = Math.max(240, host.clientWidth - 28);
+  if (!raceGeom || Math.abs(W - raceW) > 20) {
+    raceW = W;
+    const side = matchMedia("(min-width:1200px)").matches;
+    raceGeom = mapGeom(tm.points, tm.north, W, side ? Math.max(320, innerHeight - 170) : Math.max(220, Math.min(480, innerHeight * 0.48)));
+    const P = raceGeom.pts, n = P.length, path = "M" + P.map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join("L") + "Z";
+    const [a, c] = [P[n - 1], P[1]], dl = Math.hypot(c[0] - a[0], c[1] - a[1]) || 1, ux = (c[0] - a[0]) / dl, uy = (c[1] - a[1]) / dl;
+    const s0 = P[0], k = P[Math.round(n * 0.025)];
+    const sf = `<line class="sf" x1="${s0[0] - uy * 10}" y1="${s0[1] + ux * 10}" x2="${s0[0] + uy * 10}" y2="${s0[1] - ux * 10}"/>`;
+    const ar = `<polygon class="dir" points="${k[0] + ux * 6},${k[1] + uy * 6} ${k[0] - ux * 4 - uy * 4.5},${k[1] - uy * 4 + ux * 4.5} ${k[0] - ux * 4 + uy * 4.5},${k[1] - uy * 4 - ux * 4.5}"/>`;
+    host.innerHTML = `<div class="mapwrap"><svg id="rmap" viewBox="0 0 ${W} ${raceGeom.H}" width="${W}" height="${raceGeom.H}" role="img" aria-label="Track map with every car's position">
+        <path class="road-o" d="${path}"/><path class="road-i" d="${path}"/>${sf}${ar}<g id="rcars"></g></svg>
+        <div id="rcard" class="carcard" style="display:none"></div></div><div id="rlegend"></div>`;
+    delete host.dataset.empty;
+    raceDots = {};
+  }
+  // ---- the dots: where each car was when the board was sent, and how fast it goes round
+  const live = f.state === "live", t0 = raceAt - (d.board_age || 0) * 1000;
+  const paces = rows.map(r => r.lap_s).filter(v => v > 0).sort((a, b) => a - b), pace = paces[paces.length >> 1];
+  const g = document.getElementById("rcars"), seen = new Set();
+  for (const r of rows) {
+    if (r.prog == null) continue;
+    seen.add(String(r.idx));
+    let o = raceDots[r.idx];
+    if (!o) {
+      o = raceDots[r.idx] = {el: document.createElementNS("http://www.w3.org/2000/svg", "g"), disp: null, sig: ""};
+      o.el.dataset.i = r.idx;
+      g.appendChild(o.el);
+    }
+    o.base = r.prog; o.t0 = t0;
+    o.v = !live || r.in_stall ? 0 : (r.on_pit ? 0.4 : 1) / (r.lap_s || pace || 1e9);
+    const color = esc(r.color || "var(--text-muted)"), pit = r.on_pit || r.in_stall;
+    const sig = [color, pit, r.us, r.num].join("|");
+    if (sig !== o.sig) {
+      o.sig = sig;
+      o.el.innerHTML = `<circle r="13" fill="transparent"/><circle class="ring" r="${r.us ? 11 : 9.5}"/>`
+        + `<circle r="${r.us ? 7 : 5.5}" fill="${pit ? "var(--surface-1)" : color}" stroke="${pit ? color : "var(--text-muted)"}" stroke-width="${pit ? 2.4 : 1}"/>`
+        + (r.us ? `<text x="13" y="4">#${esc(r.num ?? "")}</text>` : "");
+    }
+    o.el.setAttribute("class", `cd${r.us ? " us" : ""}${cls && r.cls !== cls ? " dim" : ""}`);
+    o.row = r;
+  }
+  for (const k of Object.keys(raceDots)) if (!seen.has(k)) { raceDots[k].el.remove(); delete raceDots[k]; }
+  const us = Object.values(raceDots).find(o => o.row.us);
+  if (us && g.lastChild !== us.el) g.appendChild(us.el);           // our car on top
+  // ---- legend
+  const classes = [...new Map(rows.filter(r => r.cls).map(r => [r.cls, r.color])).entries()];
+  document.getElementById("rlegend").innerHTML = `<div class="legend" style="margin-top:8px">${classes.length > 1 ? classes.map(([c, col]) => `<span><i style="background:${esc(col || "var(--text-muted)")}"></i>${esc(c)}</span>`).join("") : ""}
+      <span><i style="background:var(--surface-1);border:2px solid var(--text-muted);box-sizing:border-box"></i>in the pit lane</span>
+      <span><svg width="14" height="12"><line x1="7" y1="1" x2="7" y2="11" stroke="var(--text-primary)" stroke-width="3"/></svg>start/finish</span></div>
+    <p class="note">Hover a car (tap on a phone) for its team, drivers and pit stops.${tm.by ? ` Track drawn from ${esc(tm.by)}'s lap` : " Track drawn from a clean lap"}${tm.north ? ", north up" : ""}.</p>`;
+  raceShow();
+  if (!raceRaf) { raceRaf = true; requestAnimationFrame(raceFrame); }
+}
+function mapGeom(pts, north, W, Hmax){
+  // metres (x east, y north) to screen px: y flipped; without a north-up outline, turned so it fills the box
+  const m = W < 500 ? 12 : 18, rot = (Q, a) => { const c = Math.cos(a), s = Math.sin(a); return Q.map(([x, y]) => [x * c - y * s, x * s + y * c]); };
+  const box = Q => { let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const [x, y] of Q) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return [x0, x1, y0, y1]; };
+  const fit = Q => { const [x0, x1, y0, y1] = box(Q); return Math.min((W - 2 * m) / ((x1 - x0) || 1), (Hmax - 2 * m) / ((y1 - y0) || 1)); };
+  let P = pts.map(([x, y]) => [x, -y]);
+  if (!north) {
+    let best = 0, bs = -1;
+    for (let a = 0; a < 180; a += 5) { const s = fit(rot(P, a * Math.PI / 180)); if (s > bs * 1.001) { bs = s; best = a; } }
+    P = rot(P, best * Math.PI / 180);
+  }
+  const [x0, x1, y0, y1] = box(P), s = fit(P), dx = (W - (x1 - x0) * s) / 2;
+  return {H: Math.round((y1 - y0) * s + 2 * m), pts: P.map(([x, y]) => [dx + (x - x0) * s, m + (y - y0) * s])};
+}
+function mapAt(p){
+  const P = raceGeom.pts, n = P.length, q = (((p % 1) + 1) % 1) * n, i = Math.floor(q), f = q - i, a = P[i % n], b = P[(i + 1) % n];
+  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+}
+let raceLastTs = null;
+function raceFrame(ts){
+  if (tab !== "race" || !document.getElementById("rmap") || !raceGeom) { raceRaf = false; raceLastTs = null; return; }
+  const now = Date.now(), dt = raceLastTs == null ? 0 : Math.min(0.25, (ts - raceLastTs) / 1000);
+  raceLastTs = ts;
+  for (const o of Object.values(raceDots)) {
+    const target = o.base + o.v * Math.min(3, Math.max(0, (now - o.t0) / 1000));
+    o.disp = o.disp == null || Math.abs(target - o.disp) > 0.08 ? target : o.disp + (target - o.disp) * Math.min(1, dt * 6);
+    const [x, y] = mapAt(o.disp);
+    o.x = x; o.y = y;
+    o.el.setAttribute("transform", `translate(${x.toFixed(1)},${y.toFixed(1)})`);
+  }
+  racePlaceCard();
+  requestAnimationFrame(raceFrame);
+}
+function raceShow(){
+  // the car picked (tapped) or under the mouse: its dot ringed, its row marked, its card by its dot
+  const sel = racePin ?? raceHover;
+  for (const [k, o] of Object.entries(raceDots)) o.el.classList.toggle("sel", String(sel) === k);
+  if (sel != null && raceDots[sel]) raceDots[sel].el.parentNode.appendChild(raceDots[sel].el);
+  document.querySelectorAll("#rboard tr[data-i]").forEach(t => t.classList.toggle("sel", t.dataset.i === String(sel)));
+  const card = document.getElementById("rcard");
+  if (!card) return;
+  const r = sel != null && raceData ? (raceData.rows || []).find(x => x.idx === sel) : null;
+  if (!r || !raceDots[sel]) { card.style.display = "none"; return; }
+  const race = isRace(raceData), others = (r.drivers || []).filter(x => x !== r.driver);
+  const rowsKV = [
+    [race ? "Position" : "Fastest", `P${r.pos ?? "–"}${r.cpos && r.cpos !== r.pos ? ` · class P${r.cpos}` : ""}`],
+    ["Driving", esc(r.driver || "–")],
+    ...(others.length ? [["Also drove", esc(others.join(", "))]] : []),
+    ["Pit stops", `${r.stops}${r.in_stall ? " · in the pit stall" : r.on_pit ? " · in the pit lane" : ""}`],
+    ["Best lap", lapTime(r.best)], ["Last lap", lapTime(r.last)],
+    ...(r.avg ? [["Average", `${lapTime(r.avg)} <span class="muted">(${r.green_laps} laps)</span>`]] : []),
+    ...(r.vmax ? [["Top speed", `${Math.round(r.vmax)} km/h`]] : []),
+  ];
+  card.innerHTML = `<div class="h">#${esc(r.num ?? "?")} ${esc(r.team || "")}${r.us ? " (us)" : ""}</div>
+    <div class="sub" style="margin-bottom:5px">${carLabel(r.color, [r.car, r.cls].filter(Boolean).join(" · "))}</div>
+    <table>${rowsKV.map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("")}</table>`;
+  card.style.display = "block";
+  racePlaceCard();
+}
+function racePlaceCard(){
+  const sel = racePin ?? raceHover, card = document.getElementById("rcard"), o = sel != null ? raceDots[sel] : null;
+  if (!card || !o || o.x == null || card.style.display === "none" || getComputedStyle(card).position === "static") return;
+  const svg = document.getElementById("rmap"), k = svg.clientWidth / raceW || 1, wrap = svg.parentNode.clientWidth;
+  const off = (wrap - svg.clientWidth) / 2, x = off + o.x * k, y = o.y * k, cw = card.offsetWidth, ch = card.offsetHeight;
+  const left = x + 16 + cw <= wrap ? x + 16 : Math.max(0, x - 16 - cw);
+  card.style.left = left + "px";
+  card.style.top = Math.max(0, Math.min(y - ch / 2, svg.clientHeight - ch)) + "px";
+}
+function bindRace(){
+  const root = document.getElementById("race");
+  const idxOf = el => { const t = el.closest("tr[data-i], g.cd"); return t ? Number(t.dataset.i) : null; };
+  root.addEventListener("click", e => {
+    const s = e.target.closest("[data-rk]");
+    if (s) { const active = (raceData.sessions || []).find(x => x.state !== "ended");
+             selected = s.dataset.rk; pinned = !active || selected !== active.key; restart(); return; }
+    const c = e.target.closest("[data-rc]");
+    if (c) { raceClass = c.dataset.rc; try { sessionStorage.setItem("teamdash.raceclass", raceClass); } catch (x) {} renderRace(raceData); return; }
+    if (e.target.closest("#rmap, #rboard")) { const i = idxOf(e.target); racePin = i == null || i === racePin ? null : i; raceShow(); }
+  });
+  root.addEventListener("mouseover", e => {
+    if (!e.target.closest("#rmap, #rboard")) return;
+    const i = idxOf(e.target);
+    if (i !== raceHover) { raceHover = i; raceShow(); }
+  });
+  for (const id of ["rboard", "rmapc"]) document.getElementById(id).addEventListener("mouseleave", () => { raceHover = null; raceShow(); });
+}
+window.addEventListener("resize", () => { if (tab === "race" && raceData && raceGeom) renderRace(raceData); });
 
 // ---- Report tab: pitpredict's post-race report, live
 let reportEtag = null, reportData = null;

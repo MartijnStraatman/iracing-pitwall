@@ -209,10 +209,12 @@ def _interp(ps, pts, q):
 
 
 def track_outline(samples, track_m=None, n=500):
-    """One lap of (session time, lap progress, VelocityX, VelocityY, Yaw), the last sample past
-    progress + 1: integrated into the lap's path (car-frame velocity turned by the heading), the
-    closing error spread over the lap, resampled to n points at even lap progress. None if the lap
-    doesn't close well (> 2 % of its length) or its length is off the track's by > 5 %."""
+    """One lap of (session time, lap progress, VelocityX, VelocityY, Yaw[, YawNorth]), the last
+    sample past progress + 1: integrated into the lap's path (car-frame velocity turned by the
+    heading), the closing error spread over the lap, resampled to n points at even lap progress.
+    None if the lap doesn't close well (> 2 % of its length) or its length is off the track's by
+    > 5 %. With YawNorth (a compass heading, so YawNorth + Yaw is the same all lap: checked on a
+    real .ibt) the points are turned so x = east, y = north ("north": True)."""
     if len(samples) < 50:
         return None
     pts, x, y = [(0.0, 0.0)], 0.0, 0.0
@@ -235,13 +237,28 @@ def track_outline(samples, track_m=None, n=500):
     length = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b, p in zip(pts, pts[1:], ps[1:]) if p <= p0 + 1.0)
     if not length or closure > 0.02 * length or (track_m and abs(length - track_m) > 0.05 * track_m):
         return None
+    north = _north(samples)
+    turn = math.pi / 2 - north if north is not None else 0.0
+    ct, st = math.cos(turn), math.sin(turn)
     out = []
     for k in range(n):
         q = k / n
         q = q + 1.0 if q < p0 else q
         px, py = _interp(ps, pts, q)
-        out.append([round(px, 1), round(py, 1)])
-    return {"len_m": round(length, 1), "closure_m": round(closure, 1), "points": out}
+        out.append([round(px * ct - py * st, 1), round(px * st + py * ct, 1)])
+    return {"len_m": round(length, 1), "closure_m": round(closure, 1), "north": north is not None, "points": out}
+
+
+def _north(samples, spread=math.radians(2)):
+    """YawNorth + Yaw over the lap (the sim's frame against the compass), None if a sample has no
+    YawNorth or it doesn't hold within `spread`."""
+    a = [s[4] + s[5] for s in samples if len(s) > 5 and s[5] is not None]
+    if not a or len(a) != len(samples):
+        return None
+    c = math.atan2(sum(math.sin(x) for x in a), sum(math.cos(x) for x in a))
+    if max(abs((x - c + math.pi) % (2 * math.pi) - math.pi) for x in a) > spread:
+        return None
+    return c
 
 
 class TrackRecorder:
@@ -257,14 +274,14 @@ class TrackRecorder:
         self.lap, self.closing, self.clean, self.prev, self.sent = [], None, False, None, 0
         self.off_s = self.closing_off_s = 0.0
 
-    def tick(self, t, pct, vx, vy, yaw, on_pit, on_track, track_m, surface=TRK_ON_TRACK):
+    def tick(self, t, pct, vx, vy, yaw, on_pit, on_track, track_m, surface=TRK_ON_TRACK, north=None):
         if self.sent >= OUTLINES_PER_SESSION:
             return None
         if None in (pct, vx, vy, yaw) or pct < 0:
             self.clean, self.closing = False, None
             return None
         prev, self.prev = self.prev, (t, pct)
-        smp = (t, pct, vx, vy, yaw)
+        smp = (t, pct, vx, vy, yaw, north)
         off = surface == TRK_OFF_TRACK
         bad = (on_pit or not on_track or (surface is not None and surface not in (TRK_ON_TRACK, TRK_OFF_TRACK))
                or (prev is not None and t - prev[0] > 0.5))
@@ -274,7 +291,7 @@ class TrackRecorder:
                 self.closing_off_s += t - prev[0]
         if prev is not None and prev[1] > 0.9 and pct < 0.1:            # crossed the line
             if self.clean and not bad and self.lap and self.off_s <= MAX_OFF_TRACK_S:
-                self.closing, self.closing_off_s = self.lap + [(t, pct + 1.0, vx, vy, yaw)], self.off_s
+                self.closing, self.closing_off_s = self.lap + [(t, pct + 1.0, vx, vy, yaw, north)], self.off_s
             self.lap, self.clean, self.off_s = [smp], not bad, 0.0
         else:
             if bad or (prev is not None and (pct < prev[1] - 1e-4 or pct - prev[1] > 0.02)):
@@ -286,7 +303,7 @@ class TrackRecorder:
                 if len(self.lap) > self.MAX_SAMPLES:
                     self.lap, self.clean = [], False
             if self.closing is not None:                                # past the line: close the lap
-                self.closing.append((t, pct + 1.0, vx, vy, yaw))
+                self.closing.append((t, pct + 1.0, vx, vy, yaw, north))
                 if pct >= self.closing[0][1]:
                     out, self.closing = track_outline(self.closing, track_m), None
                     if out:
@@ -475,7 +492,8 @@ class TeamAgent:
         if driving:
             try:
                 tm = self.recorder.tick(t, pct[car] if pct else None, _get(ir, "VelocityX"), _get(ir, "VelocityY"),
-                                        _get(ir, "Yaw"), car_on_pit, on_track, track_m, _at(surf, car))
+                                        _get(ir, "Yaw"), car_on_pit, on_track, track_m, _at(surf, car),
+                                        north=_get(ir, "YawNorth"))
                 if tm:
                     tm.update(type="trackmap", track=self._track_name(wi), track_path=wi.get("TrackName"))
                     msgs.append(self._stamp(tm, role, sub, snum, car, wall))

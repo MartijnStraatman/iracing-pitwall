@@ -104,6 +104,7 @@ class RaceTab(unittest.TestCase):
         tx, ty = sum(p[0] for p in truth) / n, sum(p[1] for p in truth) / n
         err = max(((p[0] - cx - q[0] + tx) ** 2 + (p[1] - cy - q[1] + ty) ** 2) ** 0.5 for p, q in zip(pts, truth))
         self.assertLess(err, 2.0)
+        self.assertTrue(tm["north"])                    # the sim's YawNorth: x is east, y north
 
     def test_driver_stats(self):
         d = self.hub.drivers("race")

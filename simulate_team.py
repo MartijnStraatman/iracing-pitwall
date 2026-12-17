@@ -275,9 +275,11 @@ class View:
                   "Speed": (TRACK_M / team.lap_s) if driving and team.state == "track" else 0.0}
         if key in simple:
             return simple[key]
-        if key in ("VelocityX", "VelocityY", "Yaw"):              # the driver's own car: car frame, heading
+        if key in ("VelocityX", "VelocityY", "Yaw", "YawNorth"):  # the driver's own car: car frame, heading
             if not driving:
                 return 0.0
+            if key == "YawNorth":                                  # compass heading: the track's x is east
+                return (math.pi / 2 - track_point(team.pct)[2]) % (2 * math.pi)
             return team.v if key == "VelocityX" else 0.0 if key == "VelocityY" else track_point(team.pct)[2]
         arr = [-1] * n
         lead = max(r.cars, key=lambda c: c.progress)
