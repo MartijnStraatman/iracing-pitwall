@@ -5,6 +5,8 @@ car only from the outside (position, lap times, pit road). So each agent sends:
   snap  ~2x per second: race context everyone can see, plus - only from the driving PC - the
         private car data (fuel, tank, incidents, repairs, pit service)
   lap   after every completed lap: lap time, driver, and (from the driving PC) fuel used
+  olap  every car's laps (lap time, pit lane, stall, top speed), for the Race tab's leaderboard;
+        snapshots also carry every car's position (board) and who drives which car (lineup)
 The hub keeps one TeamCar per (subsession, session, car) and derives from the merged stream:
   laps, stints, pit stops (also across a driver swap: fuel in from the outgoing driver's PC,
   fuel out from the incoming driver's PC), per-driver stats, and the fuel plan.
@@ -13,6 +15,8 @@ from __future__ import annotations
 
 import math
 import statistics
+
+from board import Board
 
 STALE_PRIV_S = 6.0        # private data older than this: the driving PC stopped sending
 AGENT_OFFLINE_S = 10.0    # agent shown offline after this
@@ -74,6 +78,7 @@ class TeamCar:
         self.agents = {}
         self.updated = 0.0
         self._race_saved = None        # (laps, session state) of the race context last written
+        self.board = Board()           # every car: the Race tab's leaderboard
 
     # ------------------------------------------------------------------ ingest
     def ingest(self, m, wall):
@@ -90,6 +95,10 @@ class TeamCar:
             self._lap(m)
         elif m["type"] == "pit":
             self._pit(m, wall)
+        elif m["type"] == "olap":
+            rec = self.board.add_lap(m)
+            if rec:
+                self.persist("olap", rec)
         self._save_race()
 
     def _save_race(self):
@@ -101,6 +110,8 @@ class TeamCar:
         if mark != self._race_saved:
             self._race_saved = mark
             self.persist("race", {"race": self.race, "t": self.race_t, "wall": self.race_wall})
+            if self.board.pos:
+                self.persist("board", self.board.state())
 
     def _snap(self, m, wall):
         t = float(m.get("t", 0.0))
@@ -108,6 +119,10 @@ class TeamCar:
         # race context: everyone sees it; keep the newest (by session time) so two PCs don't flap
         if r and t >= self.race_t - 0.25:
             self.race, self.race_t, self.race_wall = r, t, wall
+        if m.get("lineup") and self.board.set_lineup(m["lineup"]):
+            self.persist("lineup", m["lineup"])
+        if m.get("board"):
+            self.board.set_pos(m["board"], t, wall)
         p = m.get("priv")
         if p and m.get("role") == "driver" and t >= self.priv_t - 0.25:
             self.priv, self.priv_t, self.priv_wall, self.priv_from = p, t, wall, m.get("from")
@@ -195,6 +210,12 @@ class TeamCar:
             self.race, self.race_t, self.race_wall = rec["race"], float(rec["t"]), float(rec["wall"])
         elif kind == "lap":
             self.laps[int(rec["lap"])] = rec
+        elif kind == "olap":
+            self.board.load_lap(rec)
+        elif kind == "lineup":
+            self.board.set_lineup(rec)
+        elif kind == "board":
+            self.board.load_state(rec)
         elif kind == "stop":
             rec.setdefault("stall", {})
             sid = rec.get("id")
@@ -432,3 +453,65 @@ class TeamCar:
                 "stops": [self._stop_rec(x) for x in self.stops],
                 "in_pits": any(x.get("t_out") is None for x in self.stops), "agents": agents,
                 "fresh": self.freshness(now_wall), "updated": self.updated}
+
+
+def driver_stats(cars, kind="race"):
+    """The Drivers tab, over every team session on the hub (`kind` "race": race sessions only, or
+    "all"): per driver the totals; per race each driver's laps, fastest and average lap; per track
+    (and car) everyone's best and average side by side. Averages use green laps (lap_list)."""
+    races, totals, tracks = [], {}, {}
+    for c in cars:
+        stype = str(c.meta.get("session_type") or "")
+        if kind == "race" and not stype.lower().startswith("race"):
+            continue
+        laps = c.lap_list()
+        if not laps:
+            continue
+        track, model = c.meta.get("track") or "?", c.meta.get("car_name") or "?"
+        by = {}
+        for l in laps:
+            by.setdefault(l.get("driver") or "?", []).append(l)
+        stint_drivers = [s["driver"] for s in c.stats()["stints"]]
+        rows = []
+        for d, dl in by.items():
+            green = [l["lap_time"] for l in dl if l["green"]]
+            best = TeamCar._best(dl)
+            rows.append({"driver": d, "laps": len(dl), "best": best,
+                         "avg": round(statistics.mean(green), 3) if green else None, "green_laps": len(green)})
+            t = totals.setdefault(d, {"driver": d, "races": 0, "laps": 0, "time_s": 0.0, "stints": 0, "incidents": 0})
+            t["races"] += 1
+            t["laps"] += len(dl)
+            t["time_s"] += sum(l["lap_time"] for l in dl if (l.get("lap_time") or 0) > 0)
+            t["stints"] += stint_drivers.count(d)
+            t["incidents"] += sum(l.get("incidents") or 0 for l in dl)
+            tr = tracks.setdefault((track, model), {}).setdefault(d, {"driver": d, "best": None, "laps": 0, "times": []})
+            tr["laps"] += len(dl)
+            tr["times"] += green
+            if best and (tr["best"] is None or best < tr["best"]):
+                tr["best"] = best
+        rows.sort(key=lambda r: -r["laps"])
+        races.append({"key": c.key, "track": track, "car": model, "session_type": stype,
+                      "when": c.race_wall or c.updated, "laps": len(laps), "drivers": rows,
+                      "fastest": min((r["best"] for r in rows if r["best"]), default=None)})
+    for t in totals.values():
+        t["time_s"] = round(t["time_s"], 1)
+        t["inc_per_100"] = round(100.0 * t["incidents"] / t["laps"], 1) if t["laps"] else None
+    out_tracks = []
+    for (track, model), ds in tracks.items():
+        rows = []
+        for d in ds.values():
+            rows.append({"driver": d["driver"], "laps": d["laps"], "best": d["best"],
+                         "avg": round(statistics.mean(d["times"]), 3) if d["times"] else None,
+                         "times": [round(x, 3) for x in d["times"]]})
+        fb = min((r["best"] for r in rows if r["best"]), default=None)
+        fa = min((r["avg"] for r in rows if r["avg"]), default=None)
+        for r in rows:
+            r["gap_best"] = round(r["best"] - fb, 3) if r["best"] and fb else None
+            r["gap_avg"] = round(r["avg"] - fa, 3) if r["avg"] and fa else None
+        rows.sort(key=lambda r: (r["best"] is None, r["best"] or 0))
+        out_tracks.append({"track": track, "car": model, "drivers": rows, "fastest": fb,
+                           "laps": sum(r["laps"] for r in rows)})
+    out_tracks.sort(key=lambda x: -x["laps"])
+    races.sort(key=lambda r: -(r["when"] or 0))
+    return {"kind": kind, "drivers": sorted(totals.values(), key=lambda t: -t["laps"]),
+            "races": races, "tracks": out_tracks}

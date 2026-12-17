@@ -14,6 +14,7 @@ agent runs the opponents' pit-stop predictor on DEMO_FUEL (the Mercedes is left 
 from __future__ import annotations
 
 import argparse
+import bisect
 import math
 import os
 import random
@@ -54,6 +55,32 @@ DEMO_FUEL = {"defaults": {"fill_rate_lps": FILL_RATE, "reserve_laps": 0.3, "form
              "tracks": {TRACK: {"Porsche 911 GT3 R (992)": 2.70, "BMW M4 GT3": 2.80, "Ferrari 296 GT3": 2.76}}}
 
 
+def _make_track(n=3600):
+    """A made-up closed track of TRACK_M metres for the agents' track outline: a wobbly loop,
+    measured along its length as iRacing's lap progress is. Returns its points and their progress."""
+    raw = []
+    for k in range(n + 1):
+        th = 2 * math.pi * k / n
+        r = 1.0 + 0.22 * math.cos(3 * th) + 0.08 * math.sin(5 * th + 1.0)
+        raw.append((1.5 * r * math.cos(th), r * math.sin(th)))
+    seg = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(raw, raw[1:])]
+    total, cum = sum(seg), [0.0]
+    for x in seg:
+        cum.append(cum[-1] + x)
+    return [(x * TRACK_M / total, y * TRACK_M / total) for x, y in raw], [c / total for c in cum]
+
+
+TRACK_XY, TRACK_PCT = _make_track()
+
+
+def track_point(pct):
+    """(x, y, heading) at lap progress pct on the made-up track."""
+    k = min(max(bisect.bisect_right(TRACK_PCT, pct % 1.0) - 1, 0), len(TRACK_PCT) - 2)
+    (ax, ay), (bx, by) = TRACK_XY[k], TRACK_XY[k + 1]
+    f = (pct % 1.0 - TRACK_PCT[k]) / (TRACK_PCT[k + 1] - TRACK_PCT[k])
+    return ax + f * (bx - ax), ay + f * (by - ay), math.atan2(by - ay, bx - ax)
+
+
 class Car:
     def __init__(self, idx, lap_s, fpl, team=False, model=TEAM_MODEL, tank=TANK, fuel_pct=1.0):
         self.idx, self.lap_s, self.fpl, self.team = idx, lap_s, fpl, team
@@ -71,6 +98,7 @@ class Car:
         self.done = False
         self.noise = 1.0
         self.fnoise = 1.0
+        self.v = 0.0                                  # m/s, for VelocityX
 
     @property
     def lc(self):
@@ -138,6 +166,7 @@ class TeamRace:
             else:
                 v = 22.0
             c.progress += v * dt / TRACK_M
+            c.v = v
             if c.state != "stall":
                 c.fuel -= c.fpl * c.fnoise * (v * dt / TRACK_M) * (0.6 if self.caution else 1.0)
             p0, p1 = before % 1.0, c.progress % 1.0
@@ -246,7 +275,12 @@ class View:
                   "Speed": (TRACK_M / team.lap_s) if driving and team.state == "track" else 0.0}
         if key in simple:
             return simple[key]
+        if key in ("VelocityX", "VelocityY", "Yaw"):              # the driver's own car: car frame, heading
+            if not driving:
+                return 0.0
+            return team.v if key == "VelocityX" else 0.0 if key == "VelocityY" else track_point(team.pct)[2]
         arr = [-1] * n
+        lead = max(r.cars, key=lambda c: c.progress)
         order = sorted(r.cars, key=lambda c: -c.progress)
         for c in r.cars:
             i = c.idx
@@ -266,6 +300,8 @@ class View:
                 arr[i] = 1 if c.state == "stall" else 3           # in pit stall / on track
             elif key == "CarIdxTireCompound":
                 arr[i] = 0
+            elif key == "CarIdxF2Time":                               # race: seconds behind the leader
+                arr[i] = (lead.progress - c.progress) * c.lap_s if r.state >= 4 else -1.0
         if key.startswith("CarIdx"):
             return arr
         raise KeyError(key)

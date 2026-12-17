@@ -81,6 +81,220 @@ def _get(ir, key, default=None):
     return default if v is None else v
 
 
+OLAP_DELAY_S = 1.0         # iRacing updates a lap's time a moment after the line
+SPEED_WINDOW_S = 1.0       # top speed: lap progress over 1 s (shorter windows spike; checked on an .ibt)
+MAX_SPEED_MS = 140.0       # 504 km/h: anything faster is a glitch (tow, rejoin)
+BOARD_EVERY_S = 1.0
+LINEUP_EVERY_S = 10.0
+TRK_IN_STALL = 1           # irsdk_TrkLoc: the car is in its pit stall
+TRK_OFF_TRACK, TRK_ON_TRACK = 0, 3   # irsdk_TrkLoc (2: approaching the pits)
+MAX_OFF_TRACK_S = 1.0      # a lap for the outline: off track at most this long (a kerb, not a trip across the grass)
+OUTLINES_PER_SESSION = 3   # clean laps sent per session; the hub keeps the one that closed best
+
+
+def _at(arr, i):
+    return arr[i] if arr is not None and 0 <= i < len(arr) else None
+
+
+class FieldBoard:
+    """Every car as everyone sees it, for the Race tab: the leaderboard once a second and the line-up
+    every 10 s (both in the snapshot), and each car's laps as `olap` messages, with the lap's top
+    speed from its lap progress (live telemetry has no other car's speed)."""
+
+    def __init__(self):
+        self.cars = {}                 # idx -> what we saw of that car this lap
+        self.board_at = self.lineup_at = -1e9
+        self.lineup_sig = None
+
+    @staticmethod
+    def racing_cars(drivers):
+        return {i: d for i, d in drivers.items() if not d.get("CarIsPaceCar") and not d.get("IsSpectator")}
+
+    def tick(self, t, drivers, lcs, pct, onpit, surf, lastlap, caution, track_m):
+        out = []
+        for idx, d in self.racing_cars(drivers).items():
+            lc, p = _at(lcs, idx), _at(pct, idx)
+            s = self.cars.get(idx)
+            if lc is None or lc < 0 or p is None or p < 0:        # not on track (garage, disconnected)
+                if s:
+                    s["hist"].clear()
+                continue
+            on_pit, in_stall = bool(_at(onpit, idx)), _at(surf, idx) == TRK_IN_STALL
+            if s is None:
+                s = self.cars[idx] = {"lc": lc, "hist": [], "pending": [], "cross_t": None, "full": False,
+                                      "vmax": 0.0, "pit": on_pit, "stall": in_stall, "caution": caution}
+            if lc == s["lc"] + 1:                                  # crossed the line
+                s["pending"].append((t + OLAP_DELAY_S, {
+                    "type": "olap", "idx": idx, "lap": lc, "driver": d.get("UserName"),
+                    "pit": s["pit"] or on_pit, "stall": s["stall"], "caution": s["caution"] or caution,
+                    "vmax": round(s["vmax"] * 3.6, 1) if s["vmax"] else None, "full": s["full"],
+                    "_cross_dt": t - s["cross_t"] if s["cross_t"] is not None else None}))
+                s.update(lc=lc, cross_t=t, full=True, vmax=0.0, pit=on_pit, stall=in_stall, caution=caution)
+            elif lc != s["lc"]:                                    # jumped (reset, tow, rejoin): start clean
+                s.update(lc=lc, cross_t=None, full=False, vmax=0.0, pit=on_pit, stall=in_stall, caution=caution)
+                s["hist"].clear()
+            s["pit"] = s["pit"] or on_pit
+            s["stall"] = s["stall"] or in_stall
+            s["caution"] = s["caution"] or caution
+            prog, h = lc + p, s["hist"]
+            if h and (prog < h[-1][1] or t - h[-1][0] > 0.5):     # went backwards, or we missed frames
+                h.clear()
+            h.append((t, prog))
+            while len(h) > 2 and t - h[1][0] >= SPEED_WINDOW_S:
+                h.pop(0)
+            if track_m and not on_pit and t - h[0][0] >= SPEED_WINDOW_S - 1e-6:
+                v = (prog - h[0][1]) * track_m / (t - h[0][0])
+                if v <= MAX_SPEED_MS:
+                    s["vmax"] = max(s["vmax"], v)
+                else:
+                    h.clear()
+            keep = []
+            for due, rec in s["pending"]:                          # the lap time, ~1 s after the line
+                if t < due:
+                    keep.append((due, rec))
+                    continue
+                cross_dt, v = rec.pop("_cross_dt"), _at(lastlap, idx)
+                if v and v > 0 and (cross_dt is None or abs(v - cross_dt) < 1.0):
+                    rec["time"] = round(v, 3)
+                else:
+                    rec["time"] = round(cross_dt, 3) if cross_dt and rec["full"] else None
+                out.append(rec)
+            s["pending"] = keep
+        return out
+
+    def snap_parts(self, wall, t, drivers, lcs, pct, onpit, surf, pos, cpos, lastlap, best, f2):
+        """The leaderboard (every BOARD_EVERY_S) and the line-up (every LINEUP_EVERY_S, or when
+        it changes) to add to a snapshot."""
+        out, cars = {}, self.racing_cars(drivers)
+        if wall - self.board_at >= BOARD_EVERY_S:
+            self.board_at = wall
+            idxs = sorted(cars)
+
+            def arr(a, nd=None, cast=None):
+                vals = [_at(a, i) for i in idxs]
+                if cast:
+                    return [cast(v) if v is not None else None for v in vals]
+                return [round(v, nd) if isinstance(v, float) and nd is not None else v for v in vals]
+            out["board"] = {"t": round(t, 2), "idx": idxs, "lc": arr(lcs), "pct": arr(pct, 4),
+                            "pos": arr(pos), "cpos": arr(cpos), "last": arr(lastlap, 3), "best": arr(best, 3),
+                            "f2": arr(f2, 3), "pit": arr(onpit, cast=int),
+                            "stall": [1 if _at(surf, i) == TRK_IN_STALL else 0 for i in idxs]}
+        lineup = []
+        for i in sorted(cars):
+            d, col = cars[i], cars[i].get("CarClassColor")
+            try:
+                color = f"#{int(col):06x}" if col is not None else None
+            except (TypeError, ValueError):
+                color = None
+            lineup.append({"idx": i, "num": d.get("CarNumber"), "driver": d.get("UserName"),
+                           "team": d.get("TeamName"), "car": d.get("CarScreenName"), "car_path": d.get("CarPath"),
+                           "class": d.get("CarClassShortName"), "color": color})
+        sig = json.dumps(lineup, sort_keys=True)
+        if sig != self.lineup_sig or wall - self.lineup_at >= LINEUP_EVERY_S:
+            self.lineup_sig, self.lineup_at = sig, wall
+            out["lineup"] = lineup
+        return out
+
+
+def _interp(ps, pts, q):
+    """The point at lap progress q, between the samples (ps ascending)."""
+    import bisect
+    k = bisect.bisect_left(ps, q)
+    if k <= 0:
+        return pts[0] if ps and abs(ps[0] - q) < 1e-9 else None
+    if k >= len(ps):
+        return None
+    f = (q - ps[k - 1]) / (ps[k] - ps[k - 1]) if ps[k] > ps[k - 1] else 0.0
+    return (pts[k - 1][0] + f * (pts[k][0] - pts[k - 1][0]), pts[k - 1][1] + f * (pts[k][1] - pts[k - 1][1]))
+
+
+def track_outline(samples, track_m=None, n=500):
+    """One lap of (session time, lap progress, VelocityX, VelocityY, Yaw), the last sample past
+    progress + 1: integrated into the lap's path (car-frame velocity turned by the heading), the
+    closing error spread over the lap, resampled to n points at even lap progress. None if the lap
+    doesn't close well (> 2 % of its length) or its length is off the track's by > 5 %."""
+    if len(samples) < 50:
+        return None
+    pts, x, y = [(0.0, 0.0)], 0.0, 0.0
+    for a, b in zip(samples, samples[1:]):
+        dt = b[0] - a[0]
+        turn = (b[4] - a[4] + math.pi) % (2 * math.pi) - math.pi
+        h = a[4] + turn / 2
+        vx, vy = (a[2] + b[2]) / 2, (a[3] + b[3]) / 2
+        x += (vx * math.cos(h) - vy * math.sin(h)) * dt
+        y += (vx * math.sin(h) + vy * math.cos(h)) * dt
+        pts.append((x, y))
+    ps = [s[1] for s in samples]
+    p0 = ps[0]
+    end = _interp(ps, pts, p0 + 1.0)
+    if end is None:
+        return None
+    ex, ey = end
+    closure = math.hypot(ex, ey)
+    pts = [(px - ex * (p - p0), py - ey * (p - p0)) for (px, py), p in zip(pts, ps)]
+    length = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b, p in zip(pts, pts[1:], ps[1:]) if p <= p0 + 1.0)
+    if not length or closure > 0.02 * length or (track_m and abs(length - track_m) > 0.05 * track_m):
+        return None
+    out = []
+    for k in range(n):
+        q = k / n
+        q = q + 1.0 if q < p0 else q
+        px, py = _interp(ps, pts, q)
+        out.append([round(px, 1), round(py, 1)])
+    return {"len_m": round(length, 1), "closure_m": round(closure, 1), "points": out}
+
+
+class TrackRecorder:
+    """The track's outline from the driving car's speed and heading over a clean lap (live
+    telemetry has no positions on a map). On a real .ibt's flying lap, integrated at 10 Hz, this
+    was within 1.3 m of the GPS track; its out-lap was 10 s off track and 51 m off the racing line,
+    so a lap only counts if it was off track for at most MAX_OFF_TRACK_S. Only on the driving PC;
+    up to OUTLINES_PER_SESSION per session (`trackmap`)."""
+
+    MAX_SAMPLES = 30_000
+
+    def __init__(self):
+        self.lap, self.closing, self.clean, self.prev, self.sent = [], None, False, None, 0
+        self.off_s = self.closing_off_s = 0.0
+
+    def tick(self, t, pct, vx, vy, yaw, on_pit, on_track, track_m, surface=TRK_ON_TRACK):
+        if self.sent >= OUTLINES_PER_SESSION:
+            return None
+        if None in (pct, vx, vy, yaw) or pct < 0:
+            self.clean, self.closing = False, None
+            return None
+        prev, self.prev = self.prev, (t, pct)
+        smp = (t, pct, vx, vy, yaw)
+        off = surface == TRK_OFF_TRACK
+        bad = (on_pit or not on_track or (surface is not None and surface not in (TRK_ON_TRACK, TRK_OFF_TRACK))
+               or (prev is not None and t - prev[0] > 0.5))
+        if off and prev is not None:
+            self.off_s += t - prev[0]
+            if self.closing is not None:
+                self.closing_off_s += t - prev[0]
+        if prev is not None and prev[1] > 0.9 and pct < 0.1:            # crossed the line
+            if self.clean and not bad and self.lap and self.off_s <= MAX_OFF_TRACK_S:
+                self.closing, self.closing_off_s = self.lap + [(t, pct + 1.0, vx, vy, yaw)], self.off_s
+            self.lap, self.clean, self.off_s = [smp], not bad, 0.0
+        else:
+            if bad or (prev is not None and (pct < prev[1] - 1e-4 or pct - prev[1] > 0.02)):
+                self.clean, self.closing = False, None
+            if self.closing is not None and self.closing_off_s > MAX_OFF_TRACK_S:
+                self.closing = None
+            if self.lap:
+                self.lap.append(smp)
+                if len(self.lap) > self.MAX_SAMPLES:
+                    self.lap, self.clean = [], False
+            if self.closing is not None:                                # past the line: close the lap
+                self.closing.append((t, pct + 1.0, vx, vy, yaw))
+                if pct >= self.closing[0][1]:
+                    out, self.closing = track_outline(self.closing, track_m), None
+                    if out:
+                        self.sent += 1
+                        return out
+        return None
+
+
 class TeamAgent:
     """Turns iRacing telemetry into hub messages. tick() is called ~10x per second."""
 
@@ -95,6 +309,16 @@ class TeamAgent:
         self.last_seen_lap = {}
         self.green_t = None
         self.driving = False           # this PC's user is in the car (set every tick)
+        self.board = FieldBoard()      # every car (the Race tab)
+        self.recorder = TrackRecorder()
+        self.warned = set()
+
+    def _warn_once(self, what, e):
+        """The Race tab's parts never stop the rest of the agent; say once what went wrong."""
+        if what not in self.warned:
+            self.warned.add(what)
+            print(f"!! {what} stopped working ({type(e).__name__}: {e}); fuel, laps and stops carry on",
+                  file=sys.stderr, flush=True)
 
     def _reset_laps(self):
         self.prev_lc = None
@@ -141,6 +365,7 @@ class TeamAgent:
             self.session = (sub, snum, car)
             self._reset_laps()
             self.green_t = None
+            self.board, self.recorder = FieldBoard(), TrackRecorder()
         stype = "?"
         for s in (si or {}).get("Sessions", []) or []:
             if s.get("SessionNum") == snum:
@@ -239,12 +464,40 @@ class TeamAgent:
             msgs.append(self._stamp(rec, role, sub, snum, car, wall))
         self.pending = keep
 
+        # ---- every car, and the track's outline (Race tab): never stops the rest ----
+        track_m = (parse_num(wi.get("TrackLength"), 0) or 0) * 1000
+        surf = _get(ir, "CarIdxTrackSurface")
+        try:
+            for rec in self.board.tick(t, drivers, lcs, pct, onpit, surf, lastlap, caution, track_m):
+                msgs.append(self._stamp(rec, role, sub, snum, car, wall))
+        except Exception as e:                  # noqa: BLE001 - see _warn_once
+            self._warn_once("the leaderboard", e)
+        if driving:
+            try:
+                tm = self.recorder.tick(t, pct[car] if pct else None, _get(ir, "VelocityX"), _get(ir, "VelocityY"),
+                                        _get(ir, "Yaw"), car_on_pit, on_track, track_m, _at(surf, car))
+                if tm:
+                    tm.update(type="trackmap", track=self._track_name(wi), track_path=wi.get("TrackName"))
+                    msgs.append(self._stamp(tm, role, sub, snum, car, wall))
+            except Exception as e:              # noqa: BLE001
+                self._warn_once("the track map", e)
+
         # ---- snapshot -------------------------------------------------------------
         if wall - self.last_snap >= self.snap_every:
             self.last_snap = wall
-            msgs.append(self._snap(ir, di, wi, stype, me, drivers, role, driving, t, our_prog, car, car_on_pit,
-                                   pos, cpos, lastlap, best, lcs, pct, state, caution, fuel, sub, snum, wall))
+            snap = self._snap(ir, di, wi, stype, me, drivers, role, driving, t, our_prog, car, car_on_pit,
+                              pos, cpos, lastlap, best, lcs, pct, state, caution, fuel, sub, snum, wall)
+            try:
+                snap.update(self.board.snap_parts(wall, t, drivers, lcs, pct, onpit, surf, pos, cpos,
+                                                  lastlap, best, _get(ir, "CarIdxF2Time")))
+            except Exception as e:              # noqa: BLE001
+                self._warn_once("the leaderboard", e)
+            msgs.append(snap)
         return msgs
+
+    @staticmethod
+    def _track_name(wi):
+        return " - ".join(x for x in (wi.get("TrackDisplayName"), wi.get("TrackConfigName")) if x)
 
     def _stamp(self, m, role, sub, snum, car, wall):
         m.update({"from": self.name, "agent_id": self.agent_id, "role": role, "sub": sub,
@@ -291,9 +544,10 @@ class TeamAgent:
         trem = _get(ir, "SessionTimeRemain")
         laps_rem = _get(ir, "SessionLapsRemainEx")
         m = {"type": "snap", "t": t,
-             "meta": {"track": " - ".join(x for x in (wi.get("TrackDisplayName"), wi.get("TrackConfigName")) if x),
+             "meta": {"track": self._track_name(wi), "track_path": wi.get("TrackName"),
                       "track_len_m": (parse_num(wi.get("TrackLength"), 0) or 0) * 1000,
-                      "car_name": me.get("CarScreenName"), "car_number": me.get("CarNumber"),
+                      "car_name": me.get("CarScreenName"), "car_path": me.get("CarPath"),
+                      "car_number": me.get("CarNumber"),
                       "team": me.get("TeamName"), "car_class": me.get("CarClassShortName"),
                       "current_driver": me.get("UserName"), "session_type": stype},
              "race": {"state": state, "caution": caution,
@@ -325,22 +579,23 @@ class TeamAgent:
         return self._stamp(m, role, int(wi.get("SubSessionID") or 0), int(_get(ir, "SessionNum", 0)), car, wall)
 
 
-RELIABLE = ("lap", "pit", "fev")      # never dropped while the hub is away (up to the caps below)
+RELIABLE = ("lap", "pit", "trackmap", "fev", "olap")   # never dropped while the hub is away (up to the caps)
+FIELD_KINDS = ("fev", "olap")         # every car's: many, under their own cap
 MAX_TEAM_BACKLOG = 500
-MAX_FIELD_BACKLOG = 50_000            # ~7,000 predictions per race; ~300 bytes each
+MAX_FIELD_BACKLOG = 50_000            # ~7,000 predictions + ~6,000 car laps per race; ~200 bytes each
 MAX_BATCH = 500                       # reliable messages per post (the hub takes 1 MB)
 CONFIG_EVERY_S = 30.0
 
 
 def cap_backlog(reliable):
     """Keep the newest messages of each kind within its cap, in their order (the hub relies on it)."""
-    drop_team = max(0, sum(1 for m in reliable if m["type"] != "fev") - MAX_TEAM_BACKLOG)
-    drop_field = max(0, sum(1 for m in reliable if m["type"] == "fev") - MAX_FIELD_BACKLOG)
+    drop_team = max(0, sum(1 for m in reliable if m["type"] not in FIELD_KINDS) - MAX_TEAM_BACKLOG)
+    drop_field = max(0, sum(1 for m in reliable if m["type"] in FIELD_KINDS) - MAX_FIELD_BACKLOG)
     out = []
     for m in reliable:
-        if m["type"] == "fev" and drop_field:
+        if m["type"] in FIELD_KINDS and drop_field:
             drop_field -= 1
-        elif m["type"] != "fev" and drop_team:
+        elif m["type"] not in FIELD_KINDS and drop_team:
             drop_team -= 1
         else:
             out.append(m)

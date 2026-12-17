@@ -23,9 +23,10 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+from board import TrackMaps
 from fieldreport import report_data
 from fieldstore import Catalog, FieldStore, FuelConfig
-from teamcore import TeamCar, car_key
+from teamcore import TeamCar, car_key, driver_stats
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAX_BODY = 1_000_000
@@ -62,6 +63,7 @@ class Hub:
         self.catalog = Catalog(os.path.join(HERE, "iracing_catalog.json"))
         self.catalog.learn(self.field.known()["models"])     # before the fuel data's names become keys
         self.fuel = FuelConfig(data_dir, self.catalog)
+        self.maps = TrackMaps(data_dir)
         self.agent_version = agent_version()
 
     # ---- persistence -------------------------------------------------------
@@ -113,7 +115,10 @@ class Hub:
                 if m.get("type") == "cars":                # a session the agents don't predict
                     self.field.ingest_cars(m, now)
                     continue
-                if m.get("type") not in ("snap", "lap", "pit"):
+                if m.get("type") == "trackmap":            # an outline an agent drew (Race tab)
+                    self.maps.offer(m)
+                    continue
+                if m.get("type") not in ("snap", "lap", "pit", "olap"):
                     continue
                 if m.get("sub") is None or m.get("car") is None:
                     continue
@@ -134,18 +139,50 @@ class Hub:
         list means the dashboard waits for the agents."""
         now = time.time() if now is None else now
         with self.lock:
-            show = []
-            for c in sorted(self.cars.values(), key=lambda c: -c.updated):
-                if now - c.updated >= RECENT_S or len(show) == MAX_CARS:
-                    break
-                if c.laps or c.freshness(now)["state"] != "ended":
-                    show.append(c)
-            views = [c.view(now) for c in show]
+            views = [c.view(now) for c in self._shown(now)]
             for v in views:
                 sub, num, _ = v["key"].split("_")
                 fs = self.field.get(f"{sub}_{num}")
                 v["rivals"] = fs.rivals(now) if fs else None
         return {"server_time": now, "agent_version": self.agent_version, "cars": views}
+
+    def _shown(self, now):
+        show = []
+        for c in sorted(self.cars.values(), key=lambda c: -c.updated):
+            if now - c.updated >= RECENT_S or len(show) == MAX_CARS:
+                break
+            if c.laps or c.freshness(now)["state"] != "ended":
+                show.append(c)
+        return show
+
+    # ---- the Race tab and the Drivers tab ------------------------------------
+    def race(self, session=None, now=None):
+        """The leaderboard of a session (default: the one the Team car tab shows first) and its
+        track outline's version; None if there's no session."""
+        now = time.time() if now is None else now
+        with self.lock:
+            shown = self._shown(now)
+            car = self.cars.get(session) if session else None
+            car = car or (shown[0] if shown else None)
+            if car is None:
+                return None
+            us = int(car.key.split("_")[2])
+            stype = car.meta.get("session_type")
+            tm = self.maps.get(car.meta.get("track_path"), car.meta.get("track"))
+            b = car.board
+            return {"server_time": now, "session": car.key, "meta": car.meta, "race": car.race,
+                    "fresh": car.freshness(now), "us": us, "rows": b.rows(stype, us),
+                    "board_age": round(now - b.pos_wall, 1) if b.pos_wall else None, "has_board": b.pos is not None,
+                    "map": {"version": tm["version"], "track_path": tm.get("track_path") or car.meta.get("track_path"),
+                            "len_m": tm["len_m"]} if tm else None}
+
+    def track_map(self, path, name=None):
+        with self.lock:
+            return self.maps.get(path, name)
+
+    def drivers(self, kind="race"):
+        with self.lock:
+            return driver_stats(list(self.cars.values()), "all" if kind == "all" else "race")
 
     # ---- opponents' pit stops ----------------------------------------------
     def field_state(self, session=None, now=None):
@@ -333,6 +370,16 @@ def make_handler(hub: Hub):
                     version, cfg, n = hub.fuel_for(q["track"], q.get("path"))
                     return self._cached(f'"{version}"', lambda: {"version": version, "config": cfg, "models": n})
                 return self._json(200, hub.fuel_doc())
+            if path == "/api/race":
+                data = hub.race(q.get("session"))
+                return self._json(200, data or {"session": None, "rows": []})
+            if path == "/api/trackmap":
+                tm = hub.track_map(q.get("path"), q.get("track"))
+                if tm is None:
+                    return self._send(404, '{"error": "no outline for this track yet"}')
+                return self._cached(f'"{tm["version"]}"', lambda: tm)
+            if path == "/api/drivers":
+                return self._json(200, hub.drivers(q.get("kind", "race")))
             if path == "/api/catalog":              # iRacing's cars and tracks, for the picklists
                 return self._cached(hub.catalog.etag, lambda: hub.catalog.data)
             return self._send(404, '{"error": "not found"}')

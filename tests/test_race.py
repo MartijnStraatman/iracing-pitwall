@@ -1,5 +1,7 @@
 """A whole simulated 3-hour team race, run through the real agents and hub, checked against the
 simulator's truth: laps, drivers, fuel per lap, pit stops, stints and the fuel plan."""
+import contextlib
+import io
 import os
 import sys
 import tempfile
@@ -60,6 +62,76 @@ class FullRace(unittest.TestCase):
         self.assertEqual({d["driver"] for d in st["drivers"]}, {"Jim", "Bas"})
         self.assertEqual([s["driver"] for s in st["stints"]], ["Jim", "Bas", "Jim", "Bas"])
         self.assertAlmostEqual(st["stints"][1]["fpl"], 2.90, delta=0.03)   # after the collision
+
+
+class RaceTab(unittest.TestCase):
+    """The leaderboard, the track outline and the driver statistics of the whole simulated race."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.data = os.path.join(cls.tmp.name, "hub")
+        cls.race, cls.hub, _ = S.run(fast=True, data_dir=cls.data)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.hub.close()
+        cls.tmp.cleanup()
+
+    def test_leaderboard(self):
+        rows = self.hub.race()["rows"]
+        order = sorted(self.race.cars, key=lambda c: -c.progress)
+        self.assertEqual([r["idx"] for r in rows], [c.idx for c in order])
+        us = next(r for r in rows if r["us"])
+        self.assertEqual((us["num"], us["make"], us["stops"]), ("10", "Ferrari", len(self.race.truth_stops)))
+        self.assertEqual(set(us["drivers"]), {"Jim", "Bas"})
+        for r, c in zip(rows, order):
+            with self.subTest(car=r["num"]):
+                self.assertEqual(r["laps"], c.lc)
+                self.assertAlmostEqual(r["best"], c.best, places=2)
+                if not c.team:                                  # steady laps around its pace
+                    self.assertAlmostEqual(r["avg"], c.lap_s, delta=0.4)
+                    self.assertAlmostEqual(r["vmax"], S.TRACK_M / c.lap_s * 3.6, delta=0.02 * S.TRACK_M / c.lap_s * 3.6)
+        self.assertIsNone(rows[0]["gap"])
+        self.assertTrue(all(r["gap"] for r in rows[1:]))
+
+    def test_track_outline(self):
+        tm = self.hub.track_map(S.TRACK_PATH)
+        pts = tm["points"]
+        n = len(pts)
+        truth = [S.track_point(k / n)[:2] for k in range(n)]
+        cx, cy = sum(p[0] for p in pts) / n, sum(p[1] for p in pts) / n
+        tx, ty = sum(p[0] for p in truth) / n, sum(p[1] for p in truth) / n
+        err = max(((p[0] - cx - q[0] + tx) ** 2 + (p[1] - cy - q[1] + ty) ** 2) ** 0.5 for p, q in zip(pts, truth))
+        self.assertLess(err, 2.0)
+
+    def test_driver_stats(self):
+        d = self.hub.drivers("race")
+        truth = {}
+        for lap, (_, t, driver) in self.race.truth_laps.items():
+            if lap >= 1:
+                truth.setdefault(driver, []).append(t)
+        self.assertEqual({x["driver"]: x["laps"] for x in d["drivers"]}, {k: len(v) for k, v in truth.items()})
+        race = d["races"][0]
+        for row in race["drivers"]:
+            self.assertAlmostEqual(row["best"], min(truth[row["driver"]]), places=2)
+        self.assertEqual(race["fastest"], min(r["best"] for r in race["drivers"]))
+        track = d["tracks"][0]
+        self.assertEqual(track["drivers"][0]["gap_best"], 0.0)
+        self.assertGreater(track["drivers"][1]["gap_best"], 0.0)
+        self.assertEqual(self.hub.drivers("all")["races"][0]["key"], race["key"])
+
+    def test_a_restarted_hub_keeps_it(self):
+        before = self.hub.race()["rows"]
+        with contextlib.redirect_stdout(io.StringIO()):
+            again = Hub("k", self.data)
+        try:
+            after = again.race()["rows"]
+            keys = ("idx", "laps", "best", "avg", "avg5", "vmax", "stops", "drivers")
+            self.assertEqual([{k: r[k] for k in keys} for r in after], [{k: r[k] for k in keys} for r in before])
+            self.assertIsNotNone(again.track_map(S.TRACK_PATH))
+        finally:
+            again.close()
 
 
 class FuelPlan(unittest.TestCase):

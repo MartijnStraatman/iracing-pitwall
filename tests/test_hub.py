@@ -11,6 +11,7 @@ import threading
 import time
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -67,6 +68,12 @@ class ConfigMapFiles(unittest.TestCase):
         self.assertIn("iracing_catalog.json", files)
         for name in hubmod.AGENT_FILES:              # hashed by the hub: which agents are out of date
             self.assertIn(name, files)
+        for name in files:                           # every module of ours the hub imports is there too
+            if name.endswith(".py") and name not in hubmod.AGENT_FILES:
+                with open(os.path.join(root, name), encoding="utf-8") as f:
+                    for mod in re.findall(r"^(?:from|import) (\w+)", f.read(), re.M):
+                        if os.path.exists(os.path.join(root, mod + ".py")):
+                            self.assertIn(mod + ".py", files, f"{name} imports {mod}")
         for name in files:
             with open(os.path.join(root, name), encoding="utf-8") as f:
                 for n, line in enumerate(f, 1):
@@ -294,6 +301,31 @@ class OverHttp(unittest.TestCase):
                 stop, truth = car["stops"][0], race.truth_stops[0]
                 self.assertEqual((stop["lap"], stop["driver_in"], stop["driver_out"]), (truth["lap"], "Jim", "Bas"))
                 self.assertAlmostEqual(stop["fuel_added"], truth["target"] - truth["fuel_in"], delta=0.5)
+                # the Race tab: leaderboard, the outline the driving PC drew, the Drivers tab
+                self.assertEqual(status(base + "/api/race"), 401)
+                req = urllib.request.Request(base + "/api/race", headers={"X-Team-Key": "k"})
+                with urllib.request.urlopen(req, timeout=3) as r:
+                    rows = json.loads(r.read())["rows"]
+                self.assertEqual(len(rows), len(race.cars))
+                us = next(r for r in rows if r["us"])
+                self.assertEqual((us["num"], us["stops"], us["laps"]), ("10", 1, 39))
+                self.assertTrue(all(r["avg"] and r["vmax"] for r in rows))
+                url = base + "/api/trackmap?" + urllib.parse.urlencode({"path": S.TRACK_PATH})
+                with urllib.request.urlopen(urllib.request.Request(url, headers={"X-Team-Key": "k"}), timeout=3) as r:
+                    etag, tm = r.headers["ETag"], json.loads(r.read())
+                self.assertEqual(len(tm["points"]), 500)
+                req = urllib.request.Request(url, headers={"X-Team-Key": "k", "If-None-Match": etag})
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(req, timeout=3)
+                self.assertEqual(ctx.exception.code, 304)
+                self.assertEqual(status(base + "/api/trackmap?path=monza+full", "k"), 404)
+                req = urllib.request.Request(base + "/api/drivers", headers={"X-Team-Key": "k"})
+                with urllib.request.urlopen(req, timeout=3) as r:
+                    d = json.loads(r.read())
+                per_driver = {}
+                for lap in car["laps"]:
+                    per_driver[lap["driver"]] = per_driver.get(lap["driver"], 0) + 1
+                self.assertEqual({x["driver"]: x["laps"] for x in d["drivers"]}, per_driver)
             finally:
                 srv.shutdown()
                 srv.server_close()

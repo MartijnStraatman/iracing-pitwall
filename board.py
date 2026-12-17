@@ -1,0 +1,274 @@
+"""The race as everyone sees it, for the dashboard's Race tab: the leaderboard (positions, gaps, lap
+times, averages, top speed, pit stops) from what the agents send about every car, and the track
+outlines the agents draw from the driving car's speed and heading. Only the standard library."""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import statistics
+
+GREEN_FACTOR = 1.07        # a green lap: no pit lane, caution or lap 1, and <= 1.07x a quick lap (as teamcore)
+OLAP_FIELDS = ("idx", "lap", "time", "driver", "pit", "stall", "caution", "vmax", "full")
+MAX_POINTS = 5000
+
+# makes of more than one word ("Aston Martin Vantage GT3 EVO" -> Aston Martin); else the first word
+TWO_WORD_MAKES = {"aston martin": "Aston Martin", "alfa romeo": "Alfa Romeo", "global mazda": "Mazda",
+                  "skip barber": "Skip Barber", "super formula": "Super Formula", "formula vee": "Formula Vee",
+                  "street stock": "Street Stock", "late model": "Late Model", "rolls royce": "Rolls-Royce"}
+
+
+def car_make(name):
+    """The make in a car's name as the sim reports it: "Ferrari 296 GT3" -> "Ferrari"."""
+    if not name:
+        return None
+    words = str(name).replace("[Legacy]", "").split()
+    if len(words) >= 2 and " ".join(words[:2]).lower() in TWO_WORD_MAKES:
+        return TWO_WORD_MAKES[" ".join(words[:2]).lower()]
+    return words[0] if words else None
+
+
+def _ok(v):
+    return v is not None and v > 0
+
+
+class Board:
+    """One session: the line-up (who drives which car), the newest positions from any agent (by
+    session time, so two PCs don't flap) and every car's laps (`olap`, one record per car and lap,
+    merged from all agents)."""
+
+    def __init__(self):
+        self.lineup = {}            # idx -> {num, driver, team, car, car_path, class, color}
+        self.lineup_sig = None
+        self.pos = None             # the newest positions as an agent sent them (arrays by "idx")
+        self.pos_t = -1e9
+        self.pos_wall = 0.0
+        self.laps = {}              # idx -> {lap: olap record}
+        self.seen = {}              # idx -> drivers seen in that car, in order
+
+    # ---- input ----------------------------------------------------------------
+    def set_lineup(self, cars):
+        """True if the line-up changed (then it's worth saving)."""
+        if not isinstance(cars, list):
+            return False
+        sig = json.dumps(cars, sort_keys=True)
+        if sig == self.lineup_sig:
+            return False
+        self.lineup_sig = sig
+        self.lineup = {int(c["idx"]): c for c in cars if isinstance(c, dict) and c.get("idx") is not None}
+        for idx, c in self.lineup.items():
+            self._saw(idx, c.get("driver"))
+        return True
+
+    def set_pos(self, b, t, wall):
+        if not isinstance(b, dict) or not isinstance(b.get("idx"), list) or t < self.pos_t - 0.25:
+            return False
+        self.pos, self.pos_t, self.pos_wall = b, t, wall
+        return True
+
+    def add_lap(self, m):
+        """Merge one agent's record of a car's lap; returns the merged record if it changed."""
+        try:
+            idx, lap = int(m["idx"]), int(m["lap"])
+        except (KeyError, TypeError, ValueError):
+            return None
+        new = {k: m.get(k) for k in OLAP_FIELDS}
+        new["idx"], new["lap"] = idx, lap
+        for k in ("pit", "stall", "caution", "full"):
+            new[k] = bool(new[k])
+        laps = self.laps.setdefault(idx, {})
+        old = laps.get(lap)
+        if old is None:
+            rec = new
+        else:
+            rec = dict(old)
+            if not _ok(rec.get("time")) and _ok(new.get("time")):
+                rec["time"] = new["time"]
+            if new.get("full") and not old.get("full"):          # saw the whole lap: its flags win
+                for k in ("pit", "stall", "caution", "vmax", "full"):
+                    rec[k] = new.get(k)
+            elif new.get("full") == old.get("full"):
+                for k in ("pit", "stall", "caution"):
+                    rec[k] = bool(old.get(k) or new.get(k))
+                if _ok(new.get("vmax")) and (not _ok(old.get("vmax")) or new["vmax"] > old["vmax"]):
+                    rec["vmax"] = new["vmax"]
+            rec["driver"] = old.get("driver") or new.get("driver")
+            if rec == old:
+                return None
+        laps[lap] = rec
+        self._saw(idx, rec.get("driver"))
+        return rec
+
+    def load_lap(self, rec):
+        try:
+            idx, lap = int(rec["idx"]), int(rec["lap"])
+        except (KeyError, TypeError, ValueError):
+            return
+        self.laps.setdefault(idx, {})[lap] = rec           # later records of the same lap win
+        self._saw(idx, rec.get("driver"))
+
+    def _saw(self, idx, driver):
+        if driver and driver not in self.seen.setdefault(idx, []):
+            self.seen[idx].append(driver)
+
+    # ---- output ---------------------------------------------------------------
+    def car_stats(self, idx):
+        laps = [self.laps[idx][k] for k in sorted(self.laps.get(idx, {}))]
+        timed = [l for l in laps if _ok(l.get("time"))]
+        cand = [l for l in timed if l["lap"] > 1 and not l.get("pit") and not l.get("caution")]
+        green = []
+        if cand:
+            ref = sorted(l["time"] for l in cand)[len(cand) // 4]
+            green = [l["time"] for l in cand if l["time"] <= ref * GREEN_FACTOR]
+        stops, prev = 0, None
+        for l in laps:                                     # a stop: laps in the stall in a row
+            if l.get("stall"):
+                if prev is None or l["lap"] != prev + 1:
+                    stops += 1
+                prev = l["lap"]
+        speeds = [l["vmax"] for l in laps if _ok(l.get("vmax")) and not l.get("pit")]
+        return {"best_olap": min((l["time"] for l in timed), default=None),
+                "avg": round(statistics.mean(green), 3) if green else None,
+                "avg5": round(statistics.mean(green[-5:]), 3) if green else None,
+                "green_laps": len(green), "vmax": max(speeds) if speeds else None, "stops": stops}
+
+    def rows(self, session_type, us=None):
+        """The leaderboard: one row per car, in order (a race: position; else: best lap), with gaps
+        to the leader and the car ahead, overall and in the car's class."""
+        b = self.pos or {}
+        idxs = b.get("idx") or list(self.lineup)
+        race = str(session_type or "").lower().startswith("race")
+
+        def col(k, i):
+            arr = b.get(k)
+            return arr[i] if isinstance(arr, list) and i < len(arr) else None
+
+        rows = []
+        for i, idx in enumerate(idxs):
+            lu = self.lineup.get(idx, {})
+            st = self.car_stats(idx)
+            lc, pct = col("lc", i), col("pct", i)
+            prog = lc + pct if lc is not None and lc >= 0 and pct is not None and pct >= 0 else None
+            best = col("best", i)
+            best = best if _ok(best) else st["best_olap"]
+            last = col("last", i)
+            row = {"idx": idx, "us": idx == us, "num": lu.get("num"), "team": lu.get("team"),
+                   "driver": lu.get("driver"), "drivers": list(self.seen.get(idx, [])),
+                   "car": lu.get("car"), "make": car_make(lu.get("car")), "cls": lu.get("class"),
+                   "color": lu.get("color"),
+                   "pos": col("pos", i) or None, "cpos": col("cpos", i) or None,
+                   "laps": lc if lc is not None and lc >= 0 else None,
+                   "prog": round(prog, 4) if prog is not None else None,
+                   "on_pit": bool(col("pit", i)), "in_stall": bool(col("stall", i)),
+                   "last": last if _ok(last) else None, "best": best, "f2": col("f2", i),
+                   **{k: st[k] for k in ("avg", "avg5", "vmax", "stops", "green_laps")}}
+            row["lap_s"] = row["avg"] or row["best"] or row["last"]
+            rows.append(row)
+        if race:
+            rows.sort(key=lambda r: (r["pos"] or 999, -(r["prog"] or -1)))
+        else:
+            rows.sort(key=lambda r: (r["pos"] or 999, r["best"] or 1e9))
+        self._gaps(rows, race, "gap", "int")
+        by_class = {}
+        for r in rows:
+            by_class.setdefault(r["cls"], []).append(r)
+        for cls_rows in by_class.values():
+            self._gaps(cls_rows, race, "cgap", "cint")
+        return rows
+
+    @staticmethod
+    def _gap(r, ref, race):
+        """r behind ref: {"s": seconds} or {"laps": n}; None if it can't be told."""
+        if r is ref:
+            return None
+        if not race:
+            return {"s": round(r["best"] - ref["best"], 3)} if _ok(r["best"]) and _ok(ref["best"]) else None
+        if r["prog"] is None or ref["prog"] is None:
+            return None
+        dl = ref["prog"] - r["prog"]
+        if dl >= 1:
+            return {"laps": int(math.floor(dl))}
+        f2r, f2ref = r.get("f2"), ref.get("f2")
+        if f2r is not None and f2ref is not None and f2r >= 0 and f2ref >= 0 and f2r >= f2ref:
+            return {"s": round(f2r - f2ref, 3)}
+        lap = r["lap_s"] or ref["lap_s"]
+        return {"s": round(max(0.0, dl) * lap, 3)} if lap else None
+
+    def _gaps(self, rows, race, gap_key, int_key):
+        lead = rows[0] if rows else None
+        for i, r in enumerate(rows):
+            r[gap_key] = self._gap(r, lead, race)
+            r[int_key] = self._gap(r, rows[i - 1], race) if i else None
+
+    def state(self):
+        return {"pos": self.pos, "t": self.pos_t}
+
+    def load_state(self, rec):
+        if isinstance(rec, dict) and isinstance(rec.get("pos"), dict):
+            self.pos, self.pos_t = rec["pos"], float(rec.get("t") or 0)
+
+
+class TrackMaps:
+    """Track outlines by the track's path (WeekendInfo.TrackName), drawn by an agent on its driver's
+    first clean lap; the one that closed best is kept. Saved in <data>/track_maps.json."""
+
+    FILE = "track_maps.json"
+
+    def __init__(self, data_dir):
+        self.path = os.path.join(data_dir, self.FILE)
+        self.maps = {}
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                data = json.load(f)
+            if isinstance(data, dict):
+                self.maps = {k: v for k, v in data.items() if isinstance(v, dict) and v.get("points")}
+        except (OSError, ValueError):
+            pass
+
+    @staticmethod
+    def key(path, name=None):
+        k = (path or name or "").strip().lower()
+        return k or None
+
+    @staticmethod
+    def _points(pts):
+        if not isinstance(pts, list) or not 50 <= len(pts) <= MAX_POINTS:
+            return None
+        out = []
+        for p in pts:
+            if (not isinstance(p, (list, tuple)) or len(p) != 2
+                    or not all(isinstance(v, (int, float)) and math.isfinite(v) for v in p)):
+                return None
+            out.append([round(float(p[0]), 1), round(float(p[1]), 1)])
+        return out
+
+    def offer(self, m):
+        """An agent's outline; kept if it's the first for its track or closed better. True if kept."""
+        key = self.key(m.get("track_path"), m.get("track"))
+        pts = self._points(m.get("points"))
+        try:
+            len_m, closure = float(m.get("len_m")), float(m.get("closure_m"))
+        except (TypeError, ValueError):
+            return False
+        if not key or pts is None or not len_m > 0 or not closure >= 0:
+            return False
+        score = closure / len_m
+        old = self.maps.get(key)
+        if old and old.get("score", 1.0) <= score:
+            return False
+        body = json.dumps(pts, separators=(",", ":"))
+        self.maps[key] = {"track": m.get("track"), "track_path": m.get("track_path"), "len_m": round(len_m, 1),
+                          "closure_m": round(closure, 1), "score": score, "by": m.get("from"),
+                          "version": hashlib.sha256(body.encode()).hexdigest()[:12], "points": pts}
+        tmp = self.path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(self.maps, f, separators=(",", ":"))
+        os.replace(tmp, self.path)
+        return True
+
+    def get(self, path, name=None):
+        for k in (self.key(path), self.key(None, name)):
+            if k and k in self.maps:
+                return self.maps[k]
+        return None
