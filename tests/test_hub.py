@@ -520,6 +520,56 @@ class PitEventsOnlyWhileRacing(unittest.TestCase):
         self.assertEqual(events, [("in", 4), ("out", 4)])
 
 
+class PitEventsAroundTheGarage(unittest.TestCase):
+    """Monza practice, 2026-12-18: joining from the garage, a reset into the pits and a trip to the
+    garage from the stall each made a stop on the hub, the last with 0 L (the sim's reading there)."""
+    GARAGE = (-1, False, 0.0)
+
+    def run_agent(self, stype, steps, hub=None):
+        """steps: (CarIdxTrackSurface, CarIdxOnPitRoad, FuelLevel), 30 s apart; -> the pit events."""
+        agent, events = TeamAgent("Jim"), []
+        for i, (surf, on_pit, fuel) in enumerate(steps):
+            ir = {"DriverInfo": {"DriverCarIdx": 0, "DriverUserID": 1,
+                                 "Drivers": [{"CarIdx": 0, "UserID": 1, "UserName": "Jim"}]},
+                  "WeekendInfo": {"SubSessionID": 5},
+                  "SessionInfo": {"Sessions": [{"SessionNum": 0, "SessionType": stype}]},
+                  "SessionNum": 0, "SessionTime": 30.0 * i, "SessionState": 4,
+                  "CarIdxLapCompleted": [3], "CarIdxLapDistPct": [0.5], "CarIdxOnPitRoad": [on_pit],
+                  "CarIdxTrackSurface": [surf], "FuelLevel": fuel, "IsOnTrack": surf != -1,
+                  "PlayerCarInPitStall": surf == 1}
+            msgs = agent.tick(ir, 30.0 * i)
+            if hub:
+                hub.push(msgs)
+            events += [(m["phase"], m["fuel"]) for m in msgs if m["type"] == "pit"]
+        return events
+
+    def test_practice(self):
+        steps = [self.GARAGE, self.GARAGE, (1, True, 60.0), (1, True, 60.0), (2, True, 60.0), (3, False, 60.0),  # joins
+                 (2, True, 40.0), (1, True, 40.0), (1, True, 55.0), (2, True, 70.0), (3, False, 70.0),        # a stop
+                 (3, False, 69.0), (1, True, 69.0), (1, True, 69.0), (3, False, 69.0),                       # a reset
+                 (2, True, 30.0), (1, True, 30.0), (1, True, 45.0), self.GARAGE, self.GARAGE,                # a stop,
+                 (1, True, 100.0), (2, True, 100.0), (3, False, 100.0)]                                      # the garage
+        with tempfile.TemporaryDirectory() as tmp:
+            hub = Hub("k", tmp)
+            events = self.run_agent("Practice", steps, hub)
+            stops = next(iter(hub.cars.values())).stops
+            hub.close()
+        self.assertEqual(events, [("in", 40.0), ("out", 70.0), ("in", 30.0), ("out", None)])
+        self.assertEqual([(s["fuel_in"], s["fuel_out"], s["fuel_added"]) for s in stops],
+                         [(40.0, 70.0, 30.0), (30.0, None, None)])
+
+    def test_race(self):
+        # a tow into the stall is a visit with repairs (and maybe fuel): it stays a stop in a race
+        self.assertEqual(self.run_agent("Race", [(3, False, 50.0), (3, False, 50.0), (1, True, 50.0),
+                                                 (1, True, 80.0), (2, True, 80.0), (3, False, 80.0)]),
+                         [("in", 50.0), ("out", 80.0)])
+
+    def test_agent_started_during_a_stop(self):
+        steps = [(1, True, 50.0), (1, True, 70.0), (3, False, 70.0)]
+        self.assertEqual(self.run_agent("Race", steps), [("out", 70.0)])       # the hub still gets its end
+        self.assertEqual(self.run_agent("Practice", steps), [])                # just joined, most likely
+
+
 class AgentVersion(unittest.TestCase):
     """Agents send a hash of their code; the hub knows the one it was deployed with, so the
     dashboard and the agent itself can say that a PC missed a `git pull`."""

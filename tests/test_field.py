@@ -21,8 +21,8 @@ from fieldreport import report_data           # noqa: E402
 from fieldstore import Catalog, FieldSession, FuelConfig, validate  # noqa: E402
 from fieldwatch import FieldWatcher           # noqa: E402
 from hub import Hub, serve                    # noqa: E402
-from pitcore import (STOP_KINDS, Config, EventLog, Tracker, evaluate, is_race_type,   # noqa: E402
-                     read_session_meta, read_snapshot, summarize)
+from pitcore import (STOP_KINDS, Config, EventLog, SessionMeta, Snapshot, Tracker, evaluate,   # noqa: E402
+                     is_race_type, read_session_meta, read_snapshot, summarize)
 
 MERCEDES = "Mercedes-AMG GT4"                # in the fake race, not in its fuel data
 CATALOG = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "iracing_catalog.json")
@@ -201,6 +201,52 @@ class FieldRace(unittest.TestCase):
             self.assertEqual(report_data(sess.events()), report_data(self.events))
         finally:
             again.close()
+
+
+class OwnCarInPractice(unittest.TestCase):
+    """Monza practice, 2026-12-18: the agent started while the car was in the garage, where the sim
+    reads 0 L. That became our car's fuel, so at its stop it was at -64.7 L and its fuel per lap was
+    cut from 3.4 to 2.72."""
+
+    def test_fuel_from_the_gauge_once_the_car_is_out(self):
+        porsche = "Porsche 911 GT3 R (992)"
+        log = EventLog()
+        tr = Tracker(Config({"cars": {porsche: {"fuel_per_lap": 3.4, "tank_l": 100}}}), log, practice=True)
+        tr.set_meta(SessionMeta(track="Monza", track_len_m=5750.0, session_num=0, session_type="Practice",
+                                drivers={0: {"CarIdx": 0, "UserName": "Jim", "CarScreenName": porsche}}), 0)
+        clock = {"t": 0.0}
+
+        def tick(surf, prog, on_pit, fuel):
+            lc, pct = (int(prog), prog % 1.0) if prog is not None else (-1, -1.0)
+            tr.tick(Snapshot(t=clock["t"], session_num=0, session_state=4, session_flags=0, time_remain=3600.0,
+                             laps_remain=None, lap_completed=[lc], lap_dist_pct=[pct], surface=[surf],
+                             on_pit_road=[on_pit], position=[1], class_position=[1], tire_compound=[0],
+                             player_idx=0, player_fuel=fuel))
+            clock["t"] += 0.1
+
+        for _ in range(30):                     # in the garage
+            tick(-1, None, False, 0.0)
+        prog, fuel = 0.0, 60.0
+        while prog < 5.2:                       # 5.2 laps of 100 s at 3.4 L a lap
+            prog += 0.001
+            fuel -= 0.0034
+            tick(3, prog, False, fuel)
+        at_stop = fuel
+        for _ in range(20):                     # down the pit lane
+            prog += 0.0002
+            tick(2, prog, True, fuel)
+        for _ in range(200):                    # 20 s in the stall at 2.5 L/s
+            fuel += 0.25
+            tick(1, prog, True, fuel)
+        for _ in range(20):
+            prog += 0.0002
+            tick(2, prog, True, fuel)
+        tick(3, prog + 0.001, False, fuel)
+        stop = next(e for e in log.events if e["type"] == "stop" and e["car"] == 0)
+        self.assertAlmostEqual(stop["fuel_before_est"], at_stop, delta=0.5)
+        self.assertIsNone(stop["fpl_adjust"])
+        self.assertFalse([e for e in log.events if e["type"] == "fpl_adjust"])
+        self.assertAlmostEqual(stop["fill_rate"], 2.5, delta=0.01)       # learned from the gauge
 
 
 class FuelDataDuringTheRace(unittest.TestCase):

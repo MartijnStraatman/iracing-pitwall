@@ -88,6 +88,7 @@ BOARD_EVERY_S = 1.0
 LINEUP_EVERY_S = 10.0
 TRK_IN_STALL = 1           # irsdk_TrkLoc: the car is in its pit stall
 TRK_OFF_TRACK, TRK_ON_TRACK = 0, 3   # irsdk_TrkLoc (2: approaching the pits)
+TRK_NOT_IN_WORLD = -1      # irsdk_TrkLoc: in the garage, or not in the session
 MAX_OFF_TRACK_S = 1.0      # a lap for the outline: off track at most this long (a kerb, not a trip across the grass)
 OUTLINES_PER_SESSION = 3   # clean laps sent per session; the hub keeps the one that closed best
 
@@ -347,6 +348,8 @@ class TeamAgent:
         self.pending = []
         self.was_driver = False
         self.prev_pit = None
+        self.prev_in_world = True
+        self.pit_open = False                   # an "in" was sent and its "out" not yet
         self.stall_s = 0.0
         self.prev_t = None
 
@@ -414,22 +417,36 @@ class TeamAgent:
         lc = lcs[car]
         our_prog = lc + pct[car] if lc is not None and lc >= 0 and pct and pct[car] >= 0 else None
         car_on_pit = bool(onpit[car]) if onpit else False
+        surf = _get(ir, "CarIdxTrackSurface")
+        car_surf = _at(surf, car)
+        in_world = car_surf != TRK_NOT_IN_WORLD           # not reported (None): as if it is
         msgs = []
 
         # ---- pit road in/out: explicit events, so a dropped snapshot can't lose a stop ----
         dt = t - self.prev_t if self.prev_t is not None else 0.0
         self.prev_t = t
-        # only while racing: not the drive from the pits to the grid, nor into the pits after the flag
-        if self.prev_pit is not None and car_on_pit != self.prev_pit and state == STATE_RACING:
-            ev = {"type": "pit", "phase": "in" if car_on_pit else "out", "t": t,
-                  "progress": round(our_prog, 4) if our_prog is not None else None,
-                  "driver": me.get("UserName"), "fuel": round(fuel, 3) if driving and fuel is not None else None}
-            if not car_on_pit:
-                ev["stall_s"] = round(self.stall_s, 1)
-            else:
-                self.stall_s = 0.0
+        # A car that appears in its stall (from the garage, a reset) didn't drive in: outside a race
+        # that's no stop (in a race a tow is, with its repairs). A visit ends when the car leaves
+        # pit road or the world; in the garage the sim reads 0 fuel, so that end has no reading.
+        appeared = not self.prev_in_world or car_surf == TRK_IN_STALL
+        counts = stype.lower().startswith("race") or not appeared
+        ev = None
+        if state != STATE_RACING:               # not the drive from the pits to the grid, nor after the flag
+            self.pit_open = False
+        elif self.prev_pit is None:             # started during a stop: its end still counts
+            self.pit_open = car_on_pit and in_world and counts
+        elif car_on_pit and not self.prev_pit and counts:
+            ev = {"type": "pit", "phase": "in"}
+            self.pit_open, self.stall_s = True, 0.0
+        elif self.pit_open and (not car_on_pit or not in_world):
+            ev = {"type": "pit", "phase": "out", "stall_s": round(self.stall_s, 1)}
+            self.pit_open = False
+        if ev:
+            ev.update(t=t, progress=round(our_prog, 4) if our_prog is not None else None, driver=me.get("UserName"),
+                      fuel=round(fuel, 3) if driving and in_world and fuel is not None else None)
             msgs.append(self._stamp(ev, role, sub, snum, car, wall))
         self.prev_pit = car_on_pit
+        self.prev_in_world = in_world
         if car_on_pit and driving and bool(_get(ir, "PlayerCarInPitStall", False)) and 0 < dt < 2:
             self.stall_s += dt
 
@@ -483,7 +500,6 @@ class TeamAgent:
 
         # ---- every car, and the track's outline (Race tab): never stops the rest ----
         track_m = (parse_num(wi.get("TrackLength"), 0) or 0) * 1000
-        surf = _get(ir, "CarIdxTrackSurface")
         try:
             for rec in self.board.tick(t, drivers, lcs, pct, onpit, surf, lastlap, caution, track_m):
                 msgs.append(self._stamp(rec, role, sub, snum, car, wall))

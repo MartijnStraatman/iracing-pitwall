@@ -560,8 +560,9 @@ class Tracker:
             for car in self.cars.values():
                 if self.joined_late:
                     car.fuel_base = None
-                    if car.is_player and s.player_fuel is not None:
-                        car.fuel_base, car.fuel_used, car.fuel_used_vrs = float(s.player_fuel), 0.0, 0.0
+                    own = self._own_fuel(car, s)
+                    if own is not None:
+                        car.fuel_base, car.fuel_used, car.fuel_used_vrs = own, 0.0, 0.0
                     continue
                 if car.tank:
                     start = self.cfg.defaults.get("start_fuel", "full")
@@ -583,6 +584,14 @@ class Tracker:
             self._update_car(car, s, dt, caution)
         if self.race_started:
             self._update_finish(s)
+
+    @staticmethod
+    def _own_fuel(car, s):
+        """Your car's fuel as the sim reads it; None outside the car (in the garage it reads 0)."""
+        if (not car.is_player or s.player_fuel is None or not s.player_fuel > 0
+                or car.idx >= len(s.surface) or s.surface[car.idx] == SURF_NOT_IN_WORLD):
+            return None
+        return float(s.player_fuel)
 
     def _learn_fill_rate(self, s, dt):
         pi = s.player_idx
@@ -633,6 +642,11 @@ class Tracker:
             if not (bool(s.on_pit_road[i]) or surf == SURF_IN_PIT_STALL):
                 car.phase = "track"            # don't count it as a pit stop
             return
+        if car.fuel_base is None and car.phase == "track" and self.race_started:
+            own = self._own_fuel(car, s)       # yours, whose start was missed: the sim knows it
+            if own is not None:
+                car.fuel_base, car.fuel_used, car.fuel_used_vrs = own, 0.0, 0.0
+                car.stint_full = False
 
         # fuel burn
         if self.race_started and car.fuel_base is not None and car.fpl and 0 < d < 0.5:
@@ -696,8 +710,7 @@ class Tracker:
         car.last_pred = None
         car.stop_prog = None
         car.fuel_used = car.fuel_used_vrs = 0.0
-        car.fuel_base = (float(s.player_fuel) if car.is_player and s.player_fuel is not None
-                         else None)
+        car.fuel_base = self._own_fuel(car, s)
         car.lap_had_pit = True
         self.log.write({"type": "reset", "t": r3(s.t), "car": car.idx, "reason": reason,
                         "progress": r3(car.progress)})
