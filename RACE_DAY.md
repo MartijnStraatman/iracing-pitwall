@@ -18,6 +18,9 @@ Never post the team key anywhere public.
 
 - [ ] Tailscale installed, signed in, the hub's invite accepted ([k8s/README.md](k8s/README.md), *Let your teammates in*).
 - [ ] `https://teamdash-hub.<tailnet>.ts.net/api/health` opens in your browser and says `{"ok": true}`.
+- [ ] Optional: *Sessions → Team and account → Notifications*: tick what you want (e.g. *Someone
+      gets in the car* and *Drive report*), enter your iRacing name, turn push on for your phone
+      (iPhone: Share → *Add to Home Screen* first, then from the Home Screen) and send a test.
 - [ ] [uv](https://docs.astral.sh/uv/) installed, this repo cloned, `uv sync` done in its folder.
 - [ ] On your phone: Tailscale signed in with the same account, the dashboard opens.
 

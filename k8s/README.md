@@ -78,6 +78,20 @@ The first time, open the dashboard and enter the team key, your name and a passw
 owns the team (and the data that was on the hub before accounts) and is the hub's admin. Then
 invite your teammates from *Sessions → Team and account*.
 
+**Notifications** (optional). Web push works as it is (the hub makes its key in `/data/vapid.pem`
+once). Email needs an SMTP account, e.g. Gmail with an app password (Google Account → Security
+→ 2-Step Verification → App passwords), as the Secret the pod reads its environment from:
+```
+kubectl -n teamdash create secret generic teamdash-mail \
+  --from-literal=TEAMDASH_SMTP_HOST=smtp.gmail.com --from-literal=TEAMDASH_SMTP_PORT=587 \
+  --from-literal=TEAMDASH_SMTP_USER=<address> --from-literal=TEAMDASH_SMTP_PASSWORD=<app password>
+kubectl -n teamdash delete pod -l app=teamdash-hub          # it reads the Secret at start
+```
+The log then says `notifications: email through smtp.gmail.com, web push on`. With a network
+policy (egress), the hub has to reach the mail server (smtp.gmail.com:587) and the browsers' push
+services on 443: `fcm.googleapis.com`, `updates.push.services.mozilla.com`, `web.push.apple.com`,
+`*.notify.windows.com`. Nothing else.
+
 The operator now creates a proxy pod in the `tailscale` namespace, and a device
 **teamdash-hub** appears on the Machines page of the admin console. `kubectl -n teamdash get
 ingress teamdash-tailnet` shows its full name. From your own PC (in your tailnet):
@@ -140,6 +154,8 @@ node-local storage it waits for that NUC.
 | device is there, HTTPS fails | HTTPS Certificates off (step 1.5; `kubectl -n teamdash describe ingress teamdash-tailnet` shows `HTTPSNotEnabled`) |
 | device is there, health check times out | your tailnet policy (step 3) |
 | `401` from an agent | wrong key (the team key or the member's own); a deleted key, or a member taken out of the team |
+| no email | the log's `notifications:` line at start says `email off`: the `teamdash-mail` Secret is missing (restart after creating it). `email for … not sent` in the log: the mail server refused (wrong app password) or the network policy blocks it. *Send me a test email* on the account page shows the reason |
+| no push | the device must use the hub's HTTPS address; on an iPhone only teamdash opened from the Home Screen; `push service answered 403` in the log: the hub's `/data/vapid.pem` changed, turn notifications on again on each device |
 | forgotten password, no owner to make a link | `kubectl -n teamdash exec deploy/teamdash-hub -- python /app/hub.py --data /data --reset-link <name>` prints a link (`<hub address>/#reset=…`, 24 hours) |
 
 **Already running Tailscale on the Talos nodes** (the `siderolabs/tailscale` system extension)

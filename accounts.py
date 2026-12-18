@@ -47,7 +47,18 @@ CREATE TABLE IF NOT EXISTS links(
   user INTEGER, role TEXT, made_by INTEGER, created REAL NOT NULL, expires REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions(
   hash TEXT PRIMARY KEY, user INTEGER NOT NULL, created REAL NOT NULL, seen REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS profiles(
+  user INTEGER PRIMARY KEY, email TEXT, iracing TEXT, url TEXT);
+CREATE TABLE IF NOT EXISTS subs(
+  user INTEGER NOT NULL, team INTEGER NOT NULL, event TEXT NOT NULL, channel TEXT NOT NULL,
+  PRIMARY KEY(user, team, event, channel));
+CREATE TABLE IF NOT EXISTS push_subs(
+  id INTEGER PRIMARY KEY, user INTEGER NOT NULL, endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL, label TEXT NOT NULL, created REAL NOT NULL, used REAL);
 """
+EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$")
+ORIGIN_RE = re.compile(r"^https?://[A-Za-z0-9.\-]+(:\d{1,5})?$")
+MAX_PUSH = 10                 # browsers per user that get web push
 
 
 class Throttled(Exception):
@@ -329,6 +340,7 @@ class Accounts:
                 raise PermissionError("A team needs an owner: make someone else owner first.")
             db.execute("DELETE FROM members WHERE team = ? AND user = ?", (tid, uid))
             db.execute("DELETE FROM agent_keys WHERE team = ? AND user = ?", (tid, uid))
+            db.execute("DELETE FROM subs WHERE team = ? AND user = ?", (tid, uid))
 
     # ---- agent keys -------------------------------------------------------------
     def new_key(self, tid, uid=None, label=""):
@@ -429,3 +441,96 @@ class Accounts:
             if db.execute("SELECT 1 FROM users WHERE admin = 1").fetchone() is None:
                 db.execute("UPDATE users SET admin = 1 WHERE id = ?", (uid,))
             return uid
+
+    # ---- notifications (notify.py): who wants what, and where it goes ------------------------
+    def profile(self, uid):
+        """{email, iracing (the user's name in iRacing: no notification about their own driving),
+        url (the dashboard's address as they open it, for the links in emails)}."""
+        p = self._one("SELECT email, iracing, url FROM profiles WHERE user = ?", (uid,))
+        return p or {"email": None, "iracing": None, "url": None}
+
+    def set_profile(self, uid, **kw):
+        """Change some of email, iracing, url ("" clears one)."""
+        p = self.profile(uid)
+        for k, v in kw.items():
+            if k not in p:
+                raise ValueError(f"unknown setting {k}")
+            v = " ".join(str(v or "").split())
+            if k == "email" and v and (len(v) > 200 or not EMAIL_RE.match(v)):
+                raise ValueError("That isn't an email address.")
+            if k == "iracing" and len(v) > 60:
+                raise ValueError("An iRacing name has at most 60 characters.")
+            if k == "url":
+                v = v.rstrip("/")
+                if v and (len(v) > 200 or not ORIGIN_RE.match(v)):
+                    raise ValueError("bad address")
+            p[k] = v or None
+        with self._tx() as db:
+            db.execute("INSERT INTO profiles(user, email, iracing, url) VALUES (?, ?, ?, ?) "
+                       "ON CONFLICT(user) DO UPDATE SET email = excluded.email, iracing = excluded.iracing, url = excluded.url",
+                       (uid, p["email"], p["iracing"], p["url"]))
+
+    def subs(self, uid, tid):
+        """{event: [channels]} the user gets in this team."""
+        out = {}
+        for r in self._all("SELECT event, channel FROM subs WHERE user = ? AND team = ? ORDER BY event, channel", (uid, tid)):
+            out.setdefault(r["event"], []).append(r["channel"])
+        return out
+
+    def set_subs(self, uid, tid, subs, events, channels):
+        """Replace the user's subscriptions in this team with {event: [channels]}."""
+        if not isinstance(subs, dict):
+            raise ValueError("send {event: [channels]}")
+        rows = set()
+        for ev, chans in subs.items():
+            if ev not in events or not isinstance(chans, list) or any(c not in channels for c in chans):
+                raise ValueError(f"unknown notification {ev}")
+            rows |= {(ev, c) for c in chans}
+        with self._tx() as db:
+            if db.execute("SELECT 1 FROM members WHERE team = ? AND user = ?", (tid, uid)).fetchone() is None:
+                raise PermissionError("You're not in this team.")
+            db.execute("DELETE FROM subs WHERE user = ? AND team = ?", (uid, tid))
+            db.executemany("INSERT INTO subs(user, team, event, channel) VALUES (?, ?, ?, ?)",
+                           [(uid, tid, ev, c) for ev, c in sorted(rows)])
+
+    def subscribers(self, tid, event):
+        """The team's members who want this event: [{user, name, email, iracing, url, channels}]."""
+        out = {}
+        for r in self._all("SELECT s.user, u.name, s.channel, p.email, p.iracing, p.url FROM subs s "
+                           "JOIN members m ON m.team = s.team AND m.user = s.user JOIN users u ON u.id = s.user "
+                           "LEFT JOIN profiles p ON p.user = s.user WHERE s.team = ? AND s.event = ? ORDER BY s.user",
+                           (tid, event)):
+            s = out.setdefault(r["user"], {k: r[k] for k in ("user", "name", "email", "iracing", "url")} | {"channels": set()})
+            s["channels"].add(r["channel"])
+        return list(out.values())
+
+    def push_add(self, uid, endpoint, p256dh, auth, label=""):
+        """A browser that gets this user's web push (the same browser again: its newest keys).
+        The oldest go beyond MAX_PUSH."""
+        label = " ".join(str(label or "").split())[:60] or "A browser"
+        now = self.clock()
+        with self._tx() as db:
+            db.execute("DELETE FROM push_subs WHERE endpoint = ?", (endpoint,))
+            pid = db.execute("INSERT INTO push_subs(user, endpoint, p256dh, auth, label, created) VALUES (?, ?, ?, ?, ?, ?)",
+                             (uid, endpoint, p256dh, auth, label, now)).lastrowid
+            db.execute("DELETE FROM push_subs WHERE user = ? AND id NOT IN "
+                       "(SELECT id FROM push_subs WHERE user = ? ORDER BY created DESC, id DESC LIMIT ?)", (uid, uid, MAX_PUSH))
+        return pid
+
+    def push_subs(self, uid):
+        return self._all("SELECT id, endpoint, p256dh, auth, label, created, used FROM push_subs WHERE user = ? "
+                         "ORDER BY created", (uid,))
+
+    def push_delete(self, uid, pid):
+        with self._tx() as db:
+            if db.execute("DELETE FROM push_subs WHERE user = ? AND id = ?", (uid, pid)).rowcount == 0:
+                raise LookupError("no such device")
+
+    def push_gone(self, pid):
+        """The push service says this subscription is gone (the browser unsubscribed)."""
+        with self._tx() as db:
+            db.execute("DELETE FROM push_subs WHERE id = ?", (pid,))
+
+    def push_used(self, pid):
+        with self._tx() as db:
+            db.execute("UPDATE push_subs SET used = ? WHERE id = ?", (self.clock(), pid))

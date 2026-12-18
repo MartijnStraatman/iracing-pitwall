@@ -28,6 +28,7 @@ import time
 from agent import HubClient, TeamAgent
 from fieldwatch import FieldWatcher
 from hub import Hub, serve
+from notify import Notifier, Pusher
 from pitcore import evaluate, summarize
 
 TEAM = 3
@@ -337,7 +338,8 @@ class View:
         raise KeyError(key)
 
 
-def run(fast=True, speed=20.0, data_dir="sim_hub_data", port=8765, key="demo", http=False, field=False):
+def run(fast=True, speed=20.0, data_dir="sim_hub_data", port=8765, key="demo", http=False, field=False, tick=None):
+    """tick(race): called after every step (tests: the notifications as the race goes)."""
     shutil.rmtree(data_dir, ignore_errors=True)
     race = TeamRace(field=field)
     hub = Hub(key, data_dir)
@@ -350,6 +352,8 @@ def run(fast=True, speed=20.0, data_dir="sim_hub_data", port=8765, key="demo", h
         srv = serve(hub, port=port)
         acc = srv.teams.accounts                                  # the dashboard's login: demo / demodemo
         acc.add_member(1, acc.create_user("demo", "demodemo", admin=True), "owner")
+        if not fast:                                               # the account page shows the race's events
+            srv.teams.notifier = Notifier(srv.teams, None, Pusher.create(os.path.join(data_dir, "vapid.pem"))).start()
         threading.Thread(target=srv.serve_forever, daemon=True).start()
     clients = [HubClient(f"http://127.0.0.1:{port}", key) for _ in agents] if http else None
     dt = 0.1
@@ -379,6 +383,8 @@ def run(fast=True, speed=20.0, data_dir="sim_hub_data", port=8765, key="demo", h
                 clients[i].send(msgs)
             else:
                 hub.push(msgs)
+        if tick:
+            tick(race)
         if fetch:
             cfg_at = race.t
         if not fast:

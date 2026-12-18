@@ -148,6 +148,44 @@ class AccountsTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.acc.set_role(1, jim, "king")
 
+    def test_notification_settings(self):
+        a = self.acc
+        bas = a.claim("hub-key", "Bas", "bas-secret")
+        out = a.create_user("Out", "out-secret")                       # in no team
+        self.assertEqual(a.profile(bas), {"email": None, "iracing": None, "url": None})
+        for bad in ({"email": "bas@"}, {"email": "a b@example.com"}, {"iracing": "x" * 61},
+                    {"url": "javascript:alert(1)"}, {"url": "https://hub/x/y"}, {"colour": "red"}):
+            with self.assertRaises(ValueError, msg=bad):
+                a.set_profile(bas, **bad)
+        a.set_profile(bas, email=" bas@example.com ", url="https://teamdash-hub.tail.ts.net/")
+        a.set_profile(bas, iracing="Bas  Jansen")                       # the others stay
+        self.assertEqual(a.profile(bas), {"email": "bas@example.com", "iracing": "Bas Jansen",
+                                          "url": "https://teamdash-hub.tail.ts.net"})
+        a.set_profile(bas, email="")
+        self.assertIsNone(a.profile(bas)["email"])
+        events, chans = {"stop", "driving"}, ("email", "push")
+        with self.assertRaises(PermissionError):
+            a.set_subs(out, 1, {"stop": ["email"]}, events, chans)
+        with self.assertRaises(ValueError):
+            a.set_subs(bas, 1, {"stop": "email"}, events, chans)
+        a.set_subs(bas, 1, {"stop": ["push", "email", "push"], "driving": []}, events, chans)
+        self.assertEqual(a.subs(bas, 1), {"stop": ["email", "push"]})
+        self.assertEqual([(s["name"], s["channels"]) for s in a.subscribers(1, "stop")], [("Bas", {"email", "push"})])
+        self.assertEqual(a.subscribers(1, "driving"), [])
+        # push: the same browser again is one device, at most MAX_PUSH, a device is the user's own
+        first = a.push_add(bas, "https://fcm.googleapis.com/x0", "p", "a", "Chrome")
+        a.push_add(bas, "https://fcm.googleapis.com/x0", "p2", "a2", "Chrome")
+        self.assertEqual([(d["p256dh"], d["label"]) for d in a.push_subs(bas)], [("p2", "Chrome")])
+        for i in range(1, 12):
+            self.clock.t += 1
+            a.push_add(bas, f"https://fcm.googleapis.com/x{i}", "p", "a")
+        subs = a.push_subs(bas)
+        self.assertEqual((len(subs), subs[0]["endpoint"]), (10, "https://fcm.googleapis.com/x2"))
+        with self.assertRaises(LookupError):
+            a.push_delete(out, subs[0]["id"])
+        with self.assertRaises(LookupError):
+            a.push_delete(bas, first)                                   # replaced, then gone over the cap
+
 
 class TeamsTest(unittest.TestCase):
     def test_team_one_keeps_the_data_from_before_teams(self):

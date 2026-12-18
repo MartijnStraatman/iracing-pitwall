@@ -2,10 +2,11 @@
 
     uv run hub.py --key OURSECRET                # listens on port 8765
 
-One teammate runs this (any PC that stays on during the race; the hub uses almost no CPU).
-Everyone's agent sends to it, and everyone opens the dashboard and logs in with the team key
-once per browser (a link with ?key=OURSECRET logs in too):
+One teammate runs this (any PC that stays on during the race; the hub uses almost no CPU), or
+a server (k8s/). Everyone's agent sends to it with an agent key, and everyone opens the dashboard
+and logs in with their name and password (accounts.py; the first one sets the hub up with --key):
     http://<hub address>:8765/
+Teammates who ask for it get notifications by email and web push (notify.py).
 
 Laps and stops are also written to hub_data/ so a restarted hub picks up where it was, and so
 are the opponents' pit-stop predictions the agents send (hub_data/field/) and the fuel data
@@ -32,15 +33,22 @@ from board import TrackMaps, art_folders
 from fieldreport import report_data
 from fieldstore import Catalog, FieldStore, FuelConfig
 from laps import LapStore, compare as compare_laps
+from notify import CHANNELS, EVENTS, Mailer, Notifier, Pusher, check_subscription
 from teamcore import TeamCar, car_key, driver_stats
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAX_BODY = 1_000_000
 MAX_LAP_BODY = 4_000_000  # one lap from an .ibt (Compare laps): ~150 KB, a 25 km track's under 2 MB
 RECENT_S = 12 * 3600      # sessions shown on the dashboard: active in the last 12 hours
-AGENT_FILES = ("agent.py", "fieldwatch.py", "pitcore.py")    # = agent.AGENT_FILES (in the ConfigMap)
+AGENT_FILES = ("agent.py", "fieldwatch.py", "pitcore.py")    # = agent.AGENT_FILES (in the image)
 SESSION_COOKIE = "teamdash_session"
 SESSION_MAX_AGE = 400 * 86400   # a browser stays logged in this long (browsers keep cookies 400 days at most)
+STATIC = {   # served without a login: the service worker (web push), the app's manifest and icons (iPhone: Home Screen)
+    "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
+    "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
+    "/icon-192.png": ("icon-192.png", "image/png"),
+    "/icon-512.png": ("icon-512.png", "image/png"),
+}
 
 
 def agent_version(folder=HERE):
@@ -363,6 +371,7 @@ class Teams:
         self.accounts.ensure_first_team(key)
         self.hubs = {1: first} if first is not None else {}
         self.lock = threading.Lock()
+        self.notifier = None                # notify.Notifier, once started (main)
         if new:                             # named after the iRacing team in its data, if any
             cars = sorted(self.hub(1).cars.values(), key=lambda c: -c.updated)
             name = next((c.meta.get("team") for c in cars if c.meta.get("team")), None)
@@ -384,6 +393,8 @@ class Teams:
             return h
 
     def close(self):
+        if self.notifier:
+            self.notifier.stop()
         with self.lock:
             for h in self.hubs.values():
                 h.close()
@@ -564,12 +575,25 @@ def make_handler(teams: Teams):
             return {"team": who.team, "members": acc.members(tid), "keys": keys,
                     "invites": acc.invites(tid) if owner else []}
 
+        def _notify_view(self, who):
+            """Account page, Notifications: what there is, what this user gets in this team and where."""
+            n, uid = teams.notifier, who.user["id"]
+            return {"events": [{"kind": k, "label": v[0], "about": v[1]} for k, v in EVENTS.items()],
+                    "channels": list(CHANNELS), "mail": bool(n and n.mailer), "push_key": n.pusher.public_key if n and n.pusher else None,
+                    "profile": acc.profile(uid), "subs": acc.subs(uid, who.team["id"]),
+                    "devices": [{k: d[k] for k in ("id", "label", "created", "used")} for d in acc.push_subs(uid)],
+                    "recent": n.recent(who.team["id"]) if n else []}
+
         def do_GET(self):
             url = urlparse(self.path)
             path, q = url.path, {k: v[0] for k, v in parse_qs(url.query).items()}
             if path in ("/", "/index.html"):
                 with open(dashboard, "rb") as f:
                     return self._send(200, f.read(), "text/html; charset=utf-8")
+            if path in STATIC:
+                name, ctype = STATIC[path]
+                with open(os.path.join(HERE, "static", name), "rb") as f:
+                    return self._send(200, f.read(), ctype)
             if path == "/api/health":
                 return self._send(200, '{"ok": true}')
             if not path.startswith("/api/"):
@@ -591,12 +615,14 @@ def make_handler(teams: Teams):
                 if not me[0]["admin"]:
                     return self._json(403, {"error": "Only the hub's admin can do that."})
                 return self._json(200, {"teams": acc.teams()})
-            who = self._who(login=path == "/api/team")
+            who = self._who(login=path in ("/api/team", "/api/notify"))
             if who is None:
                 return
             hub = who.hub
             if path == "/api/team":
                 return self._json(200, self._team_view(who))
+            if path == "/api/notify":
+                return self._json(200, self._notify_view(who))
             if path == "/api/state":
                 return self._json(200, hub.state(session=q.get("session")))
             if path == "/api/sessions":
@@ -678,7 +704,15 @@ def make_handler(teams: Teams):
                 except OverflowError as e:
                     return self._json(507, {"error": str(e)})
                 return self._json(200, {"id": lid, "new": new})
-            if path in ("/api/password", "/api/admin/teams"):
+            if path in ("/api/notify", "/api/notify/test"):
+                who = self._who(login=True, write=True)
+                if who is None:
+                    return
+                args = self._args()
+                if args is None:
+                    return
+                return self._accounts(lambda: self._notify_post(path, who, args))
+            if path in ("/api/password", "/api/admin/teams", "/api/notify/push"):
                 me = self._user_only(write=True)
                 if me is None:
                     return
@@ -717,8 +751,26 @@ def make_handler(teams: Teams):
                 return self._logged_in(acc.redeem(args.get("token"), name, password))
             return self._accounts(run)
 
+        def _notify_post(self, path, who, args):
+            uid, tid = who.user["id"], who.team["id"]
+            if path == "/api/notify/test":
+                n = teams.notifier
+                if n is None:
+                    return self._json(503, {"error": "Notifications are off on this hub."})
+                err = n.test(tid, who.user, args.get("channel"))
+                return self._json(400 if err else 200, {"error": err} if err else {"ok": True})
+            prof = {k: args[k] for k in ("email", "iracing", "url") if k in args}
+            if prof:
+                acc.set_profile(uid, **prof)
+            if "subs" in args:
+                acc.set_subs(uid, tid, args["subs"], EVENTS, CHANNELS)
+            return self._json(200, {"ok": True})
+
         def _user_post(self, path, me, args):
             user, tok = me
+            if path == "/api/notify/push":          # this browser gets the user's web push
+                endpoint, p256dh, auth = check_subscription(args.get("subscription"))
+                return self._json(200, {"id": acc.push_add(user["id"], endpoint, p256dh, auth, args.get("label"))})
             if path == "/api/password":
                 acc.change_password(user["id"], args.get("old"), args.get("new"), keep=tok)
                 return self._json(200, {"ok": True})
@@ -759,6 +811,16 @@ def make_handler(teams: Teams):
 
         def do_DELETE(self):
             path = urlparse(self.path).path
+            if path.startswith("/api/notify/push/") and path.rsplit("/", 1)[1].isdigit():
+                me = self._user_only(write=True)
+                if me is None:
+                    return
+                pid = int(path.rsplit("/", 1)[1])
+
+                def forget():
+                    acc.push_delete(me[0]["id"], pid)
+                    return self._json(200, {"ok": True})
+                return self._accounts(forget)
             if path.startswith("/api/laps/"):
                 who = self._who(write=True)
                 if who is None:
@@ -872,8 +934,12 @@ def main():
         shown = secrets.token_urlsafe(8)
         teams.accounts.ensure_first_team(shown)
     teams.hub(1)                                 # load team 1 now
+    mailer, pusher = Mailer.from_env(), Pusher.create(os.path.join(args.data, "vapid.pem"))
+    teams.notifier = Notifier(teams, mailer, pusher).start()
     srv = serve(teams, port=args.port)
     print(f"team hub running on port {args.port}: http://localhost:{args.port}/ (teammates: this PC's Tailscale/LAN address)")
+    print(f"  notifications: email {'through ' + mailer.host if mailer else 'off (no TEAMDASH_SMTP_*)'}, "
+          f"web push {'on' if pusher else 'off (no cryptography: uv run --group hub hub.py)'}")
     if teams.accounts.needs_setup():
         print(f"  set up: open the dashboard and enter the team key {shown} with your name and a password;")
         print("  that account owns team 1 and is the hub's admin. Then invite your teammates from it.")

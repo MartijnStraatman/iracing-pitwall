@@ -155,6 +155,14 @@ do when something breaks) is in [`RACE_DAY.md`](RACE_DAY.md).
      his key with him. The team key keeps working for every agent.
    - **More teams** on the same hub: the admin adds one under *Teams on this hub* and sends its
      owner the link. Every team sees only its own sessions, laps, fuel data and agents.
+   - **Notifications**: under *Notifications* on the same page, tick what you want to hear
+     about, by email and/or push: a session starts, someone gets in the car, a pit stop is done,
+     box this lap, the driving PC goes quiet, a drive report when a driver gets out, a session
+     report at the end. Enter your email address, and your name as it shows in iRacing (then
+     you aren't told when you get in the car yourself). *Turn on notifications on this device*
+     on every phone or PC that should get push; on an iPhone or iPad first Share → *Add to Home
+     Screen*, then open teamdash from the Home Screen and turn them on there. *Send me a test*
+     shows that it works.
 4. **Fuel data** - open the *Fuel data* tab, pick the **track** and the **car** from the lists
    (iRacing's own names; type a few letters, e.g. `spa` or `296`), enter the car's **fuel per
    lap** from its VRS datapack for that track, and *Add*. The tank goes with the car and counts
@@ -315,6 +323,13 @@ data. It prints how good the predictions were.
 | `--margin` | 1.0 | extra laps of fuel on the last stop |
 | `--pit-loss` | 55 | seconds a stop costs, until your first stop is measured |
 
+Email goes out only when the hub has a mail account, from the environment: `TEAMDASH_SMTP_HOST`,
+`TEAMDASH_SMTP_PORT` (587, STARTTLS), `TEAMDASH_SMTP_USER`, `TEAMDASH_SMTP_PASSWORD` (for Gmail
+an app password) and optionally `TEAMDASH_MAIL_FROM` (default `teamdash <user>`). Web push needs
+the `cryptography` package (`uv run --group hub hub.py`; it's in the image) and the hub's HTTPS
+address (a browser allows push only there, and on localhost); its key is made once in
+`<data>/vapid.pem`. The hub prints at start which of the two are on.
+
 ## Notes and limits
 
 - Not yet tested in a live iRacing team session. The driver check compares your iRacing user
@@ -332,13 +347,15 @@ data. It prints how good the predictions were.
 
 ```
 uv sync
-uv run python -m unittest discover -s tests -v
+uv run --group hub python -m unittest discover -s tests -v
 ```
 The tests run a simulated 3-hour team race through the real agents and hub and check laps,
 fuel, pit stops, the fuel plan, the team key, restarts, a driver's PC dropping out and the
 HTTP path. For the opponents' predictor they check that the hub stores exactly what
 pitpredict's model logs, the report's numbers, two agents and switching between them, fuel
-data edited during the race, and the endpoints. `CLAUDE.md` has the design notes for working
+data edited during the race, and the endpoints. For the notifications: every event of the
+simulated race once and in order, nothing twice after a restart, who gets what, and web push's
+encryption against the example in its standard (RFC 8291). `CLAUDE.md` has the design notes for working
 on the code with Claude Code.
 
 ## Files
@@ -347,6 +364,9 @@ on the code with Claude Code.
 |---|---|
 | `agent.py` | runs next to iRacing on every teammate's PC |
 | `hub.py` | collects, saves, serves the dashboard |
+| `accounts.py` | on the hub: users, teams, invites, agent keys, notification settings |
+| `notify.py` | on the hub: the team's events, sent by email and web push |
+| `static/` | the dashboard's service worker (push), app manifest and icons |
 | `teamcore.py` | merges the agents' data: laps, stints, stops, fuel plan |
 | `pitcore.py` | pitpredict's model of the opponents' fuel and stops |
 | `fieldwatch.py` | runs that model in the agent and sends its results |
@@ -358,6 +378,7 @@ on the code with Claude Code.
 | `dashboard.html` | the dashboard page |
 | `simulate_team.py` | fake team race for testing |
 | `simulate_field.py` | pitpredict's fake multiclass race for testing the predictor |
+| `Dockerfile`, `.github/workflows/image.yml` | the hub's image, built for every commit on main |
 | `kustomization.yaml`, `k8s/` | run the hub on Kubernetes (`k8s/README.md`) |
 | `tests/` | simulation-based tests |
 | `CLAUDE.md` | design notes for Claude Code |

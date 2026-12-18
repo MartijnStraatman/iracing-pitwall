@@ -76,6 +76,9 @@ class ImageFiles(unittest.TestCase):
                         todo.append(mod + ".py")
         for d in re.findall(r"(\w+)/", " ".join(files)):
             self.assertTrue(os.path.isdir(os.path.join(root, d)), d)
+        self.assertIn("static/", files)
+        for name, _ in hubmod.STATIC.values():      # what the hub serves from it is there
+            self.assertTrue(os.path.isfile(os.path.join(root, "static", name)), name)
 
 
 class IracingMap(unittest.TestCase):

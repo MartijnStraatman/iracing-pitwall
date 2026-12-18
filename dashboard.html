@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer"><!-- iRacing's maps and logos: not told the hub's address -->
+<meta name="theme-color" content="#121211">
+<link rel="manifest" href="/manifest.webmanifest"><!-- an app on the Home Screen: web push on an iPhone -->
+<link rel="apple-touch-icon" href="/icon-192.png">
 <title>Team dashboard</title>
 <style>
 :root{color-scheme:light;--surface-0:#f4f3f0;--surface-1:#fcfcfb;--text-primary:#0b0b0b;--text-secondary:#52514e;
@@ -157,6 +160,9 @@ button.primary:disabled{opacity:.5;cursor:default}
 .acct form{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0}
 .acct h3{margin:0 0 6px}
 .card.acct{margin-bottom:10px}
+.acct td.c{text-align:center;width:64px}
+.acct td.c input{width:18px;height:18px;margin:0}
+.acct .note{font-size:13px;margin:6px 0}
 .top .sub a{color:inherit}
 /* Race tab: the map beside the leaderboard on a wide screen, above it otherwise; the board's
    columns go by the card's own width (.c9 hidden <= 900 px, .c7 <= 720, .c5 <= 560, .c5s only then).
@@ -2703,18 +2709,20 @@ async function saveSettings(){
 
 // ---- Team and account (under Sessions): you, your agent keys, the team's members, invites and keys,
 // and for the hub's admin every team. A new key or link is shown once (acctShown): only its hash is kept.
-let acctData = null, acctTeams = null, acctShown = null;
+let acctData = null, acctTeams = null, acctShown = null, notifyData = null;
 async function loadAccount(force){
   const f = document.activeElement;
   if (!force && acctData && f && app.contains(f) && f.matches("input,select")) return;     // typing
-  let d, teams = null;
+  let d, teams = null, nd = null;
   try {
     const r = await api("/api/team", {}, 8000);
     d = await r.json();
     if (!r.ok) { app.innerHTML = `<div class="banner">${esc(d.error || `The hub answered ${r.status}.`)}</div>`; return; }
+    const rn = await api("/api/notify", {}, 8000);
+    if (rn.ok) nd = await rn.json();
     if (ME.user.admin) teams = (await (await api("/api/admin/teams", {}, 8000)).json()).teams;
   } catch (e) { if (offline(e) && acctData) renderAccount(); return; }
-  acctData = d; acctTeams = teams;
+  acctData = d; acctTeams = teams; notifyData = nd;
   const t = ME.teams.find(x => x.id === d.team.id);
   if (t && (t.role !== d.team.role || t.name !== d.team.name)) { Object.assign(t, d.team); setMe(ME); }
   renderAccount();
@@ -2738,6 +2746,7 @@ function renderAccount(){
       <button class="primary">Change</button> <span class="bad msg"></span></form>
       <p class="muted">Logs you out everywhere else.</p></details>
     <p><button class="linkbtn" id="logout">Log out</button></p></div>`;
+  if (notifyData) h += notifyCard(notifyData, t);
 
   // whose key it is (under its name) in the team's list only; the hub's key shows no letters (it may be short)
   const mine = d.keys.filter(k => k.mine), keyRows = (keys, whose) => keys.map(k => `<tr><td class="l">${esc(k.label)}${whose && !k.hub ? `<div class="sub">${esc(k.user_name || "the whole team")}</div>` : ""}</td>
@@ -2810,8 +2819,103 @@ function renderAccount(){
     if (r) showSecret(`The owner's link for ${name}`, `${location.origin}/#invite=${r.token}`,
                       "Send it to the team's first owner: it makes their account (or adds the one they have) as the owner. It works once, for 7 days.");
   });
+  bind("nprof", async m => {
+    if (await acctDo("/api/notify", "POST", {email: val("nemail"), iracing: val("niracing"), url: location.origin}, m)) {
+      toast("Saved."); loadAccount(true);
+    }
+  });
   const sel = document.getElementById("acteam");
   if (sel) sel.onchange = () => switchTeam(sel.value);
+}
+
+// ---- Notifications (account page): what this user gets in the shown team, by email and web push
+const PUSH_ID = "teamdash.pushid";             // the hub's id of this browser's push subscription
+function notifyCard(n, t){
+  const p = n.profile, mine = localStorage.getItem(PUSH_ID), when = s => s ? atText(s) : "–";
+  const box = (k, ch) => `<td class="c"><input type="checkbox" data-ev="${k}" data-ch="${ch}" aria-label="${esc(k)} by ${ch}"
+      ${(n.subs[k] || []).includes(ch) ? "checked" : ""} ${ch === "push" && !n.push_key ? "disabled" : ""}></td>`;
+  const rows = n.events.map(e => `<tr><td class="l">${esc(e.label)}<div class="sub">${esc(e.about)}</div></td>${box(e.kind, "email")}${box(e.kind, "push")}</tr>`).join("");
+  const here = n.devices.some(d => String(d.id) === mine);
+  const devs = n.devices.map(d => `<tr><td class="l">${esc(d.label)}${String(d.id) === mine ? ` <span class="muted">(this one)</span>` : ""}
+      <div class="sub">since ${esc(when(d.created))}</div></td><td>${d.used ? when(d.used) : "not yet"}</td>
+      <td><button class="linkbtn" data-act="delpush" data-id="${d.id}">Remove</button></td></tr>`).join("");
+  const wants = ch => Object.values(n.subs).some(c => c.includes(ch));
+  const notes = [!n.mail ? "Email is off on this hub for now: it has no mail account yet. What you tick goes out once it has." : "",
+                 !n.push_key ? "Web push is off on this hub." : "",
+                 n.mail && wants("email") && !p.email ? "Enter your email address to get the ones you ticked by email." : "",
+                 n.push_key && wants("push") && !n.devices.length ? "Turn on notifications on a device to get the ones you ticked by push." : ""].filter(Boolean);
+  const recent = (n.recent || []).slice(0, 8).map(e => `<tr><td class="l">${esc(e.title)}<div class="sub">${esc(e.short)}</div></td>
+      <td>${esc(when(e.t))}</td><td class="np">${e.sent ? `${e.sent.email || 0} / ${e.sent.push || 0}` : "–"}</td></tr>`).join("");
+  return `<div class="card acct" id="notify"><h3>Notifications in ${esc(t.name)}</h3>
+    <p class="muted">Tick what you want to hear about, and how. Every change is saved at once.</p>
+    <table class="ov tight"><tr><th class="l">When</th><th>Email</th><th>Push</th></tr>${rows}</table>
+    ${notes.map(x => `<p class="note bad">${esc(x)}</p>`).join("")}
+    <form id="nprof"><input class="txt" id="nemail" type="email" autocomplete="email" placeholder="your email address" value="${esc(p.email || "")}" maxlength="200">
+      <input class="txt" id="niracing" placeholder="your name in iRacing" value="${esc(p.iracing || "")}" maxlength="60">
+      <button class="primary">Save</button> <span class="bad msg"></span></form>
+    <p class="muted">Your name in iRacing, as it shows in the sim: you aren't told when you get in the car yourself.</p>
+    ${n.push_key ? `<h3 style="margin-top:14px">Push on your devices</h3>
+    ${devs ? `<table class="ov tight"><tr><th class="l">Device</th><th>Last sent</th><th></th></tr>${devs}</table>` : ""}
+    <p>${here ? `<button class="btn" data-act="pushoff">Turn off on this device</button>`
+              : `<button class="primary" data-act="pushon">Turn on notifications on this device</button>`} <span class="bad msg" id="pushmsg"></span></p>
+    <p class="muted">On an iPhone or iPad: Share, then <i>Add to Home Screen</i>; open teamdash from the Home Screen and turn them on there.</p>` : ""}
+    <p>${n.mail ? `<button class="linkbtn" data-act="ntest" data-ch="email">Send me a test email</button>` : ""}
+       ${n.mail && n.push_key ? " · " : ""}${n.push_key ? `<button class="linkbtn" data-act="ntest" data-ch="push">Send me a test push</button>` : ""}</p>
+    ${recent ? `<h3 style="margin-top:14px">Lately in ${esc(t.name)}</h3>
+    <table class="ov tight"><tr><th class="l">What</th><th>When</th><th class="np">Sent by email / push</th></tr>${recent}</table>` : ""}</div>`;
+}
+function deviceName(){
+  const u = navigator.userAgent;
+  const b = /Edg\//.test(u) ? "Edge" : /Firefox\//.test(u) ? "Firefox" : /Chrome\//.test(u) ? "Chrome" : /Safari\//.test(u) ? "Safari" : "Browser";
+  const os = /iPhone/.test(u) ? "iPhone" : /iPad/.test(u) || (/Macintosh/.test(u) && navigator.maxTouchPoints > 1) ? "iPad"
+           : /Android/.test(u) ? "Android" : /Windows/.test(u) ? "Windows" : /Mac OS X/.test(u) ? "Mac" : /Linux/.test(u) ? "Linux" : "";
+  return os ? `${b} on ${os}` : b;
+}
+function b64key(s){
+  const b = atob((s + "=".repeat((4 - s.length % 4) % 4)).replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(b, c => c.charCodeAt(0));
+}
+async function pushOn(){
+  const msg = $id("pushmsg"), fail = t => { msg.textContent = t; };
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+    const ios = /iPhone|iPad/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+    return fail(ios ? "On an iPhone or iPad this works in teamdash opened from the Home Screen (Share, Add to Home Screen)."
+                    : "This browser can't get web push.");
+  }
+  if (!window.isSecureContext) return fail("Web push needs the hub's HTTPS address.");
+  const perm = await Notification.requestPermission();          // first, while it's still the click
+  if (perm !== "granted") return fail("Notifications are blocked for this site: allow them in the browser's settings.");
+  try {
+    const reg = await navigator.serviceWorker.register("/sw.js");
+    await navigator.serviceWorker.ready;
+    const key = b64key(notifyData.push_key);
+    let sub = await reg.pushManager.getSubscription();
+    const old = sub && sub.options && sub.options.applicationServerKey;
+    if (sub && old && (new Uint8Array(old)).join() !== key.join()) { await sub.unsubscribe(); sub = null; }   // another hub's key
+    if (!sub) sub = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: key});
+    const r = await acctDo("/api/notify/push", "POST", {subscription: sub.toJSON(), label: deviceName()}, msg);
+    if (!r) return;
+    localStorage.setItem(PUSH_ID, String(r.id));
+    toast("Notifications are on for this device.");
+    loadAccount(true);
+  } catch (e) { fail(`Not turned on: ${e.message || e}`); }
+}
+async function pushOff(){
+  const id = localStorage.getItem(PUSH_ID);
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = reg && await reg.pushManager.getSubscription();
+    if (sub) await sub.unsubscribe();
+  } catch (e) { /* the hub forgets it below anyway */ }
+  if (id) await acctDo(`/api/notify/push/${id}`, "DELETE");
+  localStorage.removeItem(PUSH_ID);
+  loadAccount(true);
+}
+async function saveSubs(){
+  const subs = {};
+  app.querySelectorAll("#notify input[data-ev]").forEach(b => { if (b.checked) (subs[b.dataset.ev] = subs[b.dataset.ev] || []).push(b.dataset.ch); });
+  if (await acctDo("/api/notify", "POST", {subs, url: location.origin})) { notifyData.subs = subs; toast("Saved."); }
+  else loadAccount(true);
 }
 function showSecret(title, value, note, more){
   acctShown = {title, value, note, more};
@@ -2850,9 +2954,18 @@ app.addEventListener("click", async e => {
     if (await acctDo(`/api/team/keys/${id}`, "DELETE")) loadAccount(true);
   } else if (a.dataset.act === "delinv") {
     if (await acctDo(`/api/team/invites/${id}`, "DELETE")) loadAccount(true);
+  } else if (a.dataset.act === "pushon") { a.disabled = true; try { await pushOn(); } finally { a.disabled = false; } }
+  else if (a.dataset.act === "pushoff") { await pushOff(); }
+  else if (a.dataset.act === "delpush") {
+    if (id === localStorage.getItem(PUSH_ID)) return pushOff();
+    if (await acctDo(`/api/notify/push/${id}`, "DELETE")) loadAccount(true);
+  } else if (a.dataset.act === "ntest") {
+    const r = await acctDo("/api/notify/test", "POST", {channel: a.dataset.ch});
+    if (r) toast(a.dataset.ch === "email" ? "Sent: look in your mailbox (and its spam folder)." : "Sent: it should show in a few seconds.");
   }
 });
 app.addEventListener("change", async e => {
+  if (tab === "account" && e.target.matches("#notify input[data-ev]")) return saveSubs();
   const s = e.target.closest("select[data-act=role]");
   if (!s) return;
   if (await acctDo(`/api/team/members/${s.dataset.id}`, "POST", {role: s.value})) loadAccount(true);
