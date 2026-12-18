@@ -45,6 +45,16 @@ uv sync
 ```
 Without uv: `pip install pyirsdk` and use `python` instead of `uv run`.
 
+On the Windows PC with iRacing, `start-agent.ps1` starts the agent for you. Once, in a
+PowerShell window in the repo folder:
+```
+powershell -ExecutionPolicy Bypass -File .\start-agent.ps1 -Shortcut
+```
+It asks for the hub's address, your agent key and your name (kept in
+`%APPDATA%\teamdash\agent.json`, outside the repo) and puts a *teamdash agent* shortcut on the
+desktop. Before each race, double-click it: it runs `git pull`, checks that the hub answers and
+starts the agent. `-Setup` enters the settings again (e.g. a new key).
+
 ## Connect your PCs
 
 Our team's hub runs on the home-lab cluster, reached through Tailscale at
@@ -129,14 +139,16 @@ do when something breaks) is in [`RACE_DAY.md`](RACE_DAY.md).
    ```
    Pick any key and give it to your teammates; it keeps strangers out. Use the same key when
    you restart the hub. Its address is then `http://<that PC's address>:8765`.
-2. **Agent** - on every teammate's PC. First `git pull` in the repo folder, then:
+2. **Agent** - on every teammate's PC: double-click the *teamdash agent* shortcut
+   (`start-agent.ps1`, see *Install*), which pulls first. By hand: `git pull` in the repo
+   folder, then:
    ```
    uv run agent.py --hub https://teamdash-hub.<tailnet>.ts.net --key <team key> --name Jim
    ```
    It prints `you are DRIVING - sending the car's fuel data` or `you are crew ...` and
    switches by itself at every driver swap. Starting late is fine. If it prints
-   `!! this agent (...) is not the version the hub runs`, stop it (Ctrl+C), `git pull` and start
-   it again; until then the dashboard shows that PC as *old agent*.
+   `!! this agent (...) is not the version the hub runs`, stop it (Ctrl+C) and start it again
+   with the shortcut (by hand: `git pull` first); until then the dashboard shows that PC as *old agent*.
 3. **Dashboard** - open `https://teamdash-hub.<tailnet>.ts.net` in any browser, a phone too
    (with Tailscale on it), and log in with your name and password. The browser stays logged in
    (until you press *Log out*, change your password, or don't open it for 180 days), so bookmark

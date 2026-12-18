@@ -4,7 +4,8 @@ For everyone in the team, drivers and crew. The hub runs on our home-lab server;
 the agent on your PC and open the dashboard.
 
 - Hub: `https://teamdash-hub.<tailnet>.ts.net` (the full name and the team key are in the team chat)
-- Agent, in the `iracing-pitwall` folder:
+- Agent: the *teamdash agent* shortcut on your desktop (`start-agent.ps1`: `git pull`, then the
+  agent with your settings). By hand, in the `iracing-pitwall` folder:
   ```
   uv run agent.py --hub https://teamdash-hub.<tailnet>.ts.net --key <team key> --name <your name>
   ```
@@ -22,13 +23,15 @@ Never post the team key anywhere public.
       gets in the car* and *Drive report*), enter your iRacing name, turn push on for your phone
       (iPhone: Share → *Add to Home Screen* first, then from the Home Screen) and send a test.
 - [ ] [uv](https://docs.astral.sh/uv/) installed, this repo cloned, `uv sync` done in its folder.
+- [ ] In that folder, once: `powershell -ExecutionPolicy Bypass -File .\start-agent.ps1 -Shortcut`
+      (the hub's address, your agent key and your name; a *teamdash agent* shortcut on the desktop).
 - [ ] On your phone: Tailscale signed in with the same account, the dashboard opens.
 
 ## Rehearsal (the days before, about 30 minutes, at least two of us)
 
 Join a team practice session together, everyone with the agent running.
 
-- [ ] `git pull`, then start the agent. Its window says `you are DRIVING ...` on the driver's PC
+- [ ] Start the agent (the shortcut pulls first). Its window says `you are DRIVING ...` on the driver's PC
       and `you are crew ...` on the others. No line starting with `!! this agent`.
 - [ ] Team car tab: a chip per PC, "· driving" for the driver and "· watching" for the others;
       none says "old agent".
@@ -64,9 +67,10 @@ Join a team practice session together, everyone with the agent running.
 ## 30 minutes before the start
 
 - [ ] Tailscale connected.
-- [ ] `git pull`, then start the agent. Leave its window open for the whole race (minimised is fine).
+- [ ] Double-click *teamdash agent* (it runs `git pull` first). Leave its window open for the
+      whole race (minimised is fine).
 - [ ] The agent says `!! this agent ... is not the version the hub runs`? Stop it (Ctrl+C),
-      `git pull`, start it again.
+      close the window and double-click the shortcut again.
 - [ ] Join the session in iRacing (before or after starting the agent, both work).
 - [ ] Agree who is crew chief (never the driver). They join as spotter and click
       *Become Crew Chief* in the black box.
