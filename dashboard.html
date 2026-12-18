@@ -934,6 +934,28 @@ function raceColors(rows){
   }
   for (const r of rows) if ((r.color || "") in map) r.color = map[r.color || ""];
 }
+// the leader and the car right behind us, as the board lists them (in our class while it shows our class),
+// get colours of their own on the map: the first of each list that's far from every class colour
+const RACE_MARK = {lead: ["#ffd400", "#b45cff", "#00c8ff", "#5ce65c"], behind: ["#ff2d55", "#ff4fd8", "#2f7bff", "#00e5c8"]};
+function raceMarks(rows, cls){
+  const shown = cls ? rows.filter(r => r.cls === cls) : rows, placed = r => r && (cls ? r.cpos : r.pos) > 0;
+  const iUs = shown.findIndex(r => r.us);
+  const lead = placed(shown[0]) ? shown[0] : null, behind = iUs >= 0 && placed(shown[iUs + 1]) ? shown[iUs + 1] : null;
+  const used = [...new Set(rows.map(r => r.color).filter(Boolean))].map(rgbOf).filter(Boolean);
+  const pick = list => {
+    let best = list[0], far = -1;
+    for (const c of list) {
+      const v = rgbOf(c), dist = Math.min(1e9, ...used.map(u => Math.hypot(u[0] - v[0], u[1] - v[1], u[2] - v[2])));
+      if (dist > 120) return c;
+      if (dist > far) { far = dist; best = c; }
+    }
+    return best;
+  };
+  const leadC = pick(RACE_MARK.lead);
+  used.push(rgbOf(leadC));
+  return {lead, behind, leadC, behindC: pick(RACE_MARK.behind)};
+}
+const markColor = (r, mk) => r === mk.lead ? mk.leadC : r === mk.behind ? mk.behindC : r.color;     // on the board and the map alike
 function raceRows(d){
   const rows = d.rows || [], us = rows.find(r => r.us);
   raceColors(rows);
@@ -952,7 +974,7 @@ function renderRace(d){
     bindRace();
   }
   const m = d.meta || {}, r = d.race || {}, f = raceFresh(d), frozen = f.state === "frozen", race = isRace(d);
-  const {rows, classes, cls, shown} = raceRows(d), lead = rows[0];
+  const {rows, classes, cls, shown} = raceRows(d), lead = rows[0], mk = raceMarks(rows, cls);
   // ---- header
   let h = archDiv(!!archived && d.session === archived.key);
   if ((d.sessions || []).length > 1)
@@ -978,7 +1000,7 @@ function renderRace(d){
     const p = cls ? x.cpos : x.pos, sub = [x.driver && x.driver !== x.team ? x.driver : null, x.car].filter(Boolean).join(" · ");
     const pit = x.in_stall ? ` <span class="tag">in pit stall</span>` : x.on_pit ? ` <span class="tag">pit lane</span>` : "";
     return `<tr data-i="${x.idx}" class="${x.us ? "us" : ""}${sel === x.idx ? " sel" : ""}"><td>${p > 0 ? p : "–"}</td>
-      <td class="l"><div class="carc"><span class="dot" style="background:${esc(x.color || "var(--text-muted)")}"></span><span>${logoImg(x.logo)}#${esc(x.num ?? "?")} ${esc(x.team || "")}${x.us ? " (us)" : ""}${pit}</span></div>
+      <td class="l"><div class="carc"><span class="dot" style="background:${esc(markColor(x, mk) || "var(--text-muted)")}"></span><span>${logoImg(x.logo)}#${esc(x.num ?? "?")} ${esc(x.team || "")}${x.us ? " (us)" : ""}${pit}</span></div>
         <div class="sub">${esc(sub)}<span class="c5s"> · ${plural(x.stops, "stop")}</span></div></td>
       <td>${gapTxt(cls ? x.cgap : x.gap, i === 0)}</td><td class="c9">${i ? gapTxt(cls ? x.cint : x.int, false) : ""}</td>
       <td class="c5">${lapTime(x.last)}</td><td>${x.best === fastest ? `<b>${lapTime(x.best)}</b>` : lapTime(x.best)}${x.avg ? `<div class="sub c5s nw">avg ${lapTime(x.avg)}</div>` : ""}</td>
@@ -993,9 +1015,9 @@ function renderRace(d){
   board.innerHTML = b;
   board.classList.toggle("frozen", frozen);
   // ---- map
-  raceMapDraw(d, rows, cls, f);
+  raceMapDraw(d, rows, cls, f, mk);
 }
-function raceMapDraw(d, rows, cls, f){
+function raceMapDraw(d, rows, cls, f, mk){
   const host = document.getElementById("rmapc");
   host.classList.toggle("frozen", f.state === "frozen");
   const tm = d.map && raceMap.key === `${d.map.track_path}|${d.map.version}` ? raceMap.data : null;
@@ -1052,7 +1074,7 @@ function raceMapDraw(d, rows, cls, f){
     }
     o.base = r.prog; o.t0 = t0;
     o.v = !live || r.in_stall ? 0 : (r.on_pit ? 0.4 : 1) / (r.lap_s || pace || 1e9);
-    const color = esc(r.color || "var(--text-muted)"), pit = r.on_pit || r.in_stall;
+    const color = esc(markColor(r, mk) || "var(--text-muted)"), pit = r.on_pit || r.in_stall;
     const sig = [color, pit, r.us, r.num].join("|");
     if (sig !== o.sig) {
       o.sig = sig;
@@ -1066,11 +1088,15 @@ function raceMapDraw(d, rows, cls, f){
     o.row = r;
   }
   for (const k of Object.keys(raceDots)) if (!seen.has(k)) { raceDots[k].el.remove(); delete raceDots[k]; }
-  const us = Object.values(raceDots).find(o => o.row.us);
-  if (us && g.lastChild !== us.el) g.appendChild(us.el);           // our car on top
+  const top = [mk.lead, mk.behind].filter(r => r && !r.us), usRow = rows.find(r => r.us);
+  if (usRow) top.push(usRow);
+  const els = top.map(r => raceDots[r.idx]).filter(Boolean).map(o => o.el), tail = [...g.children].slice(-els.length);
+  if (els.some((el, i) => tail[i] !== el)) for (const el of els) g.appendChild(el);   // the marked cars on top, ours above all
   // ---- legend
   const classes = [...new Map(rows.filter(r => r.cls).map(r => [r.cls, r.color])).entries()];
+  const race = isRace(d), leadTxt = race ? (cls ? "class leader" : "leader") : (cls ? "fastest in class" : "fastest");
   document.getElementById("rlegend").innerHTML = `<div class="legend" style="margin-top:8px">${classes.length > 1 ? classes.map(([c, col]) => `<span><i style="background:${esc(col || "var(--text-muted)")}"></i>${esc(c)}</span>`).join("") : ""}
+      ${mk.lead ? `<span><i style="background:${mk.leadC}"></i>${leadTxt}</span>` : ""}${mk.behind ? `<span><i style="background:${mk.behindC}"></i>behind us</span>` : ""}
       <span><i style="background:var(--surface-1);border:2px solid var(--text-muted);box-sizing:border-box"></i>in the pit lane</span>
       <span><svg width="14" height="12"><line x1="7" y1="1" x2="7" y2="11" stroke="${raceGeom.bitmap ? "#d82520" : "var(--text-primary)"}" stroke-width="3"/></svg>start/finish</span>${raceSzBtn()}</div>
     <p class="note">Hover a car (tap on a phone) for its team, drivers and pit stops. ${raceGeom.bitmap ? `Map: iRacing's; the cars are placed by ${tm.by ? esc(tm.by) + "'s" : "our driver's"} lap.`
