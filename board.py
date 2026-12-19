@@ -13,6 +13,7 @@ import statistics
 GREEN_FACTOR = 1.07        # a green lap: no pit lane, caution or lap 1, and <= 1.07x a quick lap (as teamcore)
 OLAP_FIELDS = ("idx", "lap", "time", "driver", "pit", "stall", "caution", "vmax", "full")
 MAX_POINTS = 5000
+BOARD_KEEP_S = 3.0          # the positions come from one agent while its board is this fresh (set_pos)
 
 # makes of more than one word ("Aston Martin Vantage GT3 EVO" -> Aston Martin); else the first word
 TWO_WORD_MAKES = {"aston martin": "Aston Martin", "alfa romeo": "Alfa Romeo", "global mazda": "Mazda",
@@ -53,8 +54,8 @@ def _ok(v):
 
 
 class Board:
-    """One session: the line-up (who drives which car), the newest positions from any agent (by
-    session time, so two PCs don't flap) and every car's laps (`olap`, one record per car and lap,
+    """One session: the line-up (who drives which car), the newest positions from one agent at a
+    time (set_pos, so two PCs don't flap) and every car's laps (`olap`, one record per car and lap,
     merged from all agents)."""
 
     def __init__(self):
@@ -63,6 +64,7 @@ class Board:
         self.pos = None             # the newest positions as an agent sent them (arrays by "idx")
         self.pos_t = -1e9
         self.pos_wall = 0.0
+        self.pos_from = None        # the agent whose board this is (set_pos)
         self.laps = {}              # idx -> {lap: olap record}
         self.seen = {}              # idx -> drivers seen in that car, in order
 
@@ -80,10 +82,18 @@ class Board:
             self._saw(idx, c.get("driver"))
         return True
 
-    def set_pos(self, b, t, wall):
-        if not isinstance(b, dict) or not isinstance(b.get("idx"), list) or t < self.pos_t - 0.25:
+    def set_pos(self, b, t, wall, source=None):
+        """The newest positions, from one agent at a time: kept while its board is fresh (< BOARD_KEEP_S
+        on the hub's clock). Each PC's sim places the other cars a little differently, and the two
+        PCs' session times differ a little: taking both, the dots went back and forth (Monza
+        2026-12-19)."""
+        if not isinstance(b, dict) or not isinstance(b.get("idx"), list):
             return False
-        self.pos, self.pos_t, self.pos_wall = b, t, wall
+        if source != self.pos_from and self.pos_from is not None and wall - self.pos_wall < BOARD_KEEP_S:
+            return False
+        if source == self.pos_from and t < self.pos_t - 0.25:
+            return False
+        self.pos, self.pos_t, self.pos_wall, self.pos_from = b, t, wall, source
         return True
 
     def add_lap(self, m):

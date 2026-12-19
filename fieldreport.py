@@ -16,8 +16,9 @@ KIND_NOTE = {
     "fuel": "refuelling stop - what the fuel model predicts",
     "final": "fuel to the finish - timing is strategy, judge the window",
     "early": "stopped with lots of fuel left - strategy or damage",
-    "short": "penalty / splash / quick fix - not predictable from fuel",
+    "short": "splash / quick fix / stop-and-go - not predictable from fuel",
     "incident": "opening laps or long repair - not predictable",
+    "penalty": "served a black flag - not predictable from fuel",
 }
 
 
@@ -83,6 +84,13 @@ def report_data(events, team_fuel=None):
         return f"#{c.get('number', ci)} {who}".strip()
 
     fuel_rows = _scored(rows)
+    # on wet tyres in a session declared wet (fuel/lap x wet_fuel_factor) vs the rest; fuel and
+    # final stops (the rain race in the simulator: every wet stop was the last)
+    cond = [r for r in rows if r["err"] is not None and not r["stop_caution"] and r.get("kind", "fuel") in ("fuel", "final")]
+    conditions = None
+    if any(r.get("wet") for r in cond):
+        conditions = [{"name": name, **_stats([r["err"] for r in cond if bool(r.get("wet")) == wet])}
+                      for name, wet in (("dry", False), ("wet", True))]
     horizon = [{"name": name, **_stats([r["err"] for r in fuel_rows if bucket_of(r["horizon"]) == name])}
                for _, _, name in HORIZON_BUCKETS]
     kinds = [{"kind": k, "label": lab, "note": KIND_NOTE[k], "stops": sum(1 for x in stops if x.get("kind") == k),
@@ -122,7 +130,7 @@ def report_data(events, team_fuel=None):
                   "stall_s": s.get("stall_s"), "lane_s": s.get("lane_s"), "fuel_before": s.get("fuel_before_est"),
                   "fuel_added": s.get("fuel_added_est"), "full": s.get("full"),
                   "fuel_after_true": s.get("fuel_after_true"), "kind": s.get("kind"), "caution": s.get("caution"),
-                  "eval": s.get("eval", {})} for s in stops]
+                  "penalty": bool(s.get("penalty")), "eval": s.get("eval", {})} for s in stops]
 
     # per car: how its prediction moved (x = lap it was made on, y = lap it predicted)
     spans = _caution_spans(cautions, end)
@@ -169,6 +177,7 @@ def report_data(events, team_fuel=None):
             "subsession_id": meta.get("subsession_id"), "config": meta.get("config", {}),
             "counts": {"cars": len(cars), "stops": len(stops), "preds": len(preds)},
             "summary": summ, "final": summarize(rows, ("final",)), "kinds": kinds, "learning": learning,
+            "conditions": conditions,
             "horizon": horizon, "cars": car_rows, "stops": stop_rows, "history": history,
             "fuel_check": fuel_check, "race_over": end is not None or any(e.get("type") == "checkered" for e in events),
             "warnings": [e["msg"] for e in events if e.get("type") == "warning"]}

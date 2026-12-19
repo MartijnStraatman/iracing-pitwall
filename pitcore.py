@@ -19,6 +19,13 @@ estimated fuel drops below the reserve. The earliest sensible stop is
 the first pass after which a full tank (plus any further stops) still reaches
 the finish. Every prediction is logged, and when the car actually stops,
 every prediction made during that stint is scored.
+
+Rain: the VRS numbers are dry. In a session declared wet, a car on wet tyres
+burns wet_fuel_factor x its VRS fuel/lap (0.95 by default; measured on your own
+car where it can be: teamdash's hub sends it). What a car's stints teach is
+measured against that base, and starts again when it changes tyres between
+wets and slicks. A stop served for a black flag (CarIdxSessionFlags) is a
+penalty: nothing is learned from it and it isn't scored.
 """
 from __future__ import annotations
 
@@ -36,6 +43,8 @@ SURF_ON_TRACK = 3
 
 FLAG_CAUTION = 0x4000
 FLAG_CAUTION_WAVING = 0x8000
+FLAG_BLACK = 0x010000              # per car (CarIdxSessionFlags): a penalty to serve in the pits
+PENALTY_SEEN_S = 120.0             # a black flag this recent at pit entry: the visit serves it
 
 STATE_RACING = 4
 STATE_CHECKERED = 5
@@ -67,7 +76,11 @@ DEFAULTS = {
     "learn_weight": 0.5,           # how much one measured stint moves the fuel/lap
     "learn_clamp": 0.12,           # never move fuel/lap more than +-12% from the VRS value
     "learn_threshold": 0.03,       # use a car's measured fuel/lap only when it is >3% off VRS
+    "wet_fuel_factor": 0.95,       # fuel/lap on wet tyres in a session declared wet, x the (dry) VRS value.
+                                   # Wet Monza 2026-12-19: the field ~0.88 while it rained, ~1.0 drying
 }
+LEARN_UP_MAX = 0.25                # a car "using" this much more than its base is a misread stop, not fuel
+LEARN_UP_LAPS = 2.0                # learn upwards from a stint only if it came in with <= this many laps left
 
 
 # ---------------------------------------------------------------------------
@@ -91,6 +104,16 @@ def norm_pct(v):
     if p is None:
         return None
     return p / 100.0 if p > 1.0001 else p
+
+
+def black_flag(flags, i):
+    """Car i has a black flag (a penalty to serve). Flags are unsigned bits (pyirsdk reads them
+    so): anything else (a missing car, a sim that doesn't send them) is none."""
+    try:
+        f = flags[i]
+    except (IndexError, TypeError):
+        return False
+    return isinstance(f, int) and f > 0 and bool(f & FLAG_BLACK)
 
 
 def snap_down(x, pct):
@@ -177,6 +200,9 @@ class Snapshot:
     tire_compound: list
     player_idx: int | None
     player_fuel: float | None
+    car_flags: list = field(default_factory=list)   # CarIdxSessionFlags (black: a penalty); [] if not sent
+    declared_wet: bool | None = None                 # WeatherDeclaredWet: wet tyres allowed
+    track_wetness: int | None = None                 # TrackWetness: 1 dry .. 7 extremely wet (0 unknown)
 
 
 def _get(ir, key, default=None):
@@ -209,6 +235,9 @@ def read_snapshot(ir) -> Snapshot | None:
         tire_compound=list(_get(ir, "CarIdxTireCompound", [-1] * n)),
         player_idx=_get(ir, "PlayerCarIdx"),
         player_fuel=_get(ir, "FuelLevel"),
+        car_flags=list(_get(ir, "CarIdxSessionFlags", [])),
+        declared_wet=None if _get(ir, "WeatherDeclaredWet") is None else bool(_get(ir, "WeatherDeclaredWet")),
+        track_wetness=None if _get(ir, "TrackWetness") is None else int(_get(ir, "TrackWetness")),
     )
 
 
@@ -271,6 +300,12 @@ class CarState:
     cfg_key: str | None = None
     fpl: float | None = None        # litres per green lap (VRS, adjusted by learning)
     fpl_cfg: float | None = None    # the VRS value from the config
+    fpl_base: float | None = None   # what learning starts from: VRS, x wet_fuel_factor on wets in the wet
+    learned: bool = False           # fpl was learned from this car's stints (else it is fpl_base)
+    wet: bool = False               # on wet tyres in a session declared wet
+    compound: int = -1              # CarIdxTireCompound now
+    black_t: float | None = None    # session time a black flag was last seen on this car
+    penalty: bool = False           # this pit visit serves a black flag
     tank_raw: float | None = None   # physical tank size (L)
     max_fuel_pct: float | None = None  # BoP fuel limit for this event (fraction)
     tank_source: str = ""           # config | iracing (your own car model) | override (usable_l)
@@ -309,7 +344,9 @@ class CarState:
         return self.fuel_base - self.fuel_used
 
     def avg_lap(self):
-        valid = [lt for lt, ok in self.lap_times if ok]
+        """Median of the last 5 green laps within 7% of the quickest of the last 8: when rain
+        comes, the wet laps count after a few laps (the best of the whole race never let them)."""
+        valid = [lt for lt, ok in self.lap_times if ok][-8:]
         if not valid:
             return None
         best = min(valid)
@@ -377,6 +414,8 @@ class Tracker:
         self.last_snapshot = None
         self.unknown_cars = set()
         self.warnings = []
+        self.declared_wet = None         # WeatherDeclaredWet as last seen (None: the sim doesn't send it)
+        self.wetness = None
 
     # ---- session info ---------------------------------------------------
     def set_meta(self, meta: SessionMeta, player_idx=None):
@@ -406,9 +445,10 @@ class Tracker:
                     self.unknown_cars.add(car.car)
                 else:
                     car.cfg_key = key
-                    car.fpl = car.fpl_cfg = parse_num(ccfg.get("fuel_per_lap"))
+                    car.fpl = car.fpl_cfg = car.fpl_base = parse_num(ccfg.get("fuel_per_lap"))
                     car.fill_rate = parse_num(ccfg.get("fill_rate_lps"))
                     self._set_tank(car, d, ccfg, meta, player_idx)
+                    self._conditions(car)
         if first:
             self.log.write({"type": "meta", "track": meta.track, "track_path": meta.track_path,
                             "track_len_m": meta.track_len_m,
@@ -439,10 +479,12 @@ class Tracker:
             fpl = parse_num(ccfg.get("fuel_per_lap"))
             before = (car.cfg_key, car.fpl_cfg, car.tank, car.fill_rate)
             if car.cfg_key is None or fpl != car.fpl_cfg:
-                car.fpl = car.fpl_cfg = fpl
+                car.fpl = car.fpl_cfg = car.fpl_base = fpl
+                car.learned = False
             car.cfg_key = key
             car.fill_rate = parse_num(ccfg.get("fill_rate_lps"))
             self._set_tank(car, d, ccfg, self.meta, player_idx)
+            self._conditions(car)                      # a new wet_fuel_factor (teamdash: measured on our car)
             assumed = self._assume_start_fuel(car)
             if (car.cfg_key, car.fpl_cfg, car.tank, car.fill_rate) != before:
                 self.log.write({"type": "config_change", "t": r3(self.prev_t), "car": idx,
@@ -466,6 +508,34 @@ class Tracker:
         car.fuel_used = car.fuel_used_vrs = max(0.0, car.progress) * car.fpl
         car.stint_full = str(start).lower() == "full"
         return r3(car.fuel_now)
+
+    def wet_factor(self):
+        """Fuel/lap on wet tyres in the wet, relative to the (dry) VRS value."""
+        try:
+            f = float(self.cfg.defaults.get("wet_fuel_factor") or 1.0)
+        except (TypeError, ValueError):
+            return 1.0
+        return f if 0.3 <= f <= 2.0 else 1.0
+
+    def _conditions(self, car: CarState):
+        """A car's base fuel/lap for the conditions it runs in: VRS, x wet_fuel_factor on wet tyres in
+        a session declared wet. A change between wets and slicks drops what it learned (that held for
+        the other tyres); a new factor moves the fuel/lap of a car that hasn't learned one."""
+        if car.fpl_cfg is None:
+            return
+        wet = bool(self.declared_wet) and car.compound >= 1
+        base = round(car.fpl_cfg * self.wet_factor(), 4) if wet else car.fpl_cfg
+        if wet == car.wet and base == car.fpl_base:
+            return
+        old = car.fpl
+        if wet != car.wet:
+            car.learned = False
+        car.wet, car.fpl_base = wet, base
+        if not car.learned:
+            car.fpl = base
+        if car.fpl != old and self.prev_t is not None:
+            self.log.write({"type": "fpl_wet", "t": r3(self.prev_t), "car": car.idx, "wet": wet,
+                            "from": old, "to": car.fpl})
 
     def _set_tank(self, car, d, ccfg, meta, player_idx):
         """Usable fuel = physical tank x this event's BoP fuel limit.
@@ -546,6 +616,15 @@ class Tracker:
         if caution != self.caution and self.race_started:
             self.log.write({"type": "caution", "t": r3(s.t), "on": caution})
         self.caution = caution
+        if (s.declared_wet, s.track_wetness) != (self.declared_wet, self.wetness):
+            if s.declared_wet is not None or s.track_wetness is not None:
+                self.log.write({"type": "conditions", "t": r3(s.t), "declared_wet": s.declared_wet,
+                                "wetness": s.track_wetness})
+            wet_changed = s.declared_wet != self.declared_wet
+            self.declared_wet, self.wetness = s.declared_wet, s.track_wetness
+            if wet_changed:
+                for car in self.cars.values():
+                    self._conditions(car)
 
         if not self.race_started and s.session_state >= STATE_RACING:
             self.race_started = True
@@ -635,6 +714,14 @@ class Tracker:
         # a jump no car can drive (>15% of a lap in one frame) = tow / reset / garage
         teleported = car.progress is not None and dt < 1.0 and abs(d) > 0.15
         car.progress = prog
+        if black_flag(s.car_flags, i):
+            car.black_t = s.t
+            if car.phase == "pit":
+                car.penalty = True
+        comp = s.tire_compound[i] if i < len(s.tire_compound) else -1
+        if car.phase == "track" and comp is not None and comp != car.compound:
+            car.compound = comp                # in the pits it's taken at the end of the stop
+            self._conditions(car)
         if self.is_practice and self.race_started and (reappeared or teleported):
             self._reset_car(car, s, "garage" if reappeared else "tow_or_reset")
             return
@@ -689,6 +776,7 @@ class Tracker:
                 car.fuel_at_stop = None
                 car.caution_in_pit = caution
                 car.compound_in = s.tire_compound[i] if i < len(s.tire_compound) else -1
+                car.penalty = car.black_t is not None and s.t - car.black_t <= PENALTY_SEEN_S
         else:
             if car.stop_prog is None:          # caution only counts if out before the car stopped
                 car.caution_in_pit = car.caution_in_pit or caution
@@ -719,9 +807,17 @@ class Tracker:
         car.phase = "track"
         lane = s.t - car.pit_entry_t
         if car.stall_time < float(self.cfg.defaults["min_stop_s"]) or car.stop_prog is None:
-            self.log.write({"type": "drive_through", "t": r3(s.t), "car": car.idx,
-                            "progress": r3(car.progress), "lane_s": r3(lane)})
+            ev = {"type": "drive_through", "t": r3(s.t), "car": car.idx,
+                  "progress": r3(car.progress), "lane_s": r3(lane)}
+            if car.penalty:
+                ev["penalty"] = True
+                car.black_t = None                 # served
+            car.penalty = False
+            self.log.write(ev)
             return
+        compound_out = s.tire_compound[car.idx] if car.idx < len(s.tire_compound) else -1
+        tyres = car.compound_in is not None and car.compound_in >= 0 and compound_out >= 0 \
+            and compound_out != car.compound_in            # changed for sure (same-compound changes don't show)
         rate = self.fill_rate(car)
         fill_time = max(0.0, car.stall_time - float(self.cfg.defaults["stall_overhead_s"]))
         before = car.fuel_at_stop
@@ -735,9 +831,10 @@ class Tracker:
             # config says: scale its fuel/lap so this stint would just have fitted
             old = car.fpl
             car.fpl = round(old * max(0.8, car.fuel_base / car.fuel_used), 3)
+            car.learned = True
             fpl_adjust = {"from": old, "to": car.fpl}
             self.log.write({"type": "fpl_adjust", "t": r3(s.t), "car": car.idx, **fpl_adjust})
-        learned = None if stint else self._learn_fpl(car, fill_time, rate)
+        learned = None if stint else self._learn_fpl(car, fill_time, rate, tyres)
         if learned:
             before = learned["fuel_before"]
         if car.tank and before is None:
@@ -767,7 +864,6 @@ class Tracker:
             added = min(room, possible)
             car.fuel_base = before + added
             car.fuel_used = car.fuel_used_vrs = 0.0
-        compound_out = s.tire_compound[car.idx] if car.idx < len(s.tire_compound) else -1
         stop = {"type": "stop", "t": r3(car.stop_t), "car": car.idx,
                 "progress": r3(car.stop_prog), "lap": lap_label(car.stop_prog),
                 "stall_s": r3(car.stall_time), "lane_s": r3(lane),
@@ -776,6 +872,8 @@ class Tracker:
                 "compound_in": car.compound_in, "compound_out": compound_out}
         if car.is_player and s.player_fuel is not None:
             stop["fuel_after_true"] = r3(s.player_fuel)
+        if car.penalty:
+            stop["penalty"] = True
         stop["kind"] = stop_kind(stop, car.fpl, car.tank, self.car_finish(car), self.cfg.defaults)
         car.pit_pct = car.stop_prog % 1.0
         self.global_pit_pcts.append(car.pit_pct)
@@ -785,6 +883,12 @@ class Tracker:
         self.recent_stops.append(stop)
         self.log.write(stop)
         car.pending = []
+        if car.penalty:
+            car.black_t = None                     # served: that flag says nothing about the next stop
+        car.penalty = False
+        if compound_out is not None and compound_out != car.compound:
+            car.compound = compound_out            # wets <-> slicks: what it learned is for the old tyres
+            self._conditions(car)
         if not self.race_over:
             self._predict(car, s, "stop")
 
@@ -795,14 +899,18 @@ class Tracker:
         (not early, not a penalty / repair, not the final splash): the car then came in
         with about reserve_laps of fuel left, so
             real fuel/lap = (fuel at stint start - reserve) / laps driven.
-        Only used when it differs more than learn_threshold (3%) from VRS - that catches
-        damaged cars (more drag), fuel savers and wrong VRS numbers, without adding noise
-        to normal cars. Re-measured every stint, so damage later in the race is picked up too.
-        On a real 3h race this cut the error of fuel-stop predictions from 1.18 to 0.82 laps."""
+        Only used when it differs more than learn_threshold (3%) from the car's base (VRS, wet
+        tyres in the wet: x wet_fuel_factor) - that catches damaged cars (more drag), fuel savers
+        and wrong VRS numbers, without adding noise to normal cars. Re-measured every stint, so
+        damage later in the race is picked up too.
+        On a real 3h race this cut the error of fuel-stop predictions from 1.18 to 0.82 laps.
+        Upwards only when the car came in on its last laps by our estimate: in the wet race at
+        Monza (2026-12-19) cars that stopped early (a swap, tyres) with 5 laps of fuel left by the
+        estimate were taken for empty, and "learned" +12 %, the wrong way."""
         d = self.cfg.defaults
-        base_fpl = car.fpl_cfg or car.fpl
-        if not (car.stint_full and base_fpl and car.fpl and car.tank and car.fuel_base
-                and car.fuel_used > 0 and car.fuel_at_stop is not None):
+        base_fpl = car.fpl_base or car.fpl_cfg or car.fpl
+        if car.penalty or not (car.stint_full and base_fpl and car.fpl and car.tank and car.fuel_base
+                               and car.fuel_used > 0 and car.fuel_at_stop is not None):
             return None
         if not (float(d["short_stop_s"]) <= car.stall_time <= float(d["long_stop_s"])):
             return None
@@ -817,6 +925,8 @@ class Tracker:
         reserve = float(d["reserve_laps"]) * base_fpl
         observed = (car.fuel_base - reserve) / eff_laps
         ratio = observed / base_fpl - 1.0
+        if ratio > 0 and (ratio > LEARN_UP_MAX or car.fuel_at_stop > LEARN_UP_LAPS * base_fpl):
+            return None                                   # came in with fuel to spare: not empty
         lim = float(d["learn_clamp"])
         if abs(ratio) > float(d.get("learn_threshold", 0.03)):
             new = min(base_fpl * (1 + lim), max(base_fpl * (1 - lim), observed))
@@ -826,19 +936,25 @@ class Tracker:
                "fuel_before": r3(reserve)}
         self.log.write({"type": "fpl_stint", "t": r3(s.t), "car": car.idx, **out})
         car.fpl = round(new, 4)
+        car.learned = abs(car.fpl - base_fpl) > 1e-9
         return out
 
-    def _learn_fpl(self, car: CarState, fill_time, rate):
+    def _learn_fpl(self, car: CarState, fill_time, rate, tyres=False):
         """If this stop was refuel-limited and the car must have filled to full,
-        the fuel added tells us what it had left -> its real fuel per lap."""
+        the fuel added tells us what it had left -> its real fuel per lap.
+        A measurement more than LEARN_UP_MAX off the car's base is no fuel: at Monza (2026-12-19)
+        stops of 28-41 s gave 6-8 L/lap for cars of 3.5-3.7 (tyres and swaps set their length).
+        Upwards only when the car came in on its last laps by our estimate, as _learn_from_stint."""
         d = self.cfg.defaults
-        if not (car.tank and car.fpl and car.fuel_base and car.fuel_used > 0):
+        if car.penalty or not (car.tank and car.fpl and car.fuel_base and car.fuel_used > 0):
             return None
         if car.stall_time < float(d["tire_change_s"]) + float(d["stall_overhead_s"]) + 1.0:
             return None                      # tyres (or anything else) may have set the stop length
         finish = self.car_finish(car)
         if finish is None or (finish - car.stop_prog) * car.fpl < car.tank * 0.95:
             return None                      # a final stint: they may not have filled to full
+        if tyres:                            # new tyres for sure (another compound): not all of it was fuel
+            fill_time = max(0.0, fill_time - float(d["tire_change_s"]))
         added = fill_time * rate
         before_true = car.tank - added
         if before_true < -0.05 * car.tank:
@@ -849,7 +965,12 @@ class Tracker:
         if eff_laps < 5 or used_true <= 0:
             return None
         observed = used_true / eff_laps
-        base = car.fpl_cfg or car.fpl
+        base = car.fpl_base or car.fpl_cfg or car.fpl
+        if abs(observed / base - 1.0) > LEARN_UP_MAX:
+            return None                      # not a fuel measurement
+        if observed > base and car.fuel_at_stop is not None and car.fuel_at_stop > LEARN_UP_LAPS * base:
+            return None                      # up only when it came in on its last laps by our estimate:
+                                             # new tyres of the same kind don't show, and come after the fuel
         w = float(d["learn_weight"])
         new = (1 - w) * car.fpl + w * observed
         lim = float(d["learn_clamp"])
@@ -857,6 +978,7 @@ class Tracker:
         out = {"from": car.fpl, "observed": r3(observed), "to": r3(new), "fuel_before": r3(before_true)}
         self.log.write({"type": "fpl_learn", "t": r3(self.prev_t), "car": car.idx, **out})
         car.fpl = round(new, 4)
+        car.learned = abs(car.fpl - base) > 1e-9
         return out
 
     # ---- race end estimate -------------------------------------------------
@@ -895,6 +1017,11 @@ class Tracker:
             return statistics.median(self.global_pit_pcts)
         return None
 
+    @staticmethod
+    def _next_entry(progress, pit_pct):
+        """The next time the car passes its pit box (or now, if that isn't known yet)."""
+        return snap_up(progress, pit_pct) if pit_pct is not None else progress
+
     def _predict(self, car: CarState, s: Snapshot, reason):
         p = {"type": "pred", "t": r3(s.t), "car": car.idx, "reason": reason,
              "progress": r3(car.progress), "lap": lap_label(car.progress),
@@ -912,8 +1039,15 @@ class Tracker:
             p["fpl"] = fpl
             if car.is_player and s.player_fuel is not None:
                 p["fuel_true"] = r3(s.player_fuel)
+            if car.wet:
+                p["wet"] = True
             latest = snap_down(car.progress + max(0.0, fuel / fpl - reserve), pit_pct)
-            latest = max(latest, car.progress)
+            # no pit entry left within its fuel (by our estimate): the next one it gets to
+            latest = max(latest, self._next_entry(car.progress, pit_pct))
+            if fuel < 0:
+                # still going on "negative" fuel: it burns less than we think. Shown as overdue
+                # rather than "box now" lap after lap (wet Monza, 2026-12-19: up to 8 laps)
+                p["overdue"] = r3(-fuel / fpl)
             finish = self.car_finish(car)
             p["finish"] = finish
             if finish is not None and fuel - reserve * fpl >= (finish - car.progress) * fpl:
@@ -938,8 +1072,8 @@ class Tracker:
                 if car.fpl_cfg and abs(car.fpl - car.fpl_cfg) > 1e-6:
                     # shadow: what plain VRS would have predicted, scored side by side in the report
                     fv = car.fuel_base - car.fuel_used_vrs
-                    lv = max(car.progress, snap_down(car.progress + max(0.0, fv / car.fpl_cfg - reserve),
-                                                     pit_pct))
+                    lv = max(self._next_entry(car.progress, pit_pct),
+                             snap_down(car.progress + max(0.0, fv / car.fpl_cfg - reserve), pit_pct))
                     p["point_vrs"] = r3(lv if point == latest else point + (lv - latest))
                 else:
                     p["point_vrs"] = r3(point)
@@ -1003,6 +1137,7 @@ STOP_KINDS = {
     "early": "early stop",
     "short": "short stop",
     "incident": "incident / repair",
+    "penalty": "penalty",
 }
 
 
@@ -1011,8 +1146,11 @@ def stop_kind(stop, fpl, tank, finish, d=None):
        final    - the last stop: fuel to the finish, timing is a strategy choice (judge the window)
        early    - stopped with more than early_fuel_frac of the tank still in it: strategy or damage
        short    - stationary < short_stop_s: penalty, splash, quick repair - not predictable
-       incident - opening laps or stationary > long_stop_s: damage, repairs, garage"""
+       incident - opening laps or stationary > long_stop_s: damage, repairs, garage
+       penalty  - served a black flag (CarIdxSessionFlags): not predictable"""
     d = d or DEFAULTS
+    if stop.get("penalty"):
+        return "penalty"
     if stop.get("lap", 99) <= 3 or stop["stall_s"] > float(d.get("long_stop_s", 100)):
         return "incident"
     if stop["stall_s"] < float(d.get("short_stop_s", 15)):
@@ -1069,7 +1207,7 @@ def evaluate(events):
                 continue
             row = {"car": car, "t": p["t"], "progress": p["progress"], "status": p["status"],
                    "point": p.get("point"), "earliest": p.get("earliest"),
-                   "latest": p.get("latest"), "pred_caution": p.get("caution", False),
+                   "latest": p.get("latest"), "pred_caution": p.get("caution", False), "wet": bool(p.get("wet")),
                    "fuel_est": p.get("fuel_est"), "fuel_true": p.get("fuel_true"),
                    "actual": None, "err": None, "horizon": None, "in_window": None,
                    "stop_caution": None}

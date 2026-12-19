@@ -7,7 +7,8 @@ the car, a pit stop is done, box this lap, the driving PC's agent went quiet, a 
 a driver gets out, a session report when it ends. Every event has a key that is the same however
 often it is seen (`stop:3`, `driving:2:Anna`); the keys sent are kept in `<team>/notified.json`,
 so a restarted hub sends nothing twice, and a session that had ended before the hub looked
-(older data, a restart after the flag) sends nothing at all. The events go to
+(older data, a restart after the flag) sends nothing at all. A penalty served without a swap is
+sent as "Penalty, lap N" and doesn't start a stint (`TeamCar.stint_stops`). The events go to
 `<team>/events.jsonl` (the account page shows the latest) and to every member of the team who
 subscribed to that kind (accounts.py: subscriptions, email address, push subscriptions).
 
@@ -42,7 +43,7 @@ from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 from urllib.parse import urlparse
 
-from teamcore import TeamCar
+from teamcore import GONE_REJOIN_S, TeamCar
 
 EVENTS = {   # kind: (label, what it is)
     "session": ("A session starts", "The team car goes on track: practice, qualifying or the race."),
@@ -61,6 +62,8 @@ CONTACT = "https://github.com/MartijnStraatman/iracing-pitwall"   # VAPID `sub`:
 WATCH_S = 6 * 3600         # sessions with data newer than this are watched
 RECENT_S = 15 * 60         # a stop or a drive that ended longer ago than this (session time) is old news
 SETTLE_S = 8.0             # a stop is reported this long after the car left the pit lane: the reports merge
+# a stop that ended with the car out of the world (a swap's blink, the garage) waits GONE_REJOIN_S
+# (teamcore): at a swap the car is back in its stall on the incoming driver's PC a moment later
 SILENT_S = 20.0            # the driving PC sent nothing for this long while others still send
 SCAN_S = 2.0
 FEED = 30                  # events kept per team for the account page
@@ -96,6 +99,20 @@ def duration(s):
 
 def _num(x, fmt="{:.1f}"):
     return fmt.format(x) if x is not None else "–"
+
+
+def _when(x):
+    return x["t_in"] if x.get("t_in") is not None else x["t_out"]
+
+
+def settled(c, x, ended=False):
+    """The stop is over: the car left the pit lane SETTLE_S ago, or left the world GONE_REJOIN_S ago
+    without coming back (a swap brings it back in a second), or the session is over."""
+    if x.get("t_out") is None:
+        return False
+    if ended:
+        return True
+    return c.race_t - x["t_out"] >= (SETTLE_S if x.get("progress_out") is not None else GONE_REJOIN_S)
 
 
 class Detector:
@@ -162,10 +179,11 @@ class Detector:
         is_race = stype.lower().startswith("race")
         st = c.stats()
         laps = st["laps"]
-        stops = sorted((x for x in c.stops if x.get("t_in") is not None or x.get("t_out") is not None),
-                       key=lambda x: x["t_in"] if x.get("t_in") is not None else x["t_out"])
+        stops = sorted((x for x in c.stops if x.get("t_in") is not None or x.get("t_out") is not None), key=_when)
+        sstops = c.stint_stops()            # the stops that end a stint: not a penalty served alone
         in_pits = any(x.get("t_out") is None for x in c.stops)
         driver = m.get("current_driver")
+        ended = f["state"] == "ended"
 
         if active:
             body = f"{car} is on track: {where}" + (f", {m['car_name']}" if m.get("car_name") else "") + "."
@@ -176,13 +194,13 @@ class Detector:
         if active and driver and driver != seen.get("@driver"):
             seen["@driver"] = driver        # a stop's out report can come before the new name
             self.dirty = True
-            stint = f", stint {len(stops) + 1}" if stops else ""     # the swap's stop is still going on
-            yield f"driving:{len(stops)}:{driver}", Event(
+            stint = f", stint {len(sstops) + 1}" if sstops else ""   # the swap's stop is still going on
+            yield f"driving:{len(sstops)}:{driver}", Event(
                 "driving", "", "", f"{driver} is driving", f"{driver} is driving the {car}: {where}{stint}.",
                 f"{where}{stint}", about=driver), True
 
         for x in stops:
-            if x.get("t_in") is None or x.get("t_out") is None or c.race_t - x["t_out"] < SETTLE_S:
+            if x.get("t_in") is None or not settled(c, x, ended):
                 continue
             text = f"{_num(x.get('lane_s'), '{:.0f}')} s in the pit lane"
             if x.get("stall_s"):
@@ -193,8 +211,11 @@ class Detector:
                 text += f", {x.get('driver_in')} → {x.get('driver_out')}"
             elif x.get("driver_out"):
                 text += f", {x['driver_out']} stays in"
+            title = f"{'Penalty' if x.get('penalty') else 'Pit stop'}, lap {x.get('lap') or '?'}"
+            if x.get("penalty"):
+                text = "served: " + text
             yield f"stop:{x.get('id')}", Event(
-                "stop", "", "", f"Pit stop, lap {x.get('lap') or '?'}", f"{car}, {where}: {text}.", text + "."), \
+                "stop", "", "", title, f"{car}, {where}: {text}.", text + "."), \
                 c.race_t - x["t_out"] < RECENT_S
 
         if active and is_race and f["fuel_fresh"] and not in_pits:
@@ -217,7 +238,6 @@ class Detector:
             yield f"silent:{int(c.priv_wall)}", Event("silent", "", "", f"{c.priv_from}'s PC went quiet",
                                                       f"{car}, {where}: {text}", text, about=c.priv_from), True
 
-        ended = f["state"] == "ended"
         drives = []
         for s in st["stints"]:
             if drives and drives[-1]["driver"] == s["driver"]:
@@ -228,15 +248,18 @@ class Detector:
             if not d["driver"]:
                 continue
             nums = [s["stint"] for s in d["stints"]]
-            after = stops[nums[-1] - 1] if len(stops) >= nums[-1] else None     # the stop that ended it
-            settled = after is not None and after.get("t_out") is not None and c.race_t - after["t_out"] >= SETTLE_S
+            after = sstops[nums[-1] - 1] if len(sstops) >= nums[-1] else None   # the stop that ended it
             if ended:
                 recent = True
-            elif settled and (after.get("swap") or j < len(drives) - 1):
+            elif after is not None and settled(c, after) and (after.get("swap") or j < len(drives) - 1):
                 recent = c.race_t - after["t_out"] < RECENT_S
             else:                           # still driving, or the swap isn't over yet
                 continue
-            between = stops[nums[0] - 1:nums[-1] - 1]
+            # the drive's stops: from the one before its first stint (not included) to the one after
+            # its last; a penalty in between too
+            lo = _when(sstops[nums[0] - 2]) if 2 <= nums[0] <= len(sstops) + 1 else float("-inf")
+            hi = _when(after) if after is not None else float("inf")
+            between = [x for x in stops if lo < _when(x) < hi]
             if after is not None and after.get("t_out") is not None:
                 between = between + [after]
             dl = [l for l in laps if l["stint"] + 1 in nums]
@@ -265,6 +288,7 @@ class Detector:
         if stops:
             lines.append("Pit stops: " + ", ".join(
                 f"lap {x.get('lap') or '?'} ({_num(x.get('lane_s'), '{:.0f}')} s"
+                + (", penalty" if x.get("penalty") else "")
                 + (f", +{x['fuel_added']:.1f} L" if x.get("fuel_added") is not None else "")
                 + (f", {x.get('driver_out')} got in" if x.get("swap") else "") + ")" for x in stops) + ".")
         short = f"{len(dl)} laps, best {lap_time(best)}, average {lap_time(avg)}"
@@ -296,6 +320,7 @@ class Detector:
             lines += ["", "Pit stops"]
             for x in stops:
                 lines.append(f"  lap {x.get('lap') or '?'}: {_num(x.get('lane_s'), '{:.0f}')} s in the lane"
+                             + (", penalty" if x.get("penalty") else "")
                              + (f", +{x['fuel_added']:.1f} L" if x.get("fuel_added") is not None else "")
                              + (f", {x.get('driver_in')} → {x.get('driver_out')}" if x.get("swap") else ""))
         short = f"{len(laps)} laps, best {lap_time(best)}" + (f" ({who})" if who else "")

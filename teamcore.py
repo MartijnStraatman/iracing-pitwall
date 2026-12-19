@@ -25,6 +25,14 @@ QUIET_END_S = 15 * 60     # frozen this long (and no race clock says it's still 
 FLAG_MARGIN_S = 10 * 60   # after the leader's flag by the race clock: our last lap and the cool-down
 CHECKERED, COOL_DOWN = 5, 6                     # irsdk SessionState
 PIT_FUEL_TICK = 0x10      # irsdk PitSvFlags.fuel_fill: fuel is ticked in iRacing's pit menu
+# A driver swap blinks the car out of both PCs' world in its stall (Monza 2026-12-19): the outgoing
+# PC ends the visit with no progress (out of its world), the incoming one starts it again 0.8 s later,
+# 20-28 s after the first "in". An "in" this close to a stop's place is the same visit, ...
+SAME_VISIT_LAPS = 0.15
+GONE_REJOIN_S = 120.0     # ... this long after the car left a PC's world in the pits (a swap)
+OUT_REJOIN_S = 3.0        # ... or this long after it left pit road (the flag flickering)
+GREEN_WINDOW = 8          # a lap is green against the quick laps among the last this many
+WET_LAPS = 5              # our fuel per lap on wets: the mean of the last this many valid wet laps
 
 
 def pit_menu(p, add, fills, slack=3.0):
@@ -52,7 +60,7 @@ def pit_menu(p, add, fills, slack=3.0):
 
 
 LAP_FIELDS = ("lap", "driver", "lap_time", "fuel_start", "fuel_end", "fuel_used", "pit", "caution",
-              "partial", "incidents", "t")
+              "partial", "incidents", "t", "compound", "wet")
 
 
 def car_key(m):
@@ -75,6 +83,7 @@ class TeamCar:
         self.priv_prog = None          # our lap progress at the last private reading
         self.laps = {}
         self.stops = []
+        self.next_id = 0               # stop ids: never reused (merged visits leave gaps)
         self.agents = {}
         self.updated = 0.0
         self._race_saved = None        # (laps, session state) of the race context last written
@@ -122,7 +131,7 @@ class TeamCar:
         if m.get("lineup") and self.board.set_lineup(m["lineup"]):
             self.persist("lineup", m["lineup"])
         if m.get("board"):
-            self.board.set_pos(m["board"], t, wall)
+            self.board.set_pos(m["board"], t, wall, m.get("agent_id") or m.get("from"))
         p = m.get("priv")
         if p and m.get("role") == "driver" and t >= self.priv_t - 0.25:
             self.priv, self.priv_t, self.priv_wall, self.priv_from = p, t, wall, m.get("from")
@@ -131,19 +140,33 @@ class TeamCar:
     # ------------------------------------------------------------------ stops
     def _pit(self, m, wall):
         """Pit road in/out, reported by every agent. Reports of the same moment are merged:
-        fuel going in comes from the outgoing driver's PC, fuel coming out from the incoming one."""
+        fuel going in comes from the outgoing driver's PC (the first reading), fuel coming out
+        from the incoming one (the last). A driver swap makes the car leave both PCs' world for a
+        moment in its stall: the "out" that has no progress (out of a PC's world) is only the end
+        of the visit until an "in" at the same place carries it on (_same_visit)."""
         t = float(m["t"])
+        prog = m.get("progress")
         driving = m.get("role") == "driver"
         if m["phase"] == "in":
             st = next((x for x in self.stops if x.get("t_in") is not None and abs(x["t_in"] - t) < 20), None)
             if st is None:
-                st = {"id": len(self.stops), "t_in": t, "progress": m.get("progress"),
-                      "lap": lap_no(m["progress"]) if m.get("progress") is not None else None,
+                st = self._same_visit(t, prog)
+            if st is None:
+                st = {"id": self._new_id(), "t_in": t, "progress": prog,
+                      "lap": lap_no(prog) if prog is not None else None,
                       "driver_in": m.get("driver"), "fuel_in": None, "fuel_out": None,
                       "t_out": None, "driver_out": None, "stall": {}}
                 self.stops.append(st)
-            if driving and m.get("fuel") is not None:
-                st["fuel_in"] = m["fuel"]
+            elif t < st["t_in"]:                 # another PC saw it come in first: the earliest wins
+                st["t_in"] = t
+                if prog is not None:
+                    st["progress"], st["lap"] = prog, lap_no(prog)
+            elif t > st["t_in"] + 1:
+                if st.get("t_out") is not None and t > st["t_out"]:
+                    st["t_out"] = st["progress_out"] = None      # back after the blink: the visit goes on
+                st["t_back"] = max(st.get("t_back") or t, t)
+            if driving and m.get("fuel") is not None and (st.get("fuel_in_t") is None or t < st["fuel_in_t"]):
+                st["fuel_in"], st["fuel_in_t"] = m["fuel"], t
                 st["driver_in"] = m.get("driver") or st["driver_in"]
             if driving and st.get("advice") is None:
                 # what the dashboard said as the car came in, and what the pit menu was set to
@@ -151,25 +174,81 @@ class TeamCar:
                 st["advice"] = {k: pl.get(k) for k in ("box_lap", "add_at_box", "add_at_box_kind", "add_now")}
                 st["pit_menu"] = pl.get("pit_menu")
         else:
+            weak = prog is None                 # out of this PC's world (a swap, the garage), not off pit road
             cands = [x for x in self.stops if (x.get("t_in") is None or x["t_in"] <= t + 1)
-                     and (x.get("t_out") is None or abs(x["t_out"] - t) < 20)]
+                     and (x.get("t_out") is None or t <= x["t_out"] + 20)]
             st = cands[-1] if cands else None
-            if st is None:                      # agent started while the car was already in the pits
-                st = {"id": len(self.stops), "t_in": None, "progress": m.get("progress"),
-                      "lap": lap_no(m["progress"]) if m.get("progress") is not None else None,
+            if st is None:
+                if weak:
+                    return
+                st = {"id": self._new_id(), "t_in": None, "progress": prog,   # agent started mid-stop
+                      "lap": lap_no(prog) if prog is not None else None,
                       "driver_in": None, "fuel_in": None, "fuel_out": None, "t_out": None,
                       "driver_out": None, "stall": {}}
                 self.stops.append(st)
-            if st.get("t_out") is None or t < st["t_out"]:
-                st["t_out"] = t
-                st["progress_out"] = m.get("progress")
-            st["driver_out"] = m.get("driver") or st["driver_out"]
-            if driving and m.get("fuel") is not None:
-                st["fuel_out"] = m["fuel"]
+            stale = weak and st.get("t_back") is not None and t < st["t_back"]     # a blink it came back from
+            cur = st.get("t_out")
+            cur_weak = cur is not None and st.get("progress_out") is None
+            if not stale and (cur is None or (cur_weak and not weak) or (weak == cur_weak and t < cur)):
+                st["t_out"], st["progress_out"] = t, prog
+            if m.get("driver") and (not weak or not st.get("driver_out")):
+                st["driver_out"] = m["driver"]
+            if driving and m.get("fuel") is not None and (st.get("fuel_out_t") is None or t >= st["fuel_out_t"]):
+                st["fuel_out"], st["fuel_out_t"] = m["fuel"], t
             if m.get("stall_s"):
                 st["stall"][m.get("agent_id", "?")] = float(m["stall_s"])
+        if m.get("penalty"):
+            st["penalty"] = True                # a black flag served (agent: SessionFlags on the driving PC)
         self._derive(st)
         self.persist("stop", self._stop_rec(st))
+
+    def _new_id(self):
+        self.next_id += 1
+        return self.next_id - 1
+
+    def _same_visit(self, t, prog):
+        """The stop an "in" at session time t carries on: the newest, if it is still open or just
+        ended (a blink out of the world at a swap), at the same place."""
+        if not self.stops:
+            return None
+        st = self.stops[-1]
+        if st.get("t_in") is None or t < st["t_in"] - 1:
+            return None
+        if prog is not None and st.get("progress") is not None and abs(prog - st["progress"]) > SAME_VISIT_LAPS:
+            return None
+        if st.get("t_out") is None:
+            return st
+        gone = st.get("progress_out") is None
+        return st if t - st["t_out"] <= (GONE_REJOIN_S if gone else OUT_REJOIN_S) else None
+
+    def loaded(self):
+        """After loading a saved session: the visits a swap split in two (saved by a hub from
+        before this fix, as at Monza on 2026-12-19) become one stop again."""
+        merged = []
+        for st in sorted(self.stops, key=lambda x: (x.get("t_in") is None, x.get("t_in") or 0)):
+            a = merged[-1] if merged else None
+            if (a is not None and a.get("t_in") is not None and st.get("t_in") is not None
+                    and a.get("t_out") is not None and st["t_in"] >= a["t_out"] - 1
+                    and a.get("progress") is not None and st.get("progress") is not None
+                    and abs(st["progress"] - a["progress"]) <= SAME_VISIT_LAPS
+                    and st["t_in"] - a["t_out"] <= (GONE_REJOIN_S if a.get("progress_out") is None else OUT_REJOIN_S)):
+                for agent, v in (st.get("stall") or {}).items():
+                    a.setdefault("stall", {})[agent] = a["stall"].get(agent, 0.0) + float(v)
+                a["t_out"], a["progress_out"] = st.get("t_out"), st.get("progress_out")
+                a["driver_out"] = st.get("driver_out") or a.get("driver_out")
+                if st.get("fuel_out") is not None:
+                    a["fuel_out"] = st["fuel_out"]
+                if a.get("fuel_in") is None:
+                    a["fuel_in"] = st.get("fuel_in")
+                for k in ("advice", "pit_menu"):
+                    if a.get(k) is None:
+                        a[k] = st.get(k)
+                a["penalty"] = bool(a.get("penalty") or st.get("penalty"))
+                self._derive(a)
+                continue
+            merged.append(st)
+        if len(merged) != len(self.stops):
+            self.stops = merged
 
     @staticmethod
     def _derive(st):
@@ -183,7 +262,7 @@ class TeamCar:
     def _stop_rec(st):
         return {k: st.get(k) for k in ("id", "t_in", "t_out", "lap", "progress", "progress_out", "lane_s", "stall_s", "stall",
                                        "driver_in", "driver_out", "swap", "fuel_in", "fuel_out", "fuel_added",
-                                       "advice", "pit_menu")}
+                                       "advice", "pit_menu", "penalty", "fuel_in_t", "fuel_out_t", "t_back")}
 
     # ------------------------------------------------------------------ laps
     def _lap(self, m):
@@ -219,6 +298,8 @@ class TeamCar:
         elif kind == "stop":
             rec.setdefault("stall", {})
             sid = rec.get("id")
+            if isinstance(sid, int):
+                self.next_id = max(self.next_id, sid + 1)
             for i, x in enumerate(self.stops):     # later records of the same stop win
                 if x.get("id") == sid:
                     self.stops[i] = rec
@@ -232,24 +313,51 @@ class TeamCar:
         # green: a normal racing lap (no pit, caution, spin or traffic jam); its time is comparable
         cand = [l for l in laps if l["lap"] > 1 and not l.get("pit") and not l.get("caution")
                 and (l.get("lap_time") or 0) > 0]
+        # against a representative quick lap among the last GREEN_WINDOW: when rain comes (or the
+        # track dries), the new pace counts after a few laps. Against the whole race's, a dry first
+        # hour would have kept every wet lap out, and fuel/lap and lap time at their dry values.
         green = set()
-        if cand:
-            times = sorted(l["lap_time"] for l in cand)
-            ref = times[len(times) // 4]                       # a representative quick lap
-            green = {l["lap"] for l in cand if l["lap_time"] <= ref * 1.07}
+        for i, l in enumerate(cand):
+            times = sorted(x["lap_time"] for x in cand[max(0, i - GREEN_WINDOW + 1):i + 1])
+            if l["lap_time"] <= times[len(times) // 4] * 1.07:
+                green.add(l["lap"])
         # valid: a green lap with a full fuel reading from the driving PC -> counts for fuel per lap
         cand = [l for l in laps if l["lap"] in green and not l.get("partial") and (l.get("fuel_used") or 0) > 0]
         good = set()
         if cand:
             med = statistics.median(l["fuel_used"] for l in cand)
             good = {l["lap"] for l in cand if 0.7 * med <= l["fuel_used"] <= 1.3 * med}
-        stop_times = sorted(s["t_in"] if s.get("t_in") is not None else s["t_out"] for s in self.stops
-                            if s.get("t_in") is not None or s.get("t_out") is not None)
+        stop_times = [s["t_in"] if s.get("t_in") is not None else s["t_out"] for s in self.stint_stops()]
         for l in laps:
             l["green"] = l["lap"] in green
             l["valid"] = l["lap"] in good
             l["stint"] = sum(1 for st in stop_times if l.get("t") is not None and st < l["t"])
         return laps
+
+    def stint_stops(self):
+        """The stops that end a stint, in time order: every stop but a penalty served without a
+        driver swap (the stint goes on after it)."""
+        out = [x for x in self.stops if (x.get("t_in") is not None or x.get("t_out") is not None)
+               and not (x.get("penalty") and not x.get("swap"))]
+        return sorted(out, key=lambda x: x["t_in"] if x.get("t_in") is not None else x["t_out"])
+
+    def wet_fpl(self):
+        """Our fuel per lap on wet tyres in a session declared wet: the mean of the last WET_LAPS
+        valid laps, if the newest valid lap is such a lap (else None: dry, or too few yet)."""
+        run = []
+        for l in reversed([x for x in self.lap_list() if x["valid"]]):
+            if not (l.get("wet") and (l.get("compound") or 0) >= 1):
+                break
+            run.append(l["fuel_used"])
+            if len(run) == WET_LAPS:
+                break
+        return statistics.mean(run) if len(run) >= 3 else None
+
+    def dry_fpl(self):
+        """Our fuel per lap in the dry this session: the mean of the last WET_LAPS valid laps not
+        declared wet (laps from agents that don't send it don't count), at least 3; else None."""
+        run = [l["fuel_used"] for l in self.lap_list() if l["valid"] and l.get("wet") is False][-WET_LAPS:]
+        return statistics.mean(run) if len(run) >= 3 else None
 
     @staticmethod
     def _avg(vals):
@@ -265,6 +373,8 @@ class TeamCar:
         (pit lane time minus the time that stretch takes at race pace), else the setting."""
         vals = []
         for x in self.stops:
+            if x.get("penalty"):
+                continue                         # a hold, not what a stop costs
             pin, pout = x.get("progress"), x.get("progress_out")
             if x.get("lane_s") and pin is not None and pout is not None and lap_t:
                 vals.append(x["lane_s"] - (pout - pin) * lap_t)
@@ -441,11 +551,12 @@ class TeamCar:
                    "age": round(now_wall - a.get("last", 0), 1)} for a in self.agents.values()]
         cur = self.meta.get("current_driver")
         stint_start = None
-        if self.stops and self.stops[-1].get("t_out") is not None:
-            stint_start = self.stops[-1]["t_out"]
+        ss = self.stint_stops()
+        if ss and ss[-1].get("t_out") is not None:
+            stint_start = ss[-1]["t_out"]
         stint = {"driver": cur, "since_t": stint_start,
                  "time_s": round(self.race_t - stint_start, 0) if stint_start and self.race_t > -1e8 else None}
-        return {"key": self.key, "meta": self.meta, "race": self.race,
+        return {"key": self.key, "meta": self.meta, "race": self.race, "stint_idx": len(self.stint_stops()),
                 "race_age": round(now_wall - self.race_wall, 1) if self.race else None,
                 "priv": self.priv, "priv_age": round(now_wall - self.priv_wall, 1) if self.priv else None,
                 "priv_from": self.priv_from, "plan": plan, "stint_now": stint,

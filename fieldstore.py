@@ -295,7 +295,7 @@ DEFAULT_SPEC = {
     "start_fuel": "start_fuel", "formation_fuel_l": (0, 50), "formation_fuel_laps": (0, 5),
     "short_stop_s": (0, 120), "long_stop_s": (1, 1000), "early_fuel_frac": (0, 1),
     "final_stop_guess": ("middle", "latest"), "tire_change_s": (0, 120), "learn_weight": (0, 1),
-    "learn_clamp": (0, 1), "learn_threshold": (0, 10), "practice": bool,
+    "learn_clamp": (0, 1), "learn_threshold": (0, 10), "practice": bool, "wet_fuel_factor": (0.5, 1.5),
 }
 MODEL_SPEC = {"tank_l": (1, 500), "usable_l": (1, 500), "fill_rate_lps": (0.1, 20)}
 FPL_RANGE = (0.05, 50)
@@ -504,10 +504,11 @@ class FuelConfig:
         want = {fold(x) for x in (path, track, cat.track_key(track) if track else None) if x}
         return next((k for k in tracks if fold(k) in want or fold(cat.track_name(k) or "") in want), None)
 
-    def resolve(self, track, path=None):
+    def resolve(self, track, path=None, defaults=None):
         """pitcore's config for one track: every car model with a fuel/lap there, plus its tank.
         A car is listed under its key (the sim's CarPath) and under iRacing's name, so pitcore's
-        lookup (CarScreenName, CarPath, short name) finds it either way."""
+        lookup (CarScreenName, CarPath, short name) finds it either way. defaults: settings the
+        hub adds (the wet factor measured on our car), part of the version."""
         key = self.track_entry(track, path) if track or path else None
         cars = {}
         for k, fpl in (self.doc["tracks"].get(key) or {}).items():
@@ -516,5 +517,5 @@ class FuelConfig:
             name = self.catalog.car_name(k)
             if name and name not in cars:
                 cars[name] = entry
-        cfg = {"defaults": dict(self.doc["defaults"]), "cars": cars}
+        cfg = {"defaults": {**self.doc["defaults"], **(defaults or {})}, "cars": cars}
         return _hash(cfg), cfg

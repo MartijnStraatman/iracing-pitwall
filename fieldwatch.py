@@ -228,6 +228,8 @@ def field_view(tr):
             "fpl": c.fpl, "fpl_cfg": c.fpl_cfg, "tank": r3(c.tank), "tank_pct": c.max_fuel_pct,
             "tank_source": c.tank_source, "state": car_state(c),
             "point": p.get("point") if p.get("status") == "stop" else None,
+            "overdue": p.get("overdue") if p.get("status") == "stop" else None,
+            "wet": c.wet,
             "earliest": p.get("earliest"), "latest": p.get("latest"), "stops_needed": p.get("stops_needed"),
             "stops": len(c.stops),
             "eval": {k: ev.get(k) for k in ("10_laps", "5_laps", "1_laps") if ev.get(k)}})
@@ -236,7 +238,8 @@ def field_view(tr):
         c = tr.cars.get(st["car"])
         stops.append({"car": st["car"], "label": c.label if c else str(st["car"]), "lap": st["lap"],
                       "stall_s": st["stall_s"], "fuel_added": st.get("fuel_added_est"), "full": st.get("full"),
-                      "kind": st.get("kind"), "caution": st.get("caution"), "eval": st.get("eval", {})})
+                      "kind": st.get("kind"), "caution": st.get("caution"), "penalty": bool(st.get("penalty")),
+                      "eval": st.get("eval", {})})
     tremain = s.time_remain if s and s.time_remain is not None and 0 <= s.time_remain < 86400 else None
     return {"track": tr.meta.track, "session_type": tr.meta.session_type, "practice": tr.is_practice,
             "t": r3(s.t) if s else None, "time_remain": r3(tremain),
@@ -244,4 +247,7 @@ def field_view(tr):
             "fill_rate": round(tr.fill_rate(), 2), "fill_source": fill_source(tr), "caution": tr.caution,
             "race_started": tr.race_started, "joined_late": tr.joined_late, "race_over": tr.race_over,
             "warnings": list(tr.warnings), "unknown_cars": sorted(tr.unknown_cars),
+            "declared_wet": tr.declared_wet, "wetness": tr.wetness,
+            "wet_factor": tr.wet_factor() if tr.declared_wet else None,
+            "wet_factor_from": tr.cfg.defaults.get("wet_fuel_factor_from"),
             "rows": rows, "stops": stops}

@@ -6,11 +6,17 @@
     uv run simulate_team.py --live --track vir   # the same race on VIR: the Race tab shows iRacing's map
 
 One team car, two drivers (Jim, Bas) who swap at every stop. Each driver's "PC" only sees
-what iRacing would show it: the car's fuel only while that driver is in the car.
+what iRacing would show it: the car's fuel only while that driver is in the car. The swap happens
+8 s into the stop, and for a second the car is out of the world on both PCs (seen at Monza
+2026-12-19: not on pit road, no lap position), so each PC ends the visit and starts it again.
 A collision on lap 15 makes the car ~5% thirstier for the rest of the race.
 
 With the field on (--live, or run(field=True)) the opponents make their own fuel stops and each
 agent runs the opponents' pit-stop predictor on DEMO_FUEL (the Mercedes is left out on purpose).
+
+--rain (run(rain_t=...)): from about lap 30 it rains, declared wet. Every car goes on wets at its
+next stop (tyres and fuel one after the other, as in iRacing); in the wet the cars are slower and
+burn less (RAIN), on slicks even more so.
 """
 from __future__ import annotations
 
@@ -39,6 +45,11 @@ RACE_S = 3 * 3600
 GREEN_T = 30.0
 CAUTION = (5400.0, 5700.0)
 PIT_IN, PIT_OUT, STALL = 0.955, 0.035, 0.985
+SWAP_AFTER_S, SWAP_BLINK_S = 8.0, 1.0          # the handover: s into the stall, s out of the world
+RAIN_T = GREEN_T + 2900.0                      # --rain: from about lap 30
+# in the rain: (lap time, fuel per lap) x these, on wets (the team car, the field) and on slicks
+RAIN = {"wets": (1.15, 0.92), "wets_field": (1.15, 0.90), "slicks": (1.30, 0.85)}
+TYRES_S = 25.0                                 # a change to wets, after the fuel (pitcore's tire_change_s)
 HERE = os.path.dirname(os.path.abspath(__file__))
 # the tracks the fake race can run on (use_track): Misano's name on a made-up shape, or VIR as the
 # agent drew it from a real .ibt, with its real path and ID, so the Race tab finds iRacing's map
@@ -128,6 +139,7 @@ class Car:
         self.noise = 1.0
         self.fnoise = 1.0
         self.v = 0.0                                  # m/s, for VelocityX
+        self.compound = 0                             # 0 dry, 1 wet
 
     @property
     def lc(self):
@@ -139,8 +151,9 @@ class Car:
 
 
 class TeamRace:
-    def __init__(self, seed=3, field=False):
+    def __init__(self, seed=3, field=False, blink=True, rain_t=None):
         self.rng = random.Random(seed)
+        self.rain_t = rain_t                              # session time it starts raining (None: dry)
         self.rng_field = random.Random(seed + 100)        # opponents' stops: the team's race stays the same
         self.field = field                                # opponents make fuel stops
         self.t = 0.0
@@ -151,6 +164,9 @@ class TeamRace:
         self.cars = opp[:2] + [Car(TEAM, 96.0, 2.76, team=True)] + opp[2:]
         self.team = self.cars[2]
         self.driver = 0                         # index into DRIVERS
+        self.swapped_at = None
+        self.blink = blink                      # the handover takes the car out of the world for a moment
+        self.swap_at = None                     # session time of the next handover (in the stall)
         self.team_inc = 0
         self.repair_s = 0.0
         self.checkered = False
@@ -173,6 +189,22 @@ class TeamRace:
     def leader(self):
         return max(self.cars, key=lambda c: c.progress)
 
+    @property
+    def wet(self):
+        return self.rain_t is not None and self.t >= self.rain_t
+
+    def rain(self, c):
+        """(lap time, fuel per lap) factors for car c in the conditions."""
+        if not self.wet:
+            return 1.0, 1.0
+        if c.compound >= 1:
+            return RAIN["wets" if c.team else "wets_field"]
+        return RAIN["slicks"]
+
+    def gone(self):
+        """The team car is out of the world: the moment of the handover."""
+        return self.blink and self.swap_at is not None and self.swap_at <= self.t < self.swap_at + SWAP_BLINK_S
+
     def step(self, dt):
         self.t += dt
         if self.state == 3 and self.t >= GREEN_T:
@@ -183,8 +215,13 @@ class TeamRace:
             if c.done:
                 continue
             before = c.progress
+            if c.team and self.swap_at is not None and self.t >= self.swap_at and c.state == "stall":
+                if self.swapped_at != self.swap_at:
+                    self.driver = 1 - self.driver                     # driver swap
+                    self.swapped_at = self.swap_at
+            rain_lap, rain_fuel = self.rain(c)
             if c.state == "track":
-                v = TRACK_M / (c.lap_s * c.noise) * (0.6 if self.caution else 1.0)
+                v = TRACK_M / (c.lap_s * rain_lap * c.noise) * (0.6 if self.caution else 1.0)
             elif c.state == "stall":
                 v = 0.0
                 c.stall_left -= dt
@@ -197,7 +234,7 @@ class TeamRace:
             c.progress += v * dt / TRACK_M
             c.v = v
             if c.state != "stall":
-                c.fuel -= c.fpl * c.fnoise * (v * dt / TRACK_M) * (0.6 if self.caution else 1.0)
+                c.fuel -= c.fpl * rain_fuel * c.fnoise * (v * dt / TRACK_M) * (0.6 if self.caution else 1.0)
             p0, p1 = before % 1.0, c.progress % 1.0
             crossed = lambda x: (p0 < x <= p1) or (p1 < p0 and (x > p0 or x <= p1))
             if math.floor(c.progress) > math.floor(before):           # line
@@ -230,17 +267,21 @@ class TeamRace:
                 c.state = "lane_in"
             elif c.state == "lane_in" and crossed(STALL):
                 c.state, c.plan_pit = "stall", False
-                need = (self._laps_to_finish(c) + 1.0) * c.fpl
+                wets = self.wet and c.compound < 1                    # on to wets: after the fuel
+                if wets:
+                    c.compound = 1
+                need = (self._laps_to_finish(c) + 1.0) * c.fpl * self.rain(c)[1]
                 c.target = c.tank if need > c.tank else max(c.fuel, need)
                 fuel_in = c.fuel
+                fill = (c.target - c.fuel) / FILL_RATE
                 if not c.team:                                        # an opponent: fuel (+ tyres)
-                    c.stall_left = max((c.target - c.fuel) / FILL_RATE, 22.0) + 1.0 + self.rng_field.uniform(0, 0.6)
+                    c.stall_left = ((fill + TYRES_S) if wets else max(fill, 22.0)) + 1.0 + self.rng_field.uniform(0, 0.6)
                     continue
-                self.driver = 1 - self.driver                         # driver swap
+                self.swap_at = self.t + SWAP_AFTER_S                  # the driver swap, see step's start
                 self.repair_s = 0.0
-                c.stall_left = max((c.target - c.fuel) / FILL_RATE, 22.0) + 6.0 + self.rng.uniform(0, 2)
+                c.stall_left = ((fill + TYRES_S) if wets else max(fill, 22.0)) + 6.0 + self.rng.uniform(0, 2)
                 self.truth_stops.append({"lap": c.lc + 1, "fuel_in": fuel_in, "target": c.target,
-                                         "driver_out": DRIVERS[self.driver][1]})
+                                         "driver_out": DRIVERS[1 - self.driver][1]})
                 self._lap_refuel = True
             elif c.state == "lane_out" and crossed(PIT_OUT):
                 c.state = "track"
@@ -249,17 +290,18 @@ class TeamRace:
 
     def _laps_to_finish(self, c):
         lead = self.leader()
-        laps_lead = math.ceil(lead.progress + self.time_left() / lead.lap_s) - lead.progress
-        return min(laps_lead * lead.lap_s / c.lap_s + 1, 10_000)
+        lead_s, c_s = lead.lap_s * self.rain(lead)[0], c.lap_s * self.rain(c)[0]
+        laps_lead = math.ceil(lead.progress + self.time_left() / lead_s) - lead.progress
+        return min(laps_lead * lead_s / c_s + 1, 10_000)
 
     def _decide(self, c):
-        laps_fuel = c.fuel / c.fpl
+        laps_fuel = c.fuel / (c.fpl * self.rain(c)[1])
         if laps_fuel >= self._laps_to_finish(c) - (c.progress % 1) + 0.3:
             return
         if laps_fuel < 1.0 + 0.6:
             c.plan_pit = True
             if c.team:                          # the crew chief, from the dashboard: whole litres
-                need = self._laps_to_finish(c) * c.fpl
+                need = self._laps_to_finish(c) * c.fpl * self.rain(c)[1]
                 self.pit_menu_l = float(math.ceil(max(0.0, min(c.tank, need) - c.fuel + 0.2 * c.fpl)))
 
 
@@ -273,6 +315,7 @@ class View:
         r, n = self.r, 64
         team = r.team
         driving = DRIVERS[r.driver][0] == self.uid
+        gone = r.gone()                                    # the handover: the car is in nobody's world
         if key == "WeekendInfo":
             return {"TrackDisplayName": TRACK_DISPLAY, "TrackConfigName": TRACK_CONFIG,
                     "TrackName": TRACK_PATH, "TrackID": TRACK_ID, "TrackNorthOffset": f"{math.pi / 2:.4f} rad",
@@ -292,11 +335,14 @@ class View:
             return {"DriverCarIdx": TEAM, "DriverUserID": self.uid, "DriverCarFuelMaxLtr": "104.000",
                     "DriverCarMaxFuelPct": "1.000 %", "Drivers": drivers}
         simple = {"SessionTime": r.t, "SessionNum": 0, "SessionState": r.state, "PlayerCarIdx": TEAM,
+                  "WeatherDeclaredWet": r.wet, "TrackWetness": 5 if r.wet else 1,    # 5: moderately wet
+                  "Precipitation": 0.4 if r.wet else 0.0,
+                  "PlayerTireCompound": team.compound if driving else 0,
                   "SessionFlags": 0x4000 if r.caution else 0,
                   "SessionTimeRemain": max(0.0, r.time_left()) if r.t >= GREEN_T else float(RACE_S),
                   "SessionLapsRemainEx": 32767,
-                  "FuelLevel": team.fuel if driving else 0.0,
-                  "IsOnTrack": driving, "PlayerCarInPitStall": driving and team.state == "stall",
+                  "FuelLevel": team.fuel if driving and not gone else 0.0,
+                  "IsOnTrack": driving and not gone, "PlayerCarInPitStall": driving and not gone and team.state == "stall",
                   "PlayerCarTeamIncidentCount": r.team_inc if driving else 0,
                   "PlayerCarMyIncidentCount": 0, "PitRepairLeft": r.repair_s if driving else 0.0,
                   "PitOptRepairLeft": 0.0, "FastRepairUsed": 0,
@@ -305,7 +351,7 @@ class View:
         if key in simple:
             return simple[key]
         if key in ("VelocityX", "VelocityY", "Yaw", "YawNorth"):  # the driver's own car: car frame, heading
-            if not driving:
+            if not driving or gone:
                 return 0.0
             if key == "YawNorth":                                  # compass heading: the track's x is east
                 return (math.pi / 2 - track_point(team.pct)[2]) % (2 * math.pi)
@@ -318,19 +364,19 @@ class View:
             if key == "CarIdxLapCompleted":
                 arr[i] = c.lc
             elif key == "CarIdxLapDistPct":
-                arr[i] = c.pct
+                arr[i] = -1.0 if c.team and gone else c.pct
             elif key == "CarIdxOnPitRoad":
-                arr[i] = c.state in ("lane_in", "stall", "lane_out")
+                arr[i] = c.state in ("lane_in", "stall", "lane_out") and not (c.team and gone)
             elif key in ("CarIdxPosition", "CarIdxClassPosition"):
                 arr[i] = order.index(c) + 1
             elif key == "CarIdxLastLapTime":
                 arr[i] = c.last_lap
             elif key == "CarIdxBestLapTime":
                 arr[i] = c.best
-            elif key == "CarIdxTrackSurface":
-                arr[i] = 1 if c.state == "stall" else 3           # in pit stall / on track
+            elif key == "CarIdxTrackSurface":                         # not in world / in pit stall / on track
+                arr[i] = -1 if c.team and gone else 1 if c.state == "stall" else 3
             elif key == "CarIdxTireCompound":
-                arr[i] = 0
+                arr[i] = c.compound
             elif key == "CarIdxF2Time":                               # race: seconds behind the leader
                 arr[i] = (lead.progress - c.progress) * c.lap_s if r.state >= 4 else -1.0
         if key.startswith("CarIdx"):
@@ -338,10 +384,11 @@ class View:
         raise KeyError(key)
 
 
-def run(fast=True, speed=20.0, data_dir="sim_hub_data", port=8765, key="demo", http=False, field=False, tick=None):
+def run(fast=True, speed=20.0, data_dir="sim_hub_data", port=8765, key="demo", http=False, field=False, tick=None,
+        rain=False):
     """tick(race): called after every step (tests: the notifications as the race goes)."""
     shutil.rmtree(data_dir, ignore_errors=True)
-    race = TeamRace(field=field)
+    race = TeamRace(field=field, rain_t=RAIN_T if rain else None)
     hub = Hub(key, data_dir)
     if field:
         hub.set_fuel(DEMO_FUEL)
@@ -448,6 +495,7 @@ def main():
     ap.add_argument("--http", action="store_true", help="fast run, but agents talk to the hub over HTTP")
     ap.add_argument("--field", action="store_true", help="opponents make fuel stops and the agents predict them "
                                                          "(always on with --live)")
+    ap.add_argument("--rain", action="store_true", help="rain from about lap 30: every car goes on wets at its next stop")
     ap.add_argument("--track", choices=sorted(TRACKS), default="misano",
                     help="misano: a made-up shape (default); vir: Virginia International Raceway as the agent drew "
                          "it from a real .ibt, so the Race tab shows iRacing's map of it (the browser needs internet)")
@@ -457,7 +505,7 @@ def main():
         print(f"open http://localhost:{args.port}/ and log in as demo / demodemo  (race runs {args.speed:g}x real time, Ctrl+C to stop)")
     try:
         race, hub, srv = run(fast=not args.live, speed=args.speed, port=args.port, http=args.http,
-                             field=args.live or args.field)
+                             field=args.live or args.field, rain=args.rain)
     except KeyboardInterrupt:
         return
     check(race, hub)

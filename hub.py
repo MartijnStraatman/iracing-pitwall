@@ -83,6 +83,7 @@ class Hub:
         self.maps = TrackMaps(data_dir)
         self.laps = LapStore(data_dir)
         self.agent_version = agent_version()
+        self.wet_sent = {}          # track entry -> the wet factor last sent (wet_factor)
 
     # ---- persistence -------------------------------------------------------
     def _path(self, key):
@@ -110,6 +111,7 @@ class Hub:
                         car.load(e["kind"], e["rec"])
                     except (ValueError, KeyError):
                         continue
+            car.loaded()
             car.updated = os.path.getmtime(os.path.join(self.data_dir, name))
             if car.laps or car.stops:
                 print(f"loaded {key}: {len(car.laps)} laps, {len(car.stops)} stops")
@@ -300,7 +302,8 @@ class Hub:
             if session:
                 session["models"] = car_models(session["models"], self.catalog)
                 session["track_key"] = self._track_key(session["track"], session["track_path"])
-                resolved = self.fuel.resolve(session["track"], session["track_path"])[0] if session["track"] else None
+                # the version the agents get: with the wet factor our car measures, in the wet
+                resolved = self._resolve(session["track"], session["track_path"])[0] if session["track"] else None
             known = self._learn()
             for m in known["models"]:
                 m["key"] = self.catalog.car_key(m.get("path") or m["name"])
@@ -338,11 +341,65 @@ class Hub:
             return self.fuel.set(doc, base)
 
     def fuel_for(self, track, path=None):
-        """(version, pitcore's config, how many car models have fuel data) for an agent's track."""
+        """(version, pitcore's config, how many car models have fuel data) for an agent's track.
+        In the wet, with the wet factor our car measures (wet_factor)."""
         with self.lock:
-            version, cfg = self.fuel.resolve(track, path)
-            entry = self.fuel.track_entry(track, path)
+            version, cfg, entry = self._resolve(track, path)
             return version, cfg, len(self.fuel.doc["tracks"].get(entry) or {})
+
+    def _resolve(self, track, path):
+        """(version, config, track entry) as the agents get it (self.lock held)."""
+        entry = self.fuel.track_entry(track, path)
+        version, cfg = self.fuel.resolve(track, path, self.wet_factor(track, path, entry))
+        return version, cfg, entry
+
+    def wet_factor(self, track, path, entry):
+        """Our car's fuel per lap on wets in a session declared wet, relative to its own in the dry
+        this session (else to its fuel data, as in a race that starts wet), as pitcore's
+        wet_fuel_factor: in the wet, everyone's fuel data x that (Monza 2026-12-19: our car 0.93 of
+        its fuel data, the field ~0.88 while it rained). Against our own dry laps, so what sets our
+        car apart from its fuel data (a driver, damage) stays out of it. From the newest team car
+        on the track with data < 10 min old; None (the fuel data's setting) while it has no such
+        laps. A new value only when it moved by WET_STEP, so the agents don't get a new config
+        every lap."""
+        now = time.time()
+        cars = [c for c in self.cars.values() if now - c.updated < 600 and _same_track(c.meta, track, path)]
+        if not cars:
+            return None
+        c = max(cars, key=lambda x: x.updated)
+        fpl = c.wet_fpl()
+        if fpl is None:
+            return None
+        dry = c.dry_fpl()
+        if dry is None:
+            key = self.fuel.catalog.car_key(c.meta.get("car_path") or c.meta.get("car_name") or "")
+            _, cfg = self.fuel.resolve(track, path)
+            dry = parse_fpl((cfg["cars"].get(key) or cfg["cars"].get(c.meta.get("car_name")) or {}).get("fuel_per_lap"))
+        if not dry:
+            return None
+        f = round(min(WET_MAX, max(WET_MIN, fpl / dry)), 2)
+        last = self.wet_sent.get(entry)
+        if last is not None and abs(f - last) < WET_STEP:
+            f = last
+        self.wet_sent[entry] = f
+        return {"wet_fuel_factor": f, "wet_fuel_factor_from": "our car"}
+
+
+WET_MIN, WET_MAX, WET_STEP = 0.7, 1.1, 0.02
+
+
+def parse_fpl(v):
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    return f if f > 0 else None
+
+
+def _same_track(meta, track, path):
+    if path and meta.get("track_path"):
+        return meta["track_path"] == path
+    return bool(track) and meta.get("track") == track
 
 
 def car_models(cars, catalog):

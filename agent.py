@@ -32,6 +32,7 @@ import urllib.parse
 import urllib.request
 
 from fieldwatch import FieldWatcher
+from pitcore import PENALTY_SEEN_S, black_flag
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # The code that runs on a teammate's PC. The hub computes the same hash over the copies it was
@@ -352,6 +353,8 @@ class TeamAgent:
         self.pit_open = False                   # an "in" was sent and its "out" not yet
         self.stall_s = 0.0
         self.prev_t = None
+        self.black_t = None                     # when our car last had the black flag (a penalty to serve)
+        self.pit_t = None                       # when the open visit began
 
     # ---- helpers ----------------------------------------------------------------
     def _track_lap_times(self, lastlap):
@@ -410,12 +413,17 @@ class TeamAgent:
         best = _get(ir, "CarIdxBestLapTime")
         self._track_lap_times(lastlap or [])
         state = int(_get(ir, "SessionState", 0))
-        caution = bool(int(_get(ir, "SessionFlags", 0)) & FLAG_CAUTION)
+        flags = int(_get(ir, "SessionFlags", 0) or 0)
+        caution = bool(flags & FLAG_CAUTION)
+        # a black flag: the driver's own SessionFlags, or the car's in CarIdxSessionFlags (every PC)
+        if black_flag([flags if driving else 0], 0) or black_flag(_get(ir, "CarIdxSessionFlags"), car):
+            self.black_t = t
         if self.green_t is None and state >= STATE_RACING and stype.lower().startswith("race"):
             self.green_t = t
 
         lc = lcs[car]
         our_prog = lc + pct[car] if lc is not None and lc >= 0 and pct and pct[car] >= 0 else None
+        cond = self._conditions(ir, car, driving)
         car_on_pit = bool(onpit[car]) if onpit else False
         surf = _get(ir, "CarIdxTrackSurface")
         car_surf = _at(surf, car)
@@ -437,10 +445,14 @@ class TeamAgent:
             self.pit_open = car_on_pit and in_world and counts
         elif car_on_pit and not self.prev_pit and counts:
             ev = {"type": "pit", "phase": "in"}
-            self.pit_open, self.stall_s = True, 0.0
+            self.pit_open, self.stall_s, self.pit_t = True, 0.0, t
         elif self.pit_open and (not car_on_pit or not in_world):
             ev = {"type": "pit", "phase": "out", "stall_s": round(self.stall_s, 1)}
             self.pit_open = False
+        if ev and self.black_t is not None and self.black_t >= (self.pit_t if self.pit_t is not None else t) - PENALTY_SEEN_S:
+            ev["penalty"] = True                # black flag shortly before the visit or during it: served
+            if ev["phase"] == "out":
+                self.black_t = None             # it says nothing about the next visit
         if ev:
             ev.update(t=t, progress=round(our_prog, 4) if our_prog is not None else None, driver=me.get("UserName"),
                       fuel=round(fuel, 3) if driving and in_world and fuel is not None else None)
@@ -462,6 +474,7 @@ class TeamAgent:
             elif lc == self.prev_lc + 1:
                 rec = {"type": "lap", "lap": lc, "driver": me.get("UserName"), "t": t,
                        "pit": self.lap_pit or car_on_pit, "caution": self.lap_caution or caution,
+                       "compound": cond["compound"], "wet": cond["declared_wet"],
                        "_cross_dt": (t - self.cross_t) if self.cross_t is not None else None,
                        "_last_at_cross": lastlap[car] if lastlap else None}
                 if driving:
@@ -526,6 +539,7 @@ class TeamAgent:
             self.last_snap = wall
             snap = self._snap(ir, di, wi, stype, me, drivers, role, driving, t, our_prog, car, car_on_pit,
                               pos, cpos, lastlap, best, lcs, pct, state, caution, fuel, sub, snum, wall)
+            snap["race"].update(cond)
             try:
                 snap.update(self.board.snap_parts(wall, t, drivers, lcs, pct, onpit, surf, pos, cpos,
                                                   lastlap, best, _get(ir, "CarIdxF2Time")))
@@ -533,6 +547,23 @@ class TeamAgent:
                 self._warn_once("the leaderboard", e)
             msgs.append(snap)
         return msgs
+
+    @staticmethod
+    def _conditions(ir, car, driving):
+        """The weather as the sim says it: wet track (irsdk_TrackWetness: 1 dry .. 7 extremely wet,
+        0 unknown), rain at the start/finish line (0..1), declared wet (rain tyres allowed), our
+        car's tyres (0 dry, 1 wet; CarIdxTireCompound, public; the driver's own reading else)."""
+        wet = _get(ir, "TrackWetness")
+        precip = _get(ir, "Precipitation")
+        declared = _get(ir, "WeatherDeclaredWet")
+        comp = _at(_get(ir, "CarIdxTireCompound"), car)
+        if (comp is None or comp < 0) and driving:
+            comp = _get(ir, "PlayerTireCompound")
+        ok = lambda v, hi: isinstance(v, (int, float)) and math.isfinite(v) and 0 <= v <= hi   # noqa: E731
+        return {"wetness": int(wet) if ok(wet, 7) and wet > 0 else None,
+                "precip": round(float(precip), 3) if ok(precip, 1) else None,
+                "declared_wet": bool(declared) if declared is not None else None,
+                "compound": int(comp) if ok(comp, 9) else None}
 
     @staticmethod
     def _track_name(wi):
