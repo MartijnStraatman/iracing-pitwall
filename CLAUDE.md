@@ -307,7 +307,7 @@ kubectl apply -k .                                  # cluster, see k8s/README.md
 ## Open items
 
 - First live race 2026-12-19 (Monza, wet): the driving PC was found on both PCs, the box advice and
-  the finish lap held up; a swap was split in two stops (fixed since, not yet deployed). Still to
+  the finish lap held up; a swap was split in two stops (fixed and deployed 2026-12-20, ae6d7eb). Still to
   verify: the rain fixes in a live session, `CarIdxSessionFlags` for other cars' penalties, the crew
   chief's pit menu on the driver's PC.
 - pitpredict's own copy of the model is still its first commit (2026-11-21): bring it up to
