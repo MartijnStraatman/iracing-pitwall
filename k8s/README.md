@@ -93,9 +93,11 @@ services on 443: `fcm.googleapis.com`, `updates.push.services.mozilla.com`, `web
 `*.notify.windows.com`. Nothing else.
 
 **Telemetry files** (optional). The agents send their laps from iRacing's .ibt files to the hub
-whatever happens; the files themselves go to an S3 bucket when the hub has one. Make an S3 user
-that reaches only the prefix (OVHcloud: *Object Storage → Users*, import a policy allowing
-`s3:PutObject` and `s3:GetObject` on `arn:aws:s3:::<bucket>/teamdash/*`), then:
+whatever happens; the files themselves go to an S3 bucket when the hub has one. Give them a bucket
+of their own and an S3 user that reaches only that bucket (OVHcloud: *Object Storage → Users*, no
+role, import a policy allowing `s3:PutObject` and `s3:GetObject` on `arn:aws:s3:::<bucket>` and
+`arn:aws:s3:::<bucket>/*`). Not a folder in a bucket that holds anything else, such as backups:
+OVH's policy for a folder denied everything, and a role reaches every bucket. Then:
 ```
 kubectl -n teamdash create secret generic teamdash-s3 \
   --from-literal=TEAMDASH_S3_ENDPOINT=https://s3.de.io.cloud.ovh.net --from-literal=TEAMDASH_S3_REGION=de \

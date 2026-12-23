@@ -303,8 +303,11 @@ kubectl apply -k .                                  # cluster, see k8s/README.md
   within a minute of leaving the car, also without a bucket), then the file. The agent cuts them, not the
   hub from S3: no way out for the hub, no 256 Mi pod reading 700 MB files. The hub holds the bucket's key
   and signs links (SigV4, local): no S3 key on the teammates' PCs, and the hub needs no egress. The bucket
-  is streetman-lab under `teamdash/` (the user's choice), with an S3 user whose policy reaches only that
-  prefix (to check: a GET under `longhorn/` answers 403). Only files recorded after the agent's first
+  is `streetman-teamdash` (files under `teamdash/`), with an S3 user without a role whose policy reaches
+  only it. First the user chose a folder `teamdash/` in streetman-lab, the backups' bucket: OVH's policy on
+  that folder denied everything (also the folder), and the role that replaced it reached the whole bucket
+  (read, write, delete the backups); so a bucket of its own (2026-12-23), and the homelab's render refuses
+  the backups' bucket and key for it. Only files recorded after the agent's first
   start (`--ibt-since` for older). Clean laps only to the hub (as the page ticks them); the whole file is in
   the bucket, so the hub may prune old laps that aren't anyone's best when it's full.
 - Pit menu check (2026-12-16): the app only reads the pit menu, never sets it (the crew chief
@@ -344,9 +347,9 @@ kubectl apply -k .                                  # cluster, see k8s/README.md
 
 ## Open items
 
-- Telemetry files (2026-12-23): before the hub gets the bucket, an OVH S3 user with a policy on
-  `streetman-lab/teamdash/*` only (check 403 under `longhorn/`), its key in the homelab's secrets folder
-  (`teamdash-s3-access-key`, `-secret-key`) and the Secret applied. On a teammate's PC, check: the file
+- Telemetry files (2026-12-23): the hub has its bucket since 2026-12-23 (`streetman-teamdash`, Secret
+  `teamdash-s3`; checked: its user reads and writes there, and is refused listing, reading and writing in
+  streetman-lab; links the pod signs work from outside). No agent has uploaded a real file yet. On a teammate's PC, check: the file
   closes when you leave the car, `IsDiskLoggingEnabled` exists live, the child runs at below normal.
 - First live race 2026-12-19 (Monza, wet): the driving PC was found on both PCs, the box advice and
   the finish lap held up; a swap was split in two stops (fixed and deployed 2026-12-20, ae6d7eb). Still to
