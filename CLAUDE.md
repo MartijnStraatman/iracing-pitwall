@@ -131,8 +131,8 @@ kubectl apply -k .                                  # cluster, see k8s/README.md
   (34 % on VIR's, 190 MB/s on a Mac). iRacing starts a file when you get in the car and closes it (writes
   the record count) when you leave it, with the sim still running (2026-12-23, Offline Testing at Watkins
   Glen: the agent had the laps on the hub ~1 min after the last lap; the 15-min fallback wasn't needed).
-  The live variables `IsDiskLoggingEnabled`/`IsDiskLoggingActive` aren't in the .ibt files we have; that
-  `IsDiskLoggingEnabled` exists live is **not yet verified** (recording was on, so the agent had nothing to say).
+  The live variables `IsDiskLoggingEnabled`/`IsDiskLoggingActive` aren't in the .ibt files; `IsDiskLoggingEnabled`
+  exists live and goes false when Alt+L turns recording off in the car (2026-12-23: the agent said so).
 
 ## Design decisions
 
@@ -353,9 +353,8 @@ kubectl apply -k .                                  # cluster, see k8s/README.md
   `teamdash-s3`; checked: its user reads and writes there, and is refused listing, reading and writing in
   streetman-lab; links the pod signs work from outside). The first real file came from the owner's PC on
   2026-12-23 (Offline Testing, Watkins Glen: 2 clean laps on the hub, the file in the bucket, 1 min after
-  the last lap; a lap with incidents stayed off the hub). Still to check on a PC: recording turned off with
-  Alt+L in the car makes the agent say so (`IsDiskLoggingEnabled` live); the child at below normal (it
-  runs < 1 s on a short file: look on a race's file).
+  the last lap; a lap with incidents stayed off the hub). Recording turned off with Alt+L: the agent said
+  so. Still to check on a PC: the child at below normal (it runs < 1 s on a short file: look on a race's file).
 - First live race 2026-12-19 (Monza, wet): the driving PC was found on both PCs, the box advice and
   the finish lap held up; a swap was split in two stops (fixed and deployed 2026-12-20, ae6d7eb). Still to
   verify: the rain fixes in a live session, `CarIdxSessionFlags` for other cars' penalties, the crew
