@@ -128,9 +128,11 @@ kubectl apply -k .                                  # cluster, see k8s/README.md
   `Lat`/`Lon` doubles (only in .ibt); `LapLastLapTime` updates ~1.6 s after the line and agrees with
   the crossing interpolated from `LapDistPct` (123.16 s both). The YAML's `DriverInfo.DriverUserID`
   is the PC's driver (the one in the car while it records). gzip -1 takes a file to about a third
-  (34 % on VIR's, 190 MB/s on a Mac). The live variables `IsDiskLoggingEnabled`/`IsDiskLoggingActive`
-  aren't in the .ibt files we have; that iRacing closes the file (writes the record count) when you
-  leave the car is **not yet verified** on a PC (the agent also takes a file unchanged for 15 min).
+  (34 % on VIR's, 190 MB/s on a Mac). iRacing starts a file when you get in the car and closes it (writes
+  the record count) when you leave it, with the sim still running (2026-12-23, Offline Testing at Watkins
+  Glen: the agent had the laps on the hub ~1 min after the last lap; the 15-min fallback wasn't needed).
+  The live variables `IsDiskLoggingEnabled`/`IsDiskLoggingActive` aren't in the .ibt files we have; that
+  `IsDiskLoggingEnabled` exists live is **not yet verified** (recording was on, so the agent had nothing to say).
 
 ## Design decisions
 
@@ -349,8 +351,11 @@ kubectl apply -k .                                  # cluster, see k8s/README.md
 
 - Telemetry files (2026-12-23): the hub has its bucket since 2026-12-23 (`streetman-teamdash`, Secret
   `teamdash-s3`; checked: its user reads and writes there, and is refused listing, reading and writing in
-  streetman-lab; links the pod signs work from outside). No agent has uploaded a real file yet. On a teammate's PC, check: the file
-  closes when you leave the car, `IsDiskLoggingEnabled` exists live, the child runs at below normal.
+  streetman-lab; links the pod signs work from outside). The first real file came from the owner's PC on
+  2026-12-23 (Offline Testing, Watkins Glen: 2 clean laps on the hub, the file in the bucket, 1 min after
+  the last lap; a lap with incidents stayed off the hub). Still to check on a PC: recording turned off with
+  Alt+L in the car makes the agent say so (`IsDiskLoggingEnabled` live); the child at below normal (it
+  runs < 1 s on a short file: look on a race's file).
 - First live race 2026-12-19 (Monza, wet): the driving PC was found on both PCs, the box advice and
   the finish lap held up; a swap was split in two stops (fixed and deployed 2026-12-20, ae6d7eb). Still to
   verify: the rain fixes in a live session, `CarIdxSessionFlags` for other cars' penalties, the crew
