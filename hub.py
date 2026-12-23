@@ -238,7 +238,7 @@ class Hub:
 
     def drivers(self, kind="race"):
         with self.lock:
-            return driver_stats(list(self.cars.values()), "all" if kind == "all" else "race")
+            return driver_stats(list(self.cars.values()), kind if kind in ("all", "practice") else "race")
 
     # ---- opponents' pit stops ----------------------------------------------
     def field_state(self, session=None, now=None):

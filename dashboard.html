@@ -256,6 +256,9 @@ font-size:12px;box-shadow:0 6px 18px rgba(0,0,0,.16);pointer-events:none;white-s
 .cmpt tr[data-corner]{cursor:pointer}
 .cmpt tr.sel td{background:var(--surface-0)}
 details.card summary{cursor:pointer;font-weight:600}
+td details summary{cursor:pointer;margin-top:3px;width:max-content}
+.sesslist{margin:4px 0 2px;padding-left:16px;font-size:12px;color:var(--text-secondary);white-space:normal}
+.sesslist li{margin:3px 0}
 details.card[open] summary{margin-bottom:6px}
 </style>
 </head>
@@ -1454,6 +1457,13 @@ const archDiv = on => on ? `<div class="banner info">You're looking at an earlie
 app.addEventListener("click", e => {
   if (e.target.closest("#backnow")) { archived = null; selected = null; pinned = false; fieldSel = null; reportEtag = null; restart(); return; }
   if (e.target.closest("#logout")) { logout(); return; }
+  const c = e.target.closest("[data-cmp]");
+  if (c) {                                   // a track's practice: the Drivers tab's comparison, at that track
+    drvKind = "practice"; drvFocus = c.dataset.cmp; drvSig = "";
+    try { sessionStorage.setItem("teamdash.drvkind", drvKind); } catch (e2) {}
+    location.hash = "#drivers";
+    return;
+  }
   const o = e.target.closest("[data-open]");
   if (o) openSession(o.dataset.open, o.dataset.label, o.dataset.to || "team");
 });
@@ -1471,7 +1481,16 @@ function renderSessions(d){
   const t = myTeam();
   const out = `<p class="note">Logged in as ${esc(ME ? ME.user.name : "?")}${t ? ` · team ${esc(t.name)}` : ""} · <a href="#account">Team and account</a> · <button class="linkbtn" id="logout">Log out</button></p>`;
   if (!ss.length) { app.innerHTML = h + `<div class="banner info">No sessions on the hub yet: they appear here once a teammate has driven a lap.</div>` + out; return; }
-  const rows = ss.map(x => {
+  // practice, qualifying and testing at one track: one row (at its newest session's place) when there's more than one
+  const groups = new Map(), items = [], placed = new Set();
+  for (const x of ss) if (isPractice(x)) groups.set(x.track, [...(groups.get(x.track) || []), x]);
+  for (const x of ss) {
+    const g = isPractice(x) ? groups.get(x.track) : null;
+    if (!g || g.length < 2) items.push(x);
+    else if (!placed.has(x.track)) { placed.add(x.track); items.push({group: g}); }
+  }
+  const rows = items.map(x => {
+    if (x.group) return sessGroupRow(x.group);
     const live = x.state === "live" ? ` <span class="live"><i></i>live</span>` : x.state === "frozen" ? ` <span class="live stale"><i></i>no data</span>` : "";
     const links = [openBtn(x.key, x.session_type, x.track, x.when, "Race", "race"), x.field ? openBtn(x.key, x.session_type, x.track, x.when, "Report", "report") : ""].filter(Boolean).join(" · ");
     const drv = (x.drivers || []).join(", ");
@@ -1483,11 +1502,36 @@ function renderSessions(d){
       <td class="l np">${esc(drv || "–")}</td><td>${x.laps}</td><td class="np">${x.stops}</td><td class="np">${lapTime(x.best)}</td></tr>`;
   }).join("");
   h += `<div class="card tw"><table class="ov tight"><tr><th class="l">Session</th><th class="l np">Drivers</th><th>Laps</th><th class="np">Stops</th><th class="np">Best lap</th></tr>${rows}</table>
-    <p class="note">Open a session to see it in Team car, Race, Field and Report; <i>Back to now</i> on any of them returns to the current session. Best lap: the team's fastest lap without pit lane or caution.</p></div>` + out;
+    <p class="note">Open a session to see it in Team car, Race, Field and Report; <i>Back to now</i> on any of them returns to the current session. Best lap: the team's fastest lap without pit lane or caution.
+    ${groups.size && items.some(x => x.group) ? "Practice, qualifying and testing at one track are one row: <i>Compare the drivers</i> puts all of them side by side (Drivers, Practice)." : ""}</p></div>` + out;
   app.innerHTML = h;
+  app.querySelectorAll("details[data-grp]").forEach(el => el.ontoggle = () => { el.open ? sessOpen.add(el.dataset.grp) : sessOpen.delete(el.dataset.grp); });
+}
+const isPractice = x => !String(x.session_type || "").toLowerCase().startsWith("race");
+const sessOpen = new Set();                 // practice rows whose sessions are shown (kept over the redraws)
+const dayShort = w => new Date(w * 1000).toLocaleDateString([], {day: "numeric", month: "short"});
+function sessGroupRow(g){
+  const track = g[0].track || "", ws = g.map(x => x.when).filter(Boolean);
+  const first = ws.length ? dayShort(Math.min(...ws)) : "", last = ws.length ? dayShort(Math.max(...ws)) : "";
+  const drv = [...new Set(g.flatMap(x => x.drivers || []))].join(", ");
+  const laps = g.reduce((a, x) => a + (x.laps || 0), 0), stops = g.reduce((a, x) => a + (x.stops || 0), 0);
+  const bs = g.map(x => x.best).filter(Boolean), best = bs.length ? Math.min(...bs) : null;
+  const live = g.some(x => x.state === "live") ? ` <span class="live"><i></i>live</span>` : "";
+  const cars = [...new Set(g.map(x => x.car).filter(Boolean))].join(", ");
+  const cmp = text => `<button class="linkbtn" data-cmp="${esc(track)}">${esc(text)}</button>`;
+  const list = g.map(x => `<li>${openBtn(x.key, x.session_type, x.track, x.when, atText(x.when))} · ${esc(x.session_type || "")}
+      · ${esc((x.drivers || []).join(", ") || "–")} · ${plural(x.laps, "lap")}${x.best ? ` · best ${lapTime(x.best)}` : ""}${x.state === "live" ? ` <span class="live"><i></i>live</span>` : ""}</li>`).join("");
+  return `<tr><td class="l">${cmp(`Practice · ${g.length} sessions`)}${live}
+      <div class="sub">${esc(track)}</div>
+      <div class="sub">${esc([first === last ? first : `${first} – ${last}`, cars].filter(Boolean).join(" · "))}</div>
+      <div class="sub po">${esc([drv, best ? "best " + lapTime(best) : ""].filter(Boolean).join(" · "))}</div>
+      <div class="sub">${cmp("Compare the drivers")}</div>
+      <details data-grp="${esc(track)}"${sessOpen.has(track) ? " open" : ""}><summary class="sub">The ${g.length} sessions</summary><ul class="sesslist">${list}</ul></details></td>
+    <td class="l np">${esc(drv || "–")}</td><td>${laps}</td><td class="np">${stops}</td><td class="np">${lapTime(best)}</td></tr>`;
 }
 
 let drvData = null, drvSig = "", drvKind = "race", drvAll = false, drvW = 0;
+let drvFocus = null;                        // a track to scroll to once drawn (Sessions: Compare the drivers)
 try { drvKind = sessionStorage.getItem("teamdash.drvkind") || "race"; } catch (e) {}
 async function loadDrivers(){
   let d;
@@ -1502,12 +1546,13 @@ window.addEventListener("resize", () => { if (tab === "drivers" && drvData && Ma
 function renderDrivers(d){
   if (tab !== "drivers") return;
   drvW = chartW(560);
-  const ds = (d.drivers || []).filter(x => x.driver !== "?"), colors = {}, what = d.kind === "all" ? "session" : "race";
+  const ds = (d.drivers || []).filter(x => x.driver !== "?"), colors = {}, prac = d.kind === "practice";
+  const what = d.kind === "all" ? "session" : prac ? "practice session" : "race";
   ds.forEach((x, i) => colors[x.driver] = `var(--d${(i % 4) + 1})`);
   let h = connDiv() + `<div id="drivers"><div class="top"><span class="team">Drivers</span>${drvSwitch("drivers")}<span class="sub">${plural(d.races.length, what)} on the hub</span>
-    <span class="right"><span class="seg" style="margin:0">${[["race", "Races"], ["all", "All sessions"]].map(([k, t]) => `<button data-dk="${k}" class="${d.kind === k ? "on" : ""}">${t}</button>`).join("")}</span></span></div>`;
+    <span class="right"><span class="seg" style="margin:0">${[["race", "Races"], ["practice", "Practice"], ["all", "All sessions"]].map(([k, t]) => `<button data-dk="${k}" class="${d.kind === k ? "on" : ""}">${t}</button>`).join("")}</span></span></div>`;
   if (!ds.length) {
-    app.innerHTML = h + `<div class="banner info">No ${what}s with laps on the hub yet.${d.kind === "race" ? " Practice and qualifying count under <b>All sessions</b>." : ""}</div></div>`;
+    app.innerHTML = h + `<div class="banner info">No ${what}s with laps on the hub yet.${d.kind === "race" ? " Practice, qualifying and testing are under <b>Practice</b>." : ""}</div></div>`;
     bindDrivers(); return;
   }
   // ---- a card per driver
@@ -1520,16 +1565,22 @@ function renderDrivers(d){
     <tr><td>Incidents</td><td>${x.incidents}${x.inc_per_100 != null ? ` <span class="muted">· ${f1(x.inc_per_100, 1)} per 100 laps</span>` : ""}</td></tr></table></div>`).join("") + `</div>`;
   // ---- best lap per track (and car), side by side
   const gap = (g, v) => g ? "+" + f1(g, 3) : v ? `<span class="muted">fastest</span>` : "–";
-  h += `<h2>Best lap per track</h2><div class="tcards">` + d.tracks.map(t => {
+  h += `<h2>${prac ? "Practice per track" : "Best lap per track"}</h2><div class="tcards">` + d.tracks.map(t => {
     const rows = t.drivers.map(r => `<tr><td class="l">${carLabel(colors[r.driver], r.driver)}</td>
       <td>${r.best === t.fastest ? `<b>${lapTime(r.best)}</b>` : lapTime(r.best)}${r.gap_best ? `<div class="sub po">+${f1(r.gap_best, 3)}</div>` : ""}</td><td class="np">${gap(r.gap_best, r.best)}</td>
       <td>${lapTime(r.avg)}${r.gap_avg ? `<div class="sub po">+${f1(r.gap_avg, 3)}</div>` : ""}</td><td class="np">${gap(r.gap_avg, r.avg)}</td><td>${r.laps}</td></tr>`).join("");
-    return `<section class="card trk"><div class="h3">${esc(t.track)}</div><div class="sub">${esc(t.car)} · ${plural(t.laps, "lap")}</div>
+    const span = t.first && t.last ? (dayShort(t.first) === dayShort(t.last) ? dayShort(t.first) : `${dayShort(t.first)} – ${dayShort(t.last)}`) : "";
+    return `<section class="card trk" data-track="${esc(t.track)}"><div class="h3">${esc(t.track)}</div>
+      <div class="sub">${esc([t.car, plural(t.laps, "lap"), prac ? `${plural((t.sessions || []).length, "session")}${span ? ", " + span : ""}` : ""].filter(Boolean).join(" · "))}</div>
       <div class="tw"><table class="ov tight"><tr><th class="l">Driver</th><th>Best</th><th class="np">Gap</th><th>Average</th><th class="np">Gap</th><th>Laps</th></tr>${rows}</table></div>
-      <div class="chart">${stripChart(t.drivers, colors)}</div>${sectorPart(t, colors)}</section>`;
+      <div class="chart">${stripChart(t.drivers, colors)}</div>${sectorPart(t, colors)}${prac ? trackSessions(t, colors) : ""}</section>`;
   }).join("") + `</div><p class="note">Average: green laps (no pit, caution, swap or slow laps). Each dot below a table is one green lap; the line is the driver's average.
     ${d.tracks.some(t => t.sec_fastest) ? `Sectors: iRacing's own for the track. <i>Best</i>: each driver's fastest time in each sector over all their laps there (without pit lane or caution); the ideal lap adds those up. <i>Average</i>: over green laps. Under a time: the lowest and highest speed in that sector, typical of the driver's green laps (from the driving PC; laps since 23 Dec 2026). On the map each sector is in the colour of whoever is fastest there.` : ""}</p>`;
-  // ---- per race, newest first
+  // ---- per race, newest first (practice: in its track's card)
+  if (prac) {
+    app.innerHTML = h + `<p class="note">Practice: every session that isn't a race (practice, qualifying, offline testing), per track and car, all dates together; each card lists its sessions.</p></div>`;
+    bindDrivers(); focusTrack(); return;
+  }
   const races = drvAll ? d.races : d.races.slice(0, 10);
   h += `<h2>Per ${what}</h2><div class="tcards">` + races.map(r => `<section class="card trk"><div class="h3">${esc(r.track)}</div>
       <div class="sub">${esc([atText(r.when), r.session_type, r.car, plural(r.laps, "lap")].filter(Boolean).join(" · "))} · ${openBtn(r.key, r.session_type, r.track, r.when, "open")}</div>
@@ -1539,7 +1590,23 @@ function renderDrivers(d){
     + `</div>${d.races.length > 10 ? `<p class="note"><button class="linkbtn" id="dmore">${drvAll ? "Show the last 10" : `Show all ${d.races.length}`}</button></p>` : ""}
     <p class="note">Fastest in bold: the team's fastest lap of that ${what}.</p></div>`;
   app.innerHTML = h;
-  bindDrivers();
+  bindDrivers(); focusTrack();
+}
+function focusTrack(){
+  if (!drvFocus) return;
+  const el = [...app.querySelectorAll("section.trk[data-track]")].find(x => x.dataset.track === drvFocus);
+  drvFocus = null;
+  if (el) el.scrollIntoView({block: "start"});
+}
+function trackSessions(t, colors){
+  // the sessions a practice card rolls up, newest first: each driver's best and average in each
+  const ss = t.sessions || [];
+  if (!ss.length) return "";
+  const rows = ss.map(x => x.drivers.map((r, i) => `<tr>${i ? `<td class="l"></td>` : `<td class="l">${openBtn(x.key, x.session_type, x.track, x.when, atText(x.when))}<div class="sub">${esc(x.session_type || "")}</div></td>`}
+      <td class="l">${carLabel(colors[r.driver], r.driver)}</td><td>${r.best === t.fastest ? `<b>${lapTime(r.best)}</b>` : lapTime(r.best)}</td>
+      <td class="np">${lapTime(r.avg)}</td><td>${r.laps}</td></tr>`).join("")).join("");
+  return `<div class="secs"><div class="h4">Sessions</div><div class="tw"><table class="ov tight">
+    <tr><th class="l">When</th><th class="l">Driver</th><th>Best</th><th class="np">Average</th><th>Laps</th></tr>${rows}</table></div></div>`;
 }
 // ---- where the time goes on a track: iRacing's sectors per driver, and a small map of them
 let drvSec = "best";

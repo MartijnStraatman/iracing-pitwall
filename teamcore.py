@@ -570,15 +570,17 @@ class TeamCar:
 
 
 def driver_stats(cars, kind="race"):
-    """The Drivers tab, over every team session on the hub (`kind` "race": race sessions only, or
-    "all"): per driver the totals (with `fastest_in`: sessions in which they set the team's
+    """The Drivers tab, over every team session on the hub (`kind` "race": race sessions only,
+    "practice": every other session (practice, qualifying, testing), or "all"): per driver the totals (with `fastest_in`: sessions in which they set the team's
     fastest lap); per race each driver's laps, fastest and average lap; per track
-    (and car) everyone's best and average side by side, and where the time goes (track_compare:
-    sectors, top speed, consistency). Averages use green laps (lap_list)."""
-    races, totals, tracks, track_laps, track_sectors, track_paths = [], {}, {}, {}, {}, {}
+    (and car) everyone's best and average side by side, where the time goes (track_compare:
+    sectors, top speed, consistency) and the sessions it rolls up, newest first. Averages use green
+    laps (lap_list)."""
+    races, totals, tracks, track_laps, track_sectors, track_paths, track_sessions = [], {}, {}, {}, {}, {}, {}
     for c in cars:
         stype = str(c.meta.get("session_type") or "")
-        if kind == "race" and not stype.lower().startswith("race"):
+        is_race = stype.lower().startswith("race")
+        if (kind == "race" and not is_race) or (kind == "practice" and is_race):
             continue
         laps = c.lap_list()
         if not laps:
@@ -627,6 +629,7 @@ def driver_stats(cars, kind="race"):
                 totals[r["driver"]]["fastest_in"] += 1
         races.append({"key": c.key, "track": track, "car": model, "session_type": stype,
                       "when": c.race_wall or c.updated, "laps": len(laps), "drivers": rows, "fastest": fastest})
+        track_sessions.setdefault((track, model), []).append(races[-1])
     for t in totals.values():
         t["time_s"] = round(t["time_s"], 1)
         t["inc_per_100"] = round(100.0 * t["incidents"] / t["laps"], 1) if t["laps"] else None
@@ -646,11 +649,17 @@ def driver_stats(cars, kind="race"):
         cmp = track_compare(track_laps.get((track, model), {}), track_sectors.get((track, model)))
         for r in rows:
             r.update(cmp["drivers"].get(r["driver"], {}))
+        sessions = sorted(track_sessions.get((track, model), []), key=lambda r: -(r["when"] or 0))
         out_tracks.append({"track": track, "track_path": track_paths.get((track, model)), "car": model,
-                           "drivers": rows, "fastest": fb,
+                           "drivers": rows, "fastest": fb, "sessions": sessions,
+                           "first": min((r["when"] for r in sessions if r["when"]), default=None),
+                           "last": max((r["when"] for r in sessions if r["when"]), default=None),
                            "laps": sum(r["laps"] for r in rows),
                            **{k: v for k, v in cmp.items() if k != "drivers"}})
-    out_tracks.sort(key=lambda x: -x["laps"])
+    if kind == "practice":                 # the track practised last first: the next race's
+        out_tracks.sort(key=lambda x: -(x["last"] or 0))
+    else:
+        out_tracks.sort(key=lambda x: -x["laps"])
     races.sort(key=lambda r: -(r["when"] or 0))
     return {"kind": kind, "drivers": sorted(totals.values(), key=lambda t: -t["laps"]),
             "races": races, "tracks": out_tracks}

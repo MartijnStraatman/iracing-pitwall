@@ -241,6 +241,28 @@ class TrackCompare(unittest.TestCase):
         self.assertAlmostEqual(m["sd"], 0.252, places=3)
         self.assertEqual(m["sec_laps"], 4)
 
+    def test_practice_rolled_up_per_track(self):
+        a = team_car("-100_0_0", "Maurice", [(105.5, None, None), (105.8, None, None)])
+        b = team_car("-200_0_0", "Martijn", [(107.6, None, None)])
+        race = team_car("90863785_2_6", "Maurice", [(104.0, None, None)])
+        race.meta["session_type"] = "Race"
+        monza = team_car("-50_0_0", "Martijn", [(110.0, None, None)])
+        monza.meta["track"] = "Monza"
+        a.race_wall, b.race_wall, race.race_wall, monza.race_wall = 1000.0, 3000.0, 4000.0, 2000.0
+        d = driver_stats([a, b, race, monza], kind="practice")
+        self.assertEqual([t["track"] for t in d["tracks"]], ["Watkins Glen - Boot", "Monza"])    # practised last first
+        wg = d["tracks"][0]
+        self.assertEqual([s["key"] for s in wg["sessions"]], ["-200_0_0", "-100_0_0"])           # not the race
+        self.assertEqual((wg["first"], wg["last"]), (1000.0, 3000.0))
+        self.assertEqual({r["driver"]: r["best"] for r in wg["drivers"]}, {"Maurice": 105.5, "Martijn": 107.6})
+        self.assertEqual(driver_stats([a, b, race, monza], kind="race")["tracks"][0]["drivers"][0]["best"], 104.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            hub = Hub("k", tmp)
+            hub.cars = {c.key: c for c in (a, b, race, monza)}
+            self.assertEqual(hub.drivers("practice")["kind"], "practice")
+            self.assertEqual(hub.drivers("nonsense")["kind"], "race")
+            hub.close()
+
     def test_the_ideal_lap_is_never_slower_than_the_best(self):
         a = team_car("-100_0_0", "Maurice", [(100.0, [30.0, 35.0, 35.004], None), (101.0, [30.5, 35.5, 35.0], None)])
         self.assertEqual(driver_stats([a], kind="all")["tracks"][0]["drivers"][0]["ideal"], 100.0)
