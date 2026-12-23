@@ -54,9 +54,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # the tracks the fake race can run on (use_track): Misano's name on a made-up shape, or VIR as the
 # agent drew it from a real .ibt, with its real path and ID, so the Race tab finds iRacing's map
 TRACKS = {"misano": {"display": "Misano World Circuit Marco Simoncelli", "config": "Grand Prix", "path": "misano gp",
-                     "id": 9001, "len_m": 4226.0},          # not iRacing's ID: the made-up shape has no map of iRacing's
+                     "id": 9001, "len_m": 4226.0,           # not iRacing's ID: the made-up shape has no map of iRacing's
+                     "sectors": [0.0, 0.31, 0.58, 0.82]},
           "vir": {"display": "Virginia International Raceway", "config": "Full Course", "path": "virginia 2022 full",
-                  "id": 465, "file": "simulate_vir.json"}}
+                  "id": 465, "file": "simulate_vir.json",
+                  "sectors": [0.0, 0.184456, 0.337214, 0.504637, 0.734279, 0.829332]}}   # as in the .ibt
 TEAM_MODEL = "Ferrari 296 GT3"
 # opponents: idx, lap s, model, tank, BoP fuel limit, VRS fuel/lap, true factor (field on)
 OPPONENTS = [(1, 94.6, "Porsche 911 GT3 R (992)", 100.0, 1.00, 2.70, 1.00),
@@ -97,9 +99,10 @@ def _made_up_track(length, n=3600):
 
 def use_track(name):
     """Run the fake race on one of TRACKS (module-wide: the race, every PC's view, DEMO_FUEL)."""
-    global TRACK, TRACK_DISPLAY, TRACK_CONFIG, TRACK_PATH, TRACK_ID, TRACK_M, TRACK_XY, TRACK_PCT
+    global TRACK, TRACK_DISPLAY, TRACK_CONFIG, TRACK_PATH, TRACK_ID, TRACK_M, TRACK_XY, TRACK_PCT, SECTORS
     t = TRACKS[name]
     TRACK_DISPLAY, TRACK_CONFIG, TRACK_PATH, TRACK_ID = t["display"], t["config"], t["path"], t["id"]
+    SECTORS = t["sectors"]                                    # iRacing's SplitTimeInfo
     TRACK = f"{TRACK_DISPLAY} - {TRACK_CONFIG}"              # as iRacing names it
     if t.get("file"):
         with open(os.path.join(HERE, t["file"]), encoding="utf-8") as f:
@@ -322,6 +325,8 @@ class View:
                     "TrackLength": f"{TRACK_M / 1000:.2f} km", "SubSessionID": 777}
         if key == "SessionInfo":
             return {"Sessions": [{"SessionNum": 0, "SessionType": "Race"}]}
+        if key == "SplitTimeInfo":
+            return {"Sectors": [{"SectorNum": i, "SectorStartPct": p} for i, p in enumerate(SECTORS)]}
         if key == "DriverInfo":
             drivers = [{"CarIdx": 0, "UserName": "Pace Car", "CarIsPaceCar": 1}]
             for c in r.cars:

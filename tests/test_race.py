@@ -57,6 +57,19 @@ class FullRace(unittest.TestCase):
                 self.assertAlmostEqual(s["fuel_added"], t["target"] - t["fuel_in"], delta=0.5)
                 self.assertGreater(s["stall_s"], 20)
 
+    def test_sector_times_add_up_to_the_lap(self):
+        green = [lap for lap in self.laps.values() if lap["green"]]
+        whole = [lap for lap in green if lap.get("sec")]
+        self.assertGreater(len(whole), 0.9 * len(green))       # a swap's lap has none: the PC changed
+        bounds = S.SECTORS + [1.0]
+        for lap in whole:
+            with self.subTest(lap=lap["lap"]):
+                self.assertEqual(len(lap["sec"]), len(S.SECTORS))
+                self.assertAlmostEqual(sum(lap["sec"]), lap["lap_time"], delta=0.1)   # the sim's lap time: per 0.1 s
+                for k, x in enumerate(lap["sec"]):             # a steady speed all lap in the sim
+                    self.assertAlmostEqual(x, lap["lap_time"] * (bounds[k + 1] - bounds[k]), delta=0.05)
+                self.assertEqual(len(lap["smin"]), len(S.SECTORS))
+
     def test_stints_and_drivers(self):
         st = self.car["stats"]
         self.assertEqual({d["driver"] for d in st["drivers"]}, {"Jim", "Bas"})

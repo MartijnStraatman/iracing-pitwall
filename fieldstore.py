@@ -200,7 +200,7 @@ class FieldSession:
 class FieldStore:
     """All sessions' field data, saved under <data>/field/."""
 
-    NAME = re.compile(r"^(\d+)_(\d+)_([A-Za-z0-9_-]+)\.jsonl$")
+    NAME = re.compile(r"^(-?\d+)_(\d+)_([A-Za-z0-9_-]+)\.jsonl$")   # an offline session: minus
 
     def __init__(self, data_dir):
         self.folder = os.path.join(data_dir, "field")

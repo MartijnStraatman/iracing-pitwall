@@ -213,6 +213,13 @@ img.logo.big{width:34px;height:22px;vertical-align:-5px}
 .dcard table td:first-child{text-align:left;color:var(--text-secondary)}
 .trk .h3{font-weight:650;font-size:15px}
 .trk .chart{margin-top:10px}
+.secs{margin-top:12px;border-top:1px solid var(--border);padding-top:10px}
+.secs .h4{font-weight:650;font-size:13px;display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.secrow{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.secrow .tw{flex:1 1 240px}
+.secs th .carc{justify-content:flex-end}
+.secmap{max-width:100%;height:auto;flex:0 0 auto}
+.secmap .seclbl{font-size:11px;fill:var(--text-primary);paint-order:stroke;stroke:var(--surface-1);stroke-width:3px}
 #compare .card{margin:10px 0}
 #compare .h3{font-weight:650;font-size:15px;margin-bottom:2px}
 #compare .sub{font-size:12px;color:var(--text-muted)}
@@ -1519,8 +1526,9 @@ function renderDrivers(d){
       <td>${lapTime(r.avg)}${r.gap_avg ? `<div class="sub po">+${f1(r.gap_avg, 3)}</div>` : ""}</td><td class="np">${gap(r.gap_avg, r.avg)}</td><td>${r.laps}</td></tr>`).join("");
     return `<section class="card trk"><div class="h3">${esc(t.track)}</div><div class="sub">${esc(t.car)} · ${plural(t.laps, "lap")}</div>
       <div class="tw"><table class="ov tight"><tr><th class="l">Driver</th><th>Best</th><th class="np">Gap</th><th>Average</th><th class="np">Gap</th><th>Laps</th></tr>${rows}</table></div>
-      <div class="chart">${stripChart(t.drivers, colors)}</div></section>`;
-  }).join("") + `</div><p class="note">Average: green laps (no pit, caution, swap or slow laps). Each dot below a table is one green lap; the line is the driver's average.</p>`;
+      <div class="chart">${stripChart(t.drivers, colors)}</div>${sectorPart(t, colors)}</section>`;
+  }).join("") + `</div><p class="note">Average: green laps (no pit, caution, swap or slow laps). Each dot below a table is one green lap; the line is the driver's average.
+    ${d.tracks.some(t => t.sec_fastest) ? `Sectors: iRacing's own for the track. <i>Best</i>: each driver's fastest time in each sector over all their laps there (without pit lane or caution); the ideal lap adds those up. <i>Average</i>: over green laps. Under a time: the lowest and highest speed in that sector, typical of the driver's green laps (from the driving PC; laps since 23 Dec 2026). On the map each sector is in the colour of whoever is fastest there.` : ""}</p>`;
   // ---- per race, newest first
   const races = drvAll ? d.races : d.races.slice(0, 10);
   h += `<h2>Per ${what}</h2><div class="tcards">` + races.map(r => `<section class="card trk"><div class="h3">${esc(r.track)}</div>
@@ -1533,8 +1541,77 @@ function renderDrivers(d){
   app.innerHTML = h;
   bindDrivers();
 }
+// ---- where the time goes on a track: iRacing's sectors per driver, and a small map of them
+let drvSec = "best";
+try { drvSec = sessionStorage.getItem("teamdash.drvsec") || "best"; } catch (e) {}
+const drvMaps = {};             // track path -> its outline (the Race tab's), null while it loads, false: none
+function drvMap(path){
+  if (!path) return null;
+  if (path in drvMaps) return drvMaps[path] || null;
+  drvMaps[path] = null;
+  api(`/api/trackmap?path=${encodeURIComponent(path)}`, {}, 8000)
+    .then(async r => { drvMaps[path] = r.status === 200 ? await r.json() : false; if (drvMaps[path] && tab === "drivers" && drvData) renderDrivers(drvData); })
+    .catch(() => { delete drvMaps[path]; });                   // offline: try again at the next drawing
+  return null;
+}
+function sectorPart(t, colors){
+  const n = t.sectors, avg = drvSec === "avg", rs = t.drivers.filter(r => r.sec_best);
+  if (!n || !rs.length) return "";
+  const key = avg ? "sec_avg" : "sec_best", val = (r, i) => r[key] ? r[key][i] : null, st = t.sector_starts;
+  const who = [];
+  let rows = "";
+  for (let i = 0; i < n; i++) {
+    const vs = rs.map(r => val(r, i)).filter(v => v != null), f = vs.length ? Math.min(...vs) : null;
+    const w = rs.find(r => f != null && val(r, i) === f);
+    who.push(w && rs.length > 1 ? w.driver : null);
+    const where = st ? `<div class="sub">${Math.round(st[i] * 100)}–${Math.round((i + 1 < n ? st[i + 1] : 1) * 100)} % of the lap</div>` : "";
+    rows += `<tr><td class="l">S${i + 1}${where}</td>` + rs.map(r => {
+      const v = val(r, i), sp = r.smin && r.smin[i] != null ? `<div class="sub">${f1(r.smin[i], 0)}–${f1(r.smax[i], 0)} km/h</div>` : "";
+      return `<td>${v == null ? "–" : v === f ? `<b>${f1(v, 3)}</b>` : `${f1(v, 3)}<div class="sub">+${f1(v - f, 3)}</div>`}${sp}</td>`;
+    }).join("") + `</tr>`;
+  }
+  const lapv = r => avg ? r.avg : r.ideal, ls = rs.map(lapv).filter(v => v != null), fl = ls.length ? Math.min(...ls) : null;
+  rows += `<tr><td class="l">${avg ? "Average lap" : "Ideal lap"}</td>` + rs.map(r => { const v = lapv(r);
+    return `<td>${v == null ? "–" : v === fl ? `<b>${lapTime(v)}</b>` : `${lapTime(v)}<div class="sub">+${f1(v - fl, 3)}</div>`}</td>`; }).join("") + `</tr>`;
+  rows += `<tr><td class="l">Top speed</td>` + rs.map(r => `<td>${r.vmax ? `${f1(r.vmax, 0)} km/h${r.vmax_med ? `<div class="sub">typically ${f1(r.vmax_med, 0)}</div>` : ""}` : "–"}</td>`).join("") + `</tr>`;
+  rows += `<tr><td class="l">Spread<div class="sub">green laps</div></td>` + rs.map(r => `<td>${r.sd != null ? "± " + f1(r.sd, 2) + " s" : "–"}</td>`).join("") + `</tr>`;
+  const seg = `<span class="seg" style="margin:0">${[["best", "Best"], ["avg", "Average"]].map(([k, l]) => `<button data-ds="${k}" class="${drvSec === k ? "on" : ""}">${l}</button>`).join("")}</span>`;
+  return `<div class="secs"><div class="h4">Sectors ${seg}</div><div class="secrow">
+    <div class="tw"><table class="ov tight"><tr><th class="l">Sector</th>${rs.map(r => `<th>${carLabel(colors[r.driver], r.driver)}</th>`).join("")}</tr>${rows}</table></div>
+    ${sectorMap(t, who, colors)}</div></div>`;
+}
+function sectorMap(t, who, colors){
+  // the track's outline (points at even lap progress from the line), each sector in its fastest driver's colour
+  const m = drvMap(t.track_path), st = t.sector_starts;
+  if (!m || !st || !(m.points || []).length) return "";
+  const P = m.points, N = P.length, xs = P.map(p => p[0]), ys = P.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const W = 220, pad = 16, k = (W - 2 * pad) / Math.max(x1 - x0, (y1 - y0) * 1.0, 1), H = Math.round((y1 - y0) * k + 2 * pad);
+  const X = p => (pad + (p[0] - x0) * k).toFixed(1), Y = p => (pad + (y1 - p[1]) * k).toFixed(1);   // y up
+  let s = `<svg class="secmap" viewBox="0 0 ${W} ${H}" width="${W}" role="img" aria-label="The track's sectors">`;
+  for (let i = 0; i < st.length; i++) {
+    const a = Math.round(st[i] * N), b = Math.round((i + 1 < st.length ? st[i + 1] : 1) * N);
+    const pts = []; for (let j = a; j <= b; j++) pts.push(P[j % N]);
+    const col = who[i] ? colors[who[i]] : "var(--text-muted)";
+    s += `<polyline points="${pts.map(p => X(p) + "," + Y(p)).join(" ")}" fill="none" stroke="${col}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><title>S${i + 1}${who[i] ? ": " + esc(who[i]) : ""}</title></polyline>`;
+  }
+  for (let i = 0; i < st.length; i++) {                  // the labels, beside the middle of each sector
+    const a = st[i], b = i + 1 < st.length ? st[i + 1] : 1, j = Math.round((a + b) / 2 * N) % N;
+    const p = P[j], q = P[(j + 2) % N], dx = q[0] - p[0], dy = q[1] - p[1], l = Math.hypot(dx, dy) || 1;
+    const lx = +X(p) + dy / l * 11, ly = +Y(p) + dx / l * 11;
+    s += `<text x="${lx.toFixed(1)}" y="${(ly + 4).toFixed(1)}" text-anchor="middle" class="seclbl">S${i + 1}</text>`;
+  }
+  const p0 = P[0], p1 = P[1 % N], dx = p1[0] - p0[0], dy = p1[1] - p0[1], l = Math.hypot(dx, dy) || 1;
+  s += `<line x1="${(+X(p0) - dy / l * 7).toFixed(1)}" y1="${(+Y(p0) - dx / l * 7).toFixed(1)}" x2="${(+X(p0) + dy / l * 7).toFixed(1)}" y2="${(+Y(p0) + dx / l * 7).toFixed(1)}" stroke="var(--text-primary)" stroke-width="2"><title>Start/finish</title></line>`;
+  return s + `</svg>`;
+}
 function bindDrivers(){
   app.querySelectorAll("[data-go]").forEach(b => b.onclick = () => { location.hash = "#" + b.dataset.go; });
+  app.querySelectorAll("[data-ds]").forEach(b => b.onclick = () => {
+    drvSec = b.dataset.ds;
+    try { sessionStorage.setItem("teamdash.drvsec", drvSec); } catch (e) {}
+    renderDrivers(drvData);
+  });
   app.querySelectorAll("[data-dk]").forEach(b => b.onclick = () => {
     drvKind = b.dataset.dk; drvSig = "";
     try { sessionStorage.setItem("teamdash.drvkind", drvKind); } catch (e) {}

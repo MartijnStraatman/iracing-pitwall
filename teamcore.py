@@ -16,7 +16,7 @@ from __future__ import annotations
 import math
 import statistics
 
-from board import Board
+from board import Board, lap_extras
 
 STALE_PRIV_S = 6.0        # private data older than this: the driving PC stopped sending
 AGENT_OFFLINE_S = 10.0    # agent shown offline after this
@@ -60,7 +60,7 @@ def pit_menu(p, add, fills, slack=3.0):
 
 
 LAP_FIELDS = ("lap", "driver", "lap_time", "fuel_start", "fuel_end", "fuel_used", "pit", "caution",
-              "partial", "incidents", "t", "compound", "wet")
+              "partial", "incidents", "t", "compound", "wet", "sec", "vmax", "smin", "smax")
 
 
 def car_key(m):
@@ -268,6 +268,9 @@ class TeamCar:
     def _lap(self, m):
         n = int(m["lap"])
         rec = {k: m.get(k) for k in LAP_FIELDS}
+        rec.update(lap_extras(m))              # sectors and speeds: checked, as the board's
+        v = rec.get("vmax")
+        rec["vmax"] = round(float(v), 1) if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 < v < 600 else None
         old = self.laps.get(n)
         if old:
             # one record per lap; keep whatever each PC knew (fuel only comes from the driver's PC)
@@ -570,8 +573,9 @@ def driver_stats(cars, kind="race"):
     """The Drivers tab, over every team session on the hub (`kind` "race": race sessions only, or
     "all"): per driver the totals (with `fastest_in`: sessions in which they set the team's
     fastest lap); per race each driver's laps, fastest and average lap; per track
-    (and car) everyone's best and average side by side. Averages use green laps (lap_list)."""
-    races, totals, tracks = [], {}, {}
+    (and car) everyone's best and average side by side, and where the time goes (track_compare:
+    sectors, top speed, consistency). Averages use green laps (lap_list)."""
+    races, totals, tracks, track_laps, track_sectors, track_paths = [], {}, {}, {}, {}, {}
     for c in cars:
         stype = str(c.meta.get("session_type") or "")
         if kind == "race" and not stype.lower().startswith("race"):
@@ -580,6 +584,20 @@ def driver_stats(cars, kind="race"):
         if not laps:
             continue
         track, model = c.meta.get("track") or "?", c.meta.get("car_name") or "?"
+        try:
+            ours = c.board.laps.get(int(str(c.key).split("_")[2]), {})
+        except (IndexError, ValueError):
+            ours = {}
+        for l in laps:                         # laps from agents before the team lap had them: the board's
+            o = ours.get(l["lap"]) or {}
+            for k in ("vmax", "sec", "smin", "smax"):
+                if l.get(k) is None and o.get(k) is not None:
+                    l[k] = o[k]
+            track_laps.setdefault((track, model), {}).setdefault(l.get("driver") or "?", []).append(l)
+        if c.meta.get("sectors"):
+            track_sectors.setdefault((track, model), c.meta["sectors"])
+        if c.meta.get("track_path"):
+            track_paths.setdefault((track, model), c.meta["track_path"])
         by = {}
         for l in laps:
             by.setdefault(l.get("driver") or "?", []).append(l)
@@ -625,9 +643,55 @@ def driver_stats(cars, kind="race"):
             r["gap_best"] = round(r["best"] - fb, 3) if r["best"] and fb else None
             r["gap_avg"] = round(r["avg"] - fa, 3) if r["avg"] and fa else None
         rows.sort(key=lambda r: (r["best"] is None, r["best"] or 0))
-        out_tracks.append({"track": track, "car": model, "drivers": rows, "fastest": fb,
-                           "laps": sum(r["laps"] for r in rows)})
+        cmp = track_compare(track_laps.get((track, model), {}), track_sectors.get((track, model)))
+        for r in rows:
+            r.update(cmp["drivers"].get(r["driver"], {}))
+        out_tracks.append({"track": track, "track_path": track_paths.get((track, model)), "car": model,
+                           "drivers": rows, "fastest": fb,
+                           "laps": sum(r["laps"] for r in rows),
+                           **{k: v for k, v in cmp.items() if k != "drivers"}})
     out_tracks.sort(key=lambda x: -x["laps"])
     races.sort(key=lambda r: -(r["when"] or 0))
     return {"kind": kind, "drivers": sorted(totals.values(), key=lambda t: -t["laps"]),
             "races": races, "tracks": out_tracks}
+
+
+def track_compare(by_driver, starts=None):
+    """Where the time goes on one track in one car, per driver over all their laps there: the best
+    time in each of iRacing's sectors (from laps without pit lane or caution, so a slow sector
+    elsewhere in the lap doesn't hide a good one), the lap those add up to (`ideal`), the average
+    per sector over green laps, the top speed (best and median of laps without pit lane), each
+    sector's lowest and highest speed (median over green laps; only from the driving PC, so only
+    for laps since the agent sends them) and how much the green laps spread (`sd`, s). Sectors
+    only from laps with the usual number of them (an agent's sectors are the session's)."""
+    counts = {}
+    for dl in by_driver.values():
+        for l in dl:
+            if l.get("sec"):
+                counts[len(l["sec"])] = counts.get(len(l["sec"]), 0) + 1
+    n = max(counts, key=counts.get) if counts else 0
+
+    def per_sector(laps, key, fn, nd):
+        vals = [l[key] for l in laps if isinstance(l.get(key), list) and len(l[key]) == n]
+        return [round(fn(v[i] for v in vals), nd) for i in range(n)] if vals else None
+
+    out = {}
+    for d, dl in by_driver.items():
+        clean = [l for l in dl if not l.get("pit") and not l.get("caution") and (l.get("lap_time") or 0) > 0]
+        green = [l for l in clean if l.get("green")]
+        times = [l["lap_time"] for l in green]
+        speeds = [l["vmax"] for l in clean if (l.get("vmax") or 0) > 0]
+        best = per_sector(clean, "sec", min, 3) if n else None
+        ideal = min([sum(best)] + [l["lap_time"] for l in clean]) if best else None   # a few ms over: its best lap
+        out[d] = {"sec_best": best, "ideal": round(ideal, 3) if ideal else None,
+                  "sec_avg": per_sector(green, "sec", lambda v: statistics.mean(list(v)), 3) if n else None,
+                  "sec_laps": sum(1 for l in clean if len(l.get("sec") or []) == n) if n else 0,
+                  "smin": per_sector(green, "smin", lambda v: statistics.median(list(v)), 1) if n else None,
+                  "smax": per_sector(green, "smax", lambda v: statistics.median(list(v)), 1) if n else None,
+                  "vmax": max(speeds) if speeds else None,
+                  "vmax_med": round(statistics.median(speeds), 1) if speeds else None,
+                  "sd": round(statistics.stdev(times), 3) if len(times) >= 3 else None}
+    rows = [r for r in out.values() if r["sec_best"]]
+    return {"sectors": n or None, "sector_starts": starts if starts and len(starts) == n else None,
+            "sec_fastest": [min(r["sec_best"][i] for r in rows) for i in range(n)] if rows else None,
+            "drivers": out}

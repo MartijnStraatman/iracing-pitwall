@@ -11,7 +11,8 @@ import re
 import statistics
 
 GREEN_FACTOR = 1.07        # a green lap: no pit lane, caution or lap 1, and <= 1.07x a quick lap (as teamcore)
-OLAP_FIELDS = ("idx", "lap", "time", "driver", "pit", "stall", "caution", "vmax", "full")
+OLAP_FIELDS = ("idx", "lap", "time", "driver", "pit", "stall", "caution", "vmax", "full", "sec", "smin", "smax")
+MAX_SECTORS = 30
 MAX_POINTS = 5000
 BOARD_KEEP_S = 3.0          # the positions come from one agent while its board is this fresh (set_pos)
 
@@ -51,6 +52,29 @@ def car_logo(make):
 
 def _ok(v):
     return v is not None and v > 0
+
+
+def num_list(v, lo, hi, nd=3):
+    """A lap's sector times or speeds as an agent sent them: a list of numbers within lo..hi
+    (at most MAX_SECTORS), rounded; None if it isn't one."""
+    if not isinstance(v, list) or not 2 <= len(v) <= MAX_SECTORS:
+        return None
+    out = []
+    for x in v:
+        if isinstance(x, bool) or not isinstance(x, (int, float)) or not lo <= x <= hi:
+            return None
+        out.append(round(float(x), nd))
+    return out
+
+
+def lap_extras(m):
+    """The sector times (s) and each sector's lowest and highest speed (km/h, the driving PC's
+    own car) of a lap message, checked; the speeds only with as many sectors as the times."""
+    sec = num_list(m.get("sec"), 0.05, 3600.0)
+    smin, smax = num_list(m.get("smin"), 0.0, 600.0, 1), num_list(m.get("smax"), 0.0, 600.0, 1)
+    if not sec or not smin or not smax or not len(sec) == len(smin) == len(smax):
+        smin = smax = None
+    return {"sec": sec, "smin": smin, "smax": smax}
 
 
 class Board:
@@ -106,6 +130,7 @@ class Board:
         new["idx"], new["lap"] = idx, lap
         for k in ("pit", "stall", "caution", "full"):
             new[k] = bool(new[k])
+        new.update(lap_extras(m))
         laps = self.laps.setdefault(idx, {})
         old = laps.get(lap)
         if old is None:
@@ -122,6 +147,10 @@ class Board:
                     rec[k] = bool(old.get(k) or new.get(k))
                 if _ok(new.get("vmax")) and (not _ok(old.get("vmax")) or new["vmax"] > old["vmax"]):
                     rec["vmax"] = new["vmax"]
+            if new.get("sec") and not old.get("sec"):
+                rec["sec"] = new["sec"]
+            if new.get("smin") and not old.get("smin"):          # the driving PC's: the car's own speed
+                rec["smin"], rec["smax"] = new["smin"], new["smax"]
             rec["driver"] = old.get("driver") or new.get("driver")
             if rec == old:
                 return None

@@ -92,27 +92,50 @@ TRK_OFF_TRACK, TRK_ON_TRACK = 0, 3   # irsdk_TrkLoc (2: approaching the pits)
 TRK_NOT_IN_WORLD = -1      # irsdk_TrkLoc: in the garage, or not in the session
 MAX_OFF_TRACK_S = 1.0      # a lap for the outline: off track at most this long (a kerb, not a trip across the grass)
 OUTLINES_PER_SESSION = 3   # clean laps sent per session; the hub keeps the one that closed best
+SECTOR_GAP_S = 0.5         # sector times: frames further apart than this spoil the lap's sectors
+SECTOR_SUM_S = 0.25        # a lap's sectors count if they add up to its time within this
+LOCAL_SESSION_S = 10       # an offline session's ID: the wall-clock second it started, in steps of this
 
 
 def _at(arr, i):
     return arr[i] if arr is not None and 0 <= i < len(arr) else None
 
 
+def sector_starts(split_time_info):
+    """iRacing's sectors (session info `SplitTimeInfo.Sectors`): where each starts, as lap progress
+    (0.0 first; VIR has 6, Monza 5, the Red Bull Ring 3). None if there are fewer than 2 or they
+    don't make sense."""
+    try:
+        starts = sorted(float(s["SectorStartPct"]) for s in (split_time_info or {}).get("Sectors") or [])
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
+    if len(starts) < 2 or starts[0] != 0.0 or starts[-1] >= 1.0 or any(b - a < 0.005 for a, b in zip(starts, starts[1:])):
+        return None
+    return [round(s, 6) for s in starts]
+
+
 class FieldBoard:
     """Every car as everyone sees it, for the Race tab: the leaderboard once a second and the line-up
     every 10 s (both in the snapshot), and each car's laps as `olap` messages, with the lap's top
-    speed from its lap progress (live telemetry has no other car's speed)."""
+    speed from its lap progress (live telemetry has no other car's speed) and its sector times
+    (iRacing's sectors, each crossing interpolated between two frames). For the driving PC's own
+    car (`own`: its index and Speed) also each sector's lowest and highest speed."""
 
     def __init__(self):
         self.cars = {}                 # idx -> what we saw of that car this lap
         self.board_at = self.lineup_at = -1e9
         self.lineup_sig = None
+        self.done = {}                 # idx -> {lap: the olap as sent}, the last few (lap_info)
 
     @staticmethod
     def racing_cars(drivers):
         return {i: d for i, d in drivers.items() if not d.get("CarIsPaceCar") and not d.get("IsSpectator")}
 
-    def tick(self, t, drivers, lcs, pct, onpit, surf, lastlap, caution, track_m):
+    def lap_info(self, idx, lap):
+        """What the board sent about a car's lap (sectors, top speed), if it has: for the team's lap."""
+        return self.done.get(idx, {}).get(lap)
+
+    def tick(self, t, drivers, lcs, pct, onpit, surf, lastlap, caution, track_m, sectors=None, own=None):
         out = []
         for idx, d in self.racing_cars(drivers).items():
             lc, p = _at(lcs, idx), _at(pct, idx)
@@ -120,17 +143,21 @@ class FieldBoard:
             if lc is None or lc < 0 or p is None or p < 0:        # not on track (garage, disconnected)
                 if s:
                     s["hist"].clear()
+                    s["sp"] = None
                 continue
             on_pit, in_stall = bool(_at(onpit, idx)), _at(surf, idx) == TRK_IN_STALL
             if s is None:
                 s = self.cars[idx] = {"lc": lc, "hist": [], "pending": [], "cross_t": None, "full": False,
-                                      "vmax": 0.0, "pit": on_pit, "stall": in_stall, "caution": caution}
+                                      "vmax": 0.0, "pit": on_pit, "stall": in_stall, "caution": caution,
+                                      "sp": None, "t0": None, "marks": [], "spd": [], "cur": None, "done": None}
+            speed = own[1] if own and own[0] == idx and isinstance(own[1], (int, float)) else None
+            self._sectors(s, t, p, sectors, speed, track_m)
             if lc == s["lc"] + 1:                                  # crossed the line
                 s["pending"].append((t + OLAP_DELAY_S, {
                     "type": "olap", "idx": idx, "lap": lc, "driver": d.get("UserName"),
                     "pit": s["pit"] or on_pit, "stall": s["stall"], "caution": s["caution"] or caution,
                     "vmax": round(s["vmax"] * 3.6, 1) if s["vmax"] else None, "full": s["full"],
-                    "_cross_dt": t - s["cross_t"] if s["cross_t"] is not None else None}))
+                    "_cross_dt": t - s["cross_t"] if s["cross_t"] is not None else None, "_cross_t": t}))
                 s.update(lc=lc, cross_t=t, full=True, vmax=0.0, pit=on_pit, stall=in_stall, caution=caution)
             elif lc != s["lc"]:                                    # jumped (reset, tow, rejoin): start clean
                 s.update(lc=lc, cross_t=None, full=False, vmax=0.0, pit=on_pit, stall=in_stall, caution=caution)
@@ -155,14 +182,65 @@ class FieldBoard:
                 if t < due:
                     keep.append((due, rec))
                     continue
-                cross_dt, v = rec.pop("_cross_dt"), _at(lastlap, idx)
+                cross_dt, cross_t, v = rec.pop("_cross_dt"), rec.pop("_cross_t"), _at(lastlap, idx)
                 if v and v > 0 and (cross_dt is None or abs(v - cross_dt) < 1.0):
                     rec["time"] = round(v, 3)
                 else:
                     rec["time"] = round(cross_dt, 3) if cross_dt and rec["full"] else None
+                done = s["done"]
+                # the sectors of the lap that ended at this line crossing, if they add up to its time
+                if (done and abs(done["t"] - cross_t) <= OLAP_DELAY_S
+                        and (not rec["time"] or abs(sum(done["sec"]) - rec["time"]) <= SECTOR_SUM_S)):
+                    rec["sec"] = done["sec"]
+                    if done.get("smin"):
+                        rec["smin"], rec["smax"] = done["smin"], done["smax"]
                 out.append(rec)
+                kept = self.done.setdefault(idx, {})
+                kept[rec["lap"]] = rec
+                for k in sorted(kept)[:-3]:
+                    del kept[k]
             s["pending"] = keep
         return out
+
+    @staticmethod
+    def _sectors(s, t, p, starts, speed, track_m):
+        """Sector times from lap progress: where the car crosses a sector's start (or the line) is
+        interpolated between this frame and the one before. A lap's sectors count only if every
+        crossing was seen from the line to the line, without a gap in the frames or a jump (reset,
+        tow); the finished lap goes into s["done"] with the line's time. With `speed` (the driving
+        PC's own car, m/s) each sector's lowest and highest speed in km/h too."""
+        prev, s["sp"] = s["sp"], (t, p)
+        if not starts:
+            return
+        spoil = prev is None or not 0 < t - prev[0] <= SECTOR_GAP_S
+        if not spoil:
+            t0, p0 = prev
+            p1 = p + 1.0 if p0 > 0.9 and p < 0.1 else p            # over the line
+            fast = (p1 - p0) * track_m / (t - t0) > MAX_SPEED_MS if track_m else p1 - p0 > 0.05
+            spoil = p1 < p0 - 1e-4 or fast
+        if spoil:
+            s["t0"], s["marks"], s["spd"], s["cur"] = None, [], [], None
+            return
+        bounds = [b for b in starts[1:] + [1.0] + [1.0 + b for b in starts[1:]] if p0 < b <= p1]
+        for b in bounds:
+            tb = t0 + (b - p0) / (p1 - p0) * (t - t0)
+            if b == 1.0:                                           # the line: a lap ends, the next begins
+                if s["t0"] is not None and len(s["marks"]) == len(starts) - 1:
+                    edges = [s["t0"]] + s["marks"] + [tb]
+                    done = {"t": tb, "sec": [round(b2 - a2, 3) for a2, b2 in zip(edges, edges[1:])]}
+                    spd = s["spd"] + ([s["cur"]] if s["cur"] else [])
+                    if len(spd) == len(starts) and all(spd):
+                        done["smin"] = [round(x[0] * 3.6, 1) for x in spd]
+                        done["smax"] = [round(x[1] * 3.6, 1) for x in spd]
+                    s["done"] = done
+                s["t0"], s["marks"], s["spd"], s["cur"] = tb, [], [], None
+            elif s["t0"] is not None:
+                s["marks"].append(tb)
+                s["spd"].append(s["cur"])
+                s["cur"] = None
+        if speed is not None and s["t0"] is not None and 0 <= speed <= MAX_SPEED_MS:
+            c = s["cur"]
+            s["cur"] = (min(c[0], speed), max(c[1], speed)) if c else (speed, speed)
 
     def snap_parts(self, wall, t, drivers, lcs, pct, onpit, surf, pos, cpos, lastlap, best, f2):
         """The leaderboard (every BOARD_EVERY_S) and the line-up (every LINEUP_EVERY_S, or when
@@ -323,6 +401,8 @@ class TeamAgent:
         self.snap_every = snap_every
         self.last_snap = -1e9
         self.session = None            # (sub, session_num, car)
+        self.local = None              # an offline session's own ID (session_sub)
+        self._split_info, self._sectors = None, None   # SplitTimeInfo as last read, its sector starts
         self._reset_laps()
         self.recent = {}               # car idx -> recent distinct lap times (public)
         self.last_seen_lap = {}
@@ -357,6 +437,35 @@ class TeamAgent:
         self.pit_t = None                       # when the open visit began
 
     # ---- helpers ----------------------------------------------------------------
+    def session_sub(self, wi, snum, car, t, wall):
+        """The session's ID for the hub: iRacing's subsession ID. An offline session (testing, a
+        race against the AI) has none (0), so on the hub every one was the same session: Offline
+        Testing on 21, 22 and 23 Dec 2026, by two drivers, became one with the laps on top of each
+        other. Such a session gets one of its own: minus the wall-clock second it started (in
+        steps of LOCAL_SESSION_S, so an agent restarted during it finds the same), new when the
+        session time goes back (iRacing started again), or the track, car or session changes."""
+        sub = int(wi.get("SubSessionID") or 0)
+        if sub:
+            self.local = None
+            return sub
+        here = (snum, car, wi.get("TrackName"))
+        loc = self.local
+        if loc is None or loc["here"] != here or t < loc["t"] - 5.0:
+            new = -int(round((wall - t) / LOCAL_SESSION_S)) * LOCAL_SESSION_S
+            if loc is not None and new == loc["id"]:
+                new -= LOCAL_SESSION_S                  # never the one before, however soon after it
+            loc = self.local = {"here": here, "id": new}
+        loc["t"] = t
+        return loc["id"]
+
+    def own_session(self, msgs):
+        """The opponents' predictor's messages (FieldWatcher) under the same session ID as ours."""
+        if self.local:
+            for m in msgs:
+                if m.get("sub") == 0:
+                    m["sub"] = self.local["id"]
+        return msgs
+
     def _track_lap_times(self, lastlap):
         for i, v in enumerate(lastlap):
             if v and v > 0 and self.last_seen_lap.get(i) != v:
@@ -383,7 +492,7 @@ class TeamAgent:
         if car < 0:
             return []
         snum = int(_get(ir, "SessionNum", 0))
-        sub = int(wi.get("SubSessionID") or 0)
+        sub = self.session_sub(wi, snum, car, t, wall)
         if (sub, snum, car) != self.session:
             self.session = (sub, snum, car)
             self._reset_laps()
@@ -495,7 +604,17 @@ class TeamAgent:
                 self.lap_fuel0, self.lap_inc0 = None, None
         self.lap_pit = self.lap_pit or car_on_pit
         self.lap_caution = self.lap_caution or caution
-        # finalize lap times ~1 s after the line (iRacing updates the lap time a moment later)
+        # ---- every car, and the track's outline (Race tab): never stops the rest ----
+        track_m = (parse_num(wi.get("TrackLength"), 0) or 0) * 1000
+        try:
+            own = (car, _get(ir, "Speed")) if driving else None
+            for rec in self.board.tick(t, drivers, lcs, pct, onpit, surf, lastlap, caution, track_m,
+                                       sectors=self._sector_starts(ir), own=own):
+                msgs.append(self._stamp(rec, role, sub, snum, car, wall))
+        except Exception as e:                  # noqa: BLE001 - see _warn_once
+            self._warn_once("the leaderboard", e)
+        # finalize lap times ~1 s after the line (iRacing updates the lap time a moment later), with
+        # the sectors and top speed the board has for that lap
         keep = []
         for due, rec in self.pending:
             if t < due:
@@ -508,16 +627,12 @@ class TeamAgent:
                 rec["lap_time"] = round(v, 3)
             elif cross_dt:
                 rec["lap_time"] = round(cross_dt, 3)
+            info = self.board.lap_info(car, rec["lap"]) or {}
+            for k in ("sec", "smin", "smax", "vmax"):
+                if info.get(k) is not None:
+                    rec[k] = info[k]
             msgs.append(self._stamp(rec, role, sub, snum, car, wall))
         self.pending = keep
-
-        # ---- every car, and the track's outline (Race tab): never stops the rest ----
-        track_m = (parse_num(wi.get("TrackLength"), 0) or 0) * 1000
-        try:
-            for rec in self.board.tick(t, drivers, lcs, pct, onpit, surf, lastlap, caution, track_m):
-                msgs.append(self._stamp(rec, role, sub, snum, car, wall))
-        except Exception as e:                  # noqa: BLE001 - see _warn_once
-            self._warn_once("the leaderboard", e)
         if driving:
             try:
                 yaw, north = _get(ir, "Yaw"), _get(ir, "YawNorth")
@@ -564,6 +679,13 @@ class TeamAgent:
                 "precip": round(float(precip), 3) if ok(precip, 1) else None,
                 "declared_wet": bool(declared) if declared is not None else None,
                 "compound": int(comp) if ok(comp, 9) else None}
+
+    def _sector_starts(self, ir):
+        """iRacing's sectors for this track (sector_starts), read again when the session info changes."""
+        info = _get(ir, "SplitTimeInfo")
+        if info is not self._split_info:
+            self._split_info, self._sectors = info, sector_starts(info)
+        return self._sectors
 
     @staticmethod
     def _track_name(wi):
@@ -619,7 +741,8 @@ class TeamAgent:
                       "car_name": me.get("CarScreenName"), "car_path": me.get("CarPath"),
                       "car_number": me.get("CarNumber"),
                       "team": me.get("TeamName"), "car_class": me.get("CarClassShortName"),
-                      "current_driver": me.get("UserName"), "session_type": stype},
+                      "current_driver": me.get("UserName"), "session_type": stype,
+                      "sectors": self._sector_starts(ir)},
              "race": {"state": state, "caution": caution,
                       "time_remain": trem if trem is not None and 0 <= trem < 86400 * 2 else None,
                       "laps_remain": laps_rem if laps_rem is not None and 0 <= laps_rem < LAPS_UNLIMITED else None,
@@ -646,7 +769,7 @@ class TeamAgent:
                          # the pit menu (set by the crew chief or the driver): fuel to add, ticks
                          "pit_sv_fuel": _get(ir, "PitSvFuel"), "pit_sv_flags": _get(ir, "PitSvFlags"),
                          "speed": _get(ir, "Speed")}
-        return self._stamp(m, role, int(wi.get("SubSessionID") or 0), int(_get(ir, "SessionNum", 0)), car, wall)
+        return self._stamp(m, role, sub, snum, car, wall)
 
 
 RELIABLE = ("lap", "pit", "trackmap", "fev", "olap")   # never dropped while the hub is away (up to the caps)
@@ -860,7 +983,7 @@ def main():
                     print("iRacing closed, waiting…")
                     connected = False
                     if field:
-                        client.send(field.close("disconnected"))
+                        client.send(agent.own_session(field.close("disconnected")))
                     ir.shutdown()
                 ir.startup()
                 time.sleep(1)
@@ -873,7 +996,7 @@ def main():
             try:
                 msgs = agent.tick(ir, now)
                 if field:
-                    msgs += field.tick(ir, now, agent.driving)
+                    msgs += agent.own_session(field.tick(ir, now, agent.driving))
             finally:
                 ir.unfreeze_var_buffer_latest()
             client.send(msgs)
@@ -900,7 +1023,7 @@ def main():
     except KeyboardInterrupt:
         pass
     if field:
-        client.send(field.close("stopped"))
+        client.send(agent.own_session(field.close("stopped")))
         client.drain()
 
 
