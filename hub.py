@@ -20,6 +20,7 @@ import gzip
 import hashlib
 import json
 import os
+import re
 import secrets
 import sys
 import threading
@@ -32,15 +33,18 @@ from accounts import Accounts, Throttled
 from board import TrackMaps, art_folders
 from fieldreport import report_data
 from fieldstore import Catalog, FieldStore, FuelConfig
-from laps import LapStore, compare as compare_laps
+from laps import IbtFiles, LapStore, compare as compare_laps
 from notify import CHANNELS, EVENTS, Mailer, Notifier, Pusher, check_subscription
+from s3 import Bucket
 from teamcore import TeamCar, car_key, driver_stats
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAX_BODY = 1_000_000
 MAX_LAP_BODY = 4_000_000  # one lap from an .ibt (Compare laps): ~150 KB, a 25 km track's under 2 MB
+IBT_PUT_S = 1800          # an agent's upload link to the bucket: it starts the upload within this
+IBT_GET_S = 300           # a browser's download link
 RECENT_S = 12 * 3600      # sessions shown on the dashboard: active in the last 12 hours
-AGENT_FILES = ("agent.py", "fieldwatch.py", "pitcore.py")    # = agent.AGENT_FILES (in the image)
+AGENT_FILES = ("agent.py", "fieldwatch.py", "pitcore.py", "ibt.py", "ibtsync.py")    # = agent.AGENT_FILES (in the image)
 SESSION_COOKIE = "teamdash_session"
 SESSION_MAX_AGE = 400 * 86400   # a browser stays logged in this long (browsers keep cookies 400 days at most)
 STATIC = {   # served without a login: the service worker (web push), the app's manifest and icons (iPhone: Home Screen)
@@ -82,6 +86,7 @@ class Hub:
         self.fuel = FuelConfig(data_dir, self.catalog)
         self.maps = TrackMaps(data_dir)
         self.laps = LapStore(data_dir)
+        self.ibt = IbtFiles(data_dir)      # the .ibt files the agents put in the team's bucket
         self.agent_version = agent_version()
         self.wet_sent = {}          # track entry -> the wet factor last sent (wet_factor)
 
@@ -429,6 +434,7 @@ class Teams:
         self.hubs = {1: first} if first is not None else {}
         self.lock = threading.Lock()
         self.notifier = None                # notify.Notifier, once started (main)
+        self.bucket = None                  # s3.Bucket for the agents' .ibt files (main: from the environment)
         if new:                             # named after the iRacing team in its data, if any
             cars = sorted(self.hub(1).cars.values(), key=lambda c: -c.updated)
             name = next((c.meta.get("team") for c in cars if c.meta.get("team")), None)
@@ -641,6 +647,32 @@ def make_handler(teams: Teams):
                     "devices": [{k: d[k] for k in ("id", "label", "created", "used")} for d in acc.push_subs(uid)],
                     "recent": n.recent(who.team["id"]) if n else []}
 
+        def _ibt_post(self, path):
+            """An agent's .ibt file: POST /api/ibt describes it and gets a link to upload it to the
+            bucket (or have: true when it's there already), POST /api/ibt/<id>/done once it is."""
+            who = self._who(write=True)
+            if who is None:
+                return None
+            args = self._args()
+            if args is None:
+                return None
+            if path != "/api/ibt":
+                e = who.hub.ibt.done(path.split("/")[3])
+                if e is None:
+                    return self._send(404, '{"error": "no such file"}')
+                return self._json(200, {"ok": True})
+            if teams.bucket is None:
+                return self._json(503, {"error": "this hub has no bucket set up for telemetry files"})
+            try:
+                e, todo = who.hub.ibt.announce(args, who.team["id"], teams.bucket.prefix)
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
+            except OverflowError as e:
+                return self._json(507, {"error": str(e)})
+            if not todo:
+                return self._json(200, {"id": e["id"], "have": True})
+            return self._json(200, {"id": e["id"], "key": e["key"], "url": teams.bucket.presign("PUT", e["key"], IBT_PUT_S)})
+
         def do_GET(self):
             url = urlparse(self.path)
             path, q = url.path, {k: v[0] for k, v in parse_qs(url.query).items()}
@@ -731,6 +763,25 @@ def make_handler(teams: Teams):
                 if lap is None:
                     return self._send(404, '{"error": "no such lap"}')
                 return self._cached(f'"lap-{lap["id"]}"', lambda: lap, gz=True)
+            if path == "/api/ibt":                  # Compare laps: the telemetry files in the bucket
+                bucket = teams.bucket is not None
+                return self._cached(f'"ibt-{hub.ibt.version}-{int(bucket)}"', lambda: {"files": hub.ibt.list(), "bucket": bucket})
+            parts = path.split("/")
+            if len(parts) == 5 and parts[2] == "ibt" and parts[4] == "download":
+                e = hub.ibt.get(parts[3])
+                if e is None or not e.get("uploaded"):
+                    return self._send(404, '{"error": "no such file in the bucket"}')
+                if teams.bucket is None:
+                    return self._send(503, '{"error": "this hub has no bucket set up"}')
+                name = re.sub(r"[^A-Za-z0-9 ._()-]+", "_", e["name"]) + ".gz"
+                url = teams.bucket.presign("GET", e["key"], IBT_GET_S,
+                                           query={"response-content-disposition": f'attachment; filename="{name}"'})
+                self.send_response(302)
+                self.send_header("Location", url)
+                self.send_header("Content-Length", "0")
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                return None
             return self._send(404, '{"error": "not found"}')
 
         def do_POST(self):
@@ -739,6 +790,8 @@ def make_handler(teams: Teams):
                 return self._send(404, '{"error": "not found"}')
             if path in ("/api/login", "/api/logout", "/api/setup", "/api/link"):
                 return None if self._not_a_page() else self._login(path)
+            if path == "/api/ibt" or (path.startswith("/api/ibt/") and path.endswith("/done")):
+                return self._ibt_post(path)
             if path in ("/api/push", "/api/laps"):
                 who = self._who(write=True)
                 if who is None:
@@ -993,10 +1046,14 @@ def main():
     teams.hub(1)                                 # load team 1 now
     mailer, pusher = Mailer.from_env(), Pusher.create(os.path.join(args.data, "vapid.pem"))
     teams.notifier = Notifier(teams, mailer, pusher).start()
+    teams.bucket = Bucket.from_env()
     srv = serve(teams, port=args.port)
     print(f"team hub running on port {args.port}: http://localhost:{args.port}/ (teammates: this PC's Tailscale/LAN address)")
     print(f"  notifications: email {'through ' + mailer.host if mailer else 'off (no TEAMDASH_SMTP_*)'}, "
           f"web push {'on' if pusher else 'off (no cryptography: uv run --group hub hub.py)'}")
+    b = teams.bucket
+    where = f"bucket {b.bucket} at {b.netloc}, under {b.prefix or '/'}" if b else "no bucket (no TEAMDASH_S3_*): the agents send only the laps"
+    print(f"  telemetry files: {where}")
     if teams.accounts.needs_setup():
         print(f"  set up: open the dashboard and enter the team key {shown} with your name and a password;")
         print("  that account owns team 1 and is the hub's admin. Then invite your teammates from it.")

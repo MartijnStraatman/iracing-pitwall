@@ -9,6 +9,9 @@ never uploaded whole) and sends the hub each complete lap on a grid of STEP metr
      "ch": {"t": [s since the line], "v": [km/h], "thr": [%], "brk": [%], "gear", "steer": [deg],
             "ax": [g, long], "ay": [g, lat], "lat": [deg], "lon": [deg]}}
 
+The agents send the same laps by themselves (ibt.py, ibtsync.py), each with "ibt": the id of its
+file in the team's bucket (IbtFiles: <data>/ibt.json).
+
 LapStore keeps them in <data>/laps/<id>.json.gz plus index.json; compare(a, b) is what the
 dashboard draws: the gap along the lap, the corners (brake zones of the faster lap) with each
 driver's brake point, apex, throttle and speeds, 50 m segments and both racing lines.
@@ -30,7 +33,7 @@ COMPARE_V = 1                  # bump when compare() changes (part of its ETag)
 CHANNELS = {"t": (0, 3600, 3, True), "v": (0, 500, 1, True), "thr": (0, 100, 1, True), "brk": (0, 100, 1, True),
             "gear": (-1, 12, 0, False), "steer": (-1800, 1800, 0, False), "ax": (-10, 10, 2, False),
             "ay": (-10, 10, 2, False), "lat": (-90, 90, 7, False), "lon": (-180, 180, 7, False)}
-TEXT = ("driver", "car", "car_path", "track", "track_path", "session_type", "file", "team")
+TEXT = ("driver", "car", "car_path", "track", "track_path", "session_type", "file", "team", "ibt")
 INTS = ("driver_id", "track_id", "sub", "session_num", "start", "lap", "incidents")
 FLOATS = ("track_len_m", "lap_time", "t_start", "off_s")
 ID_RE = re.compile(r"^[0-9a-f]{16}$")
@@ -64,6 +67,8 @@ def validate(lap):
     for k in ("driver", "car", "track"):
         if not out[k]:
             raise ValueError(f"{k} is missing")
+    if out["ibt"] is not None and not ID_RE.match(out["ibt"]):
+        raise ValueError("ibt: not a file id")
     if not out["track_path"]:
         out["track_path"] = out["track"].lower()
     if out["lap"] is None or out["lap"] < 0:
@@ -131,6 +136,7 @@ class LapStore:
 
     MAX_LAPS = 4000
     MAX_BYTES = 500_000_000
+    KEEP_BEST = 5                  # _make_room keeps each driver's fastest laps per track and car
 
     def __init__(self, data_dir):
         self.dir = os.path.join(data_dir, "laps")
@@ -176,14 +182,14 @@ class LapStore:
         return hashlib.sha1("|".join(sorted(self.index)).encode()).hexdigest()[:12]
 
     def add(self, lap, now=None):
-        """(id, True if new). ValueError if the lap isn't valid, OverflowError if the hub is full."""
+        """(id, True if new). ValueError if the lap isn't valid, OverflowError if the hub is full.
+        A lap from an agent (one with its file in the bucket) first makes room, if it can (_make_room)."""
         m = validate(lap)
         lid = lap_id(m)
         with self.lock:
             if lid in self.index:
                 return lid, False
-            if (len(self.index) >= self.MAX_LAPS
-                    or sum(s.get("bytes") or 0 for s in self.index.values()) >= self.MAX_BYTES):
+            if self._full() and not (m.get("ibt") and self._make_room()):
                 raise OverflowError("the hub is full of laps: delete old ones first")
             m["uploaded"] = now or time.time()
             data = gzip.compress(json.dumps(m, separators=(",", ":")).encode("utf-8"), 6)
@@ -196,6 +202,37 @@ class LapStore:
             self.index[lid] = s
             self._save_index()
         return lid, True
+
+    def _full(self, laps=0, size=0):
+        return (len(self.index) >= self.MAX_LAPS - laps
+                or sum(s.get("bytes") or 0 for s in self.index.values()) >= self.MAX_BYTES - size)
+
+    def _make_room(self):
+        """Delete the oldest laps an agent sent (their file is in the bucket: they can be cut again)
+        that aren't among the KEEP_BEST fastest of their driver, track and car, until 1 % is free.
+        Laps added by hand stay. False if that doesn't free enough."""
+        groups = {}
+        for lid, s in self.index.items():
+            groups.setdefault((s.get("driver_id") or s.get("driver"), s.get("track_path"), s.get("car_path")), []).append(lid)
+        best = set()
+        for ids in groups.values():
+            best.update(sorted(ids, key=lambda i: self.index[i].get("lap_time") or 1e9)[:self.KEEP_BEST])
+        spare = sorted((i for i, s in self.index.items() if s.get("ibt") and i not in best),
+                       key=lambda i: self.index[i].get("uploaded") or 0)
+        laps, size = max(1, self.MAX_LAPS // 100), self.MAX_BYTES // 100
+        gone = False
+        for lid in spare:
+            if not self._full(laps, size):
+                break
+            del self.index[lid]
+            try:
+                os.remove(self._file(lid))
+            except OSError:
+                pass
+            gone = True
+        if gone:
+            self._save_index()
+        return not self._full()
 
     def list(self):
         with self.lock:
@@ -228,6 +265,139 @@ class LapStore:
                 pass
             self._save_index()
         return True
+
+
+# ---- the .ibt files in the team's bucket ------------------------------------------------------------
+SHA_RE = re.compile(r"^[0-9a-f]{64}$")
+MAX_IBT_BYTES = 5_000_000_000            # one PUT to S3 takes up to 5 GB (a 3-hour race is ~250 MB gzipped)
+
+
+def _key_part(v, default="unknown"):
+    """A part of a bucket key: lower case letters, digits and . _ - only."""
+    s = re.sub(r"[^a-z0-9._-]+", "-", str(v if v is not None else "").lower()).strip("-.")
+    return s[:60] or default
+
+
+def _text(m, k, n=120):
+    v = m.get(k)
+    if v is None:
+        return None
+    if not isinstance(v, str):
+        raise ValueError(f"{k}: not text")
+    return v.strip()[:n] or None
+
+
+def _int(m, k, lo=0, hi=2 ** 62):
+    v = m.get(k)
+    if v is None:
+        return None
+    if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+        raise ValueError(f"{k}: not a whole number in range")
+    return v
+
+
+class IbtFiles:
+    """The .ibt files the agents put in the team's bucket: <data>/ibt.json. An agent announces a
+    file (announce: its key in the bucket, for which the hub signs an upload link, s3.py), uploads
+    it gzipped, then says it's there (done); the page lists them and downloads one through a signed
+    link. The id is the first 16 hex digits of the file's sha256, so a file is there once."""
+
+    MAX_FILES = 20000
+
+    def __init__(self, data_dir):
+        self.path = os.path.join(data_dir, "ibt.json")
+        self.lock = threading.Lock()
+        self.files = {}
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                d = json.load(f)
+            if isinstance(d, dict):
+                self.files = {k: v for k, v in d.items() if ID_RE.match(k) and isinstance(v, dict)}
+        except (OSError, ValueError):
+            pass
+
+    def _save(self):
+        tmp = self.path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(self.files, f, separators=(",", ":"))
+        os.replace(tmp, self.path)
+
+    @property
+    def version(self):
+        with self.lock:
+            parts = sorted(f'{k}:{v.get("uploaded")}:{len(v.get("laps") or [])}' for k, v in self.files.items())
+        return hashlib.sha1("|".join(parts).encode()).hexdigest()[:12]
+
+    def announce(self, m, team_id, prefix="", now=None):
+        """(the file's entry, True if it still has to be uploaded). ValueError if m isn't a file's
+        description, OverflowError when the list is full."""
+        if not isinstance(m, dict):
+            raise ValueError("send the file's description")
+        sha = m.get("sha256")
+        if not isinstance(sha, str) or not SHA_RE.match(sha):
+            raise ValueError("sha256: 64 hex digits")
+        if m.get("id") != sha[:16]:
+            raise ValueError("id: the first 16 digits of sha256")
+        name = _text(m, "name", 200)
+        if not name or not name.lower().endswith(".ibt") or "/" in name or "\\" in name:
+            raise ValueError("name: the .ibt file's name")
+        e = {"id": sha[:16], "sha256": sha, "name": name, "size": _int(m, "size", 1, MAX_IBT_BYTES),
+             "raw_size": _int(m, "raw_size")}
+        if e["size"] is None:
+            raise ValueError("size: the gzipped file's bytes")
+        for k in ("driver", "car", "car_path", "track", "track_path", "team"):
+            e[k] = _text(m, k)
+        for k in ("driver_id", "track_id", "sub", "start"):
+            e[k] = _int(m, k, -2 ** 62)
+        st = m.get("session_types") or []
+        laps = m.get("laps") or []
+        if (not isinstance(st, list) or len(st) > 20 or not all(isinstance(x, str) for x in st)
+                or not isinstance(laps, list) or len(laps) > 5000
+                or not all(isinstance(x, str) and ID_RE.match(x) for x in laps)):
+            raise ValueError("session_types: a list of text, laps: a list of lap ids")
+        e["session_types"] = [x[:40] for x in st]
+        e["laps"] = laps
+        now = now or time.time()
+        with self.lock:
+            old = self.files.get(e["id"])
+            if old is not None:
+                old["laps"] = sorted(set(old.get("laps") or []) | set(laps))
+                self._save()
+                if old.get("uploaded"):
+                    return dict(old), False
+                old["announced"] = now
+                return dict(old), True
+            if len(self.files) >= self.MAX_FILES:
+                raise OverflowError("the hub's list of telemetry files is full")
+            day = time.strftime("%Y-%m-%d", time.gmtime(e["start"] or now))
+            who = e["driver_id"] if e["driver_id"] else e["driver"]
+            e["key"] = prefix + "/".join((f"team-{int(team_id)}", _key_part(e["track_path"] or e["track"]), day,
+                                          f"{_key_part(who)}-{e['start'] or 0}-{sha[:8]}.ibt.gz"))
+            e["announced"], e["uploaded"] = now, None
+            self.files[e["id"]] = e
+            self._save()
+            return dict(e), True
+
+    def done(self, fid, now=None):
+        """The agent's word that the file is in the bucket; its entry, or None if there's no such file."""
+        with self.lock:
+            e = self.files.get(fid) if isinstance(fid, str) else None
+            if e is None:
+                return None
+            if not e.get("uploaded"):
+                e["uploaded"] = now or time.time()
+                self._save()
+            return dict(e)
+
+    def get(self, fid):
+        with self.lock:
+            e = self.files.get(fid) if isinstance(fid, str) else None
+            return dict(e) if e else None
+
+    def list(self):
+        with self.lock:
+            return sorted((dict(e) for e in self.files.values()),
+                          key=lambda e: -(e.get("start") or e.get("announced") or 0))
 
 
 # ---- comparing two laps ---------------------------------------------------------------------------

@@ -212,6 +212,8 @@ img.logo.big{width:34px;height:22px;vertical-align:-5px}
 .dcard table td{border:0;padding:2px 0;font-size:13px;white-space:normal}
 .dcard table td:first-child{text-align:left;color:var(--text-secondary)}
 .trk .h3{font-weight:650;font-size:15px}
+.trk .trkh{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.trk .trkh .btn{font-size:12px;padding:2px 10px;white-space:nowrap}
 .trk .chart{margin-top:10px}
 .secs{margin-top:12px;border-top:1px solid var(--border);padding-top:10px}
 .secs .h4{font-weight:650;font-size:13px;display:flex;align-items:center;gap:10px;margin-bottom:6px}
@@ -1537,7 +1539,8 @@ async function loadDrivers(){
   let d;
   try { d = await (await api("/api/drivers?kind=" + drvKind, {}, 10000)).json(); }
   catch (e) { if (offline(e) && drvData && !document.getElementById("drivers")) renderDrivers(drvData); return; }
-  const sig = JSON.stringify(d);
+  try { await cmpFetchLaps(); } catch (e) {}           // the .ibt laps: a track card offers Compare laps
+  const sig = JSON.stringify(d) + "|" + cmpEtag;
   if (sig === drvSig && document.getElementById("drivers")) return;      // nothing new: leave the page be
   drvSig = sig; drvData = d;
   renderDrivers(d);
@@ -1570,7 +1573,9 @@ function renderDrivers(d){
       <td>${r.best === t.fastest ? `<b>${lapTime(r.best)}</b>` : lapTime(r.best)}${r.gap_best ? `<div class="sub po">+${f1(r.gap_best, 3)}</div>` : ""}</td><td class="np">${gap(r.gap_best, r.best)}</td>
       <td>${lapTime(r.avg)}${r.gap_avg ? `<div class="sub po">+${f1(r.gap_avg, 3)}</div>` : ""}</td><td class="np">${gap(r.gap_avg, r.avg)}</td><td>${r.laps}</td></tr>`).join("");
     const span = t.first && t.last ? (dayShort(t.first) === dayShort(t.last) ? dayShort(t.first) : `${dayShort(t.first)} – ${dayShort(t.last)}`) : "";
-    return `<section class="card trk" data-track="${esc(t.track)}"><div class="h3">${esc(t.track)}</div>
+    const ibtLaps = cmpTrackLaps(t.track_path).length;
+    return `<section class="card trk" data-track="${esc(t.track)}"><div class="trkh"><div class="h3">${esc(t.track)}</div>
+      ${ibtLaps ? `<button class="btn" data-cmplaps="${esc(t.track_path)}" title="${plural(ibtLaps, "lap")} from the telemetry files">Compare laps</button>` : ""}</div>
       <div class="sub">${esc([t.car, plural(t.laps, "lap"), prac ? `${plural((t.sessions || []).length, "session")}${span ? ", " + span : ""}` : ""].filter(Boolean).join(" · "))}</div>
       <div class="tw"><table class="ov tight"><tr><th class="l">Driver</th><th>Best</th><th class="np">Gap</th><th>Average</th><th class="np">Gap</th><th>Laps</th></tr>${rows}</table></div>
       <div class="chart">${stripChart(t.drivers, colors)}</div>${sectorPart(t, colors)}${prac ? trackSessions(t, colors) : ""}</section>`;
@@ -1686,6 +1691,7 @@ function bindDrivers(){
   });
   const more = document.getElementById("dmore");
   if (more) more.onclick = () => { drvAll = !drvAll; renderDrivers(drvData); };
+  app.querySelectorAll("[data-cmplaps]").forEach(b => b.onclick = () => cmpGo(b.dataset.cmplaps));
 }
 function stripChart(rows, colors){
   // every green lap of each driver as a dot on one lap-time axis, a driver per row; the line: the average
@@ -1835,6 +1841,7 @@ function cmpGrid(pts, L){
   return ch;
 }
 
+let cmpIbt = null, cmpIbtEtag = null;
 let cmpLaps = null, cmpEtag = null, cmpSel = null, cmpRes = null, cmpResKey = null, cmpBusy = null, cmpCache = {};
 let cmpZoom = null, cmpMode = "time", cmpCur = null, cmpGeo = null, cmpW = 0, cmpPrefer = null;
 const cmpFiles = [];
@@ -1843,23 +1850,68 @@ const drvSwitch = on => `<span class="seg" style="margin:0">${[["drivers", "Stat
   `<button data-go="${k}" class="${on === k ? "on" : ""}">${t}</button>`).join("")}</span>`;
 const dayText = s => s ? new Date(s * 1000).toLocaleDateString(undefined, {day: "numeric", month: "short", year: "numeric"}) : "";
 const cleanLap = l => !(l.off_s > 0.5) && !l.incidents;
-async function loadCompare(){
-  let r;
-  try { r = await api("/api/laps", {headers: cmpEtag ? {"If-None-Match": cmpEtag} : {}}, 8000); }
-  catch (e) { if (offline(e) && cmpLaps && !document.getElementById("compare")) renderCompare(); return; }
-  if (r.status === 304) { if (!document.getElementById("compare")) renderCompare(); return; }
+async function cmpFetchLaps(){
+  // every lap on the hub (its ETag: 304 when nothing changed); true when there's something new
+  const r = await api("/api/laps", {headers: cmpEtag ? {"If-None-Match": cmpEtag} : {}}, 8000);
+  if (r.status === 304) return false;
   cmpLaps = (await r.json()).laps || [];
   cmpEtag = r.headers.get("ETag");
+  return true;
+}
+async function cmpFetchFiles(){
+  // the telemetry files the agents put in the team's bucket
+  const r = await api("/api/ibt", {headers: cmpIbtEtag ? {"If-None-Match": cmpIbtEtag} : {}}, 8000);
+  if (r.status === 304) return false;
+  cmpIbt = await r.json();
+  cmpIbtEtag = r.headers.get("ETag");
+  return true;
+}
+async function loadCompare(){
+  let fresh;
+  try { fresh = await cmpFetchLaps(); }
+  catch (e) { if (offline(e) && cmpLaps && !document.getElementById("compare")) renderCompare(); return; }
+  try { if (await cmpFetchFiles()) cmpIbtDraw(); } catch (e) {}
+  if (!fresh) { if (!document.getElementById("compare")) renderCompare(); return; }
   renderCompare();
+}
+const cmpTrackLaps = path => path ? (cmpLaps || []).filter(l => (l.track_path || "").toLowerCase() === path.toLowerCase()) : [];
+function cmpGo(path){
+  // Drivers: Compare laps on this track, the fastest driver's best clean lap (B) against the next one's (A)
+  const laps = cmpTrackLaps(path);
+  if (!laps.length) return;
+  const best = {};
+  for (const l of laps) if (cleanLap(l) && (!best[l.driver] || l.lap_time < best[l.driver].lap_time)) best[l.driver] = l;
+  const order = Object.values(best).sort((x, y) => x.lap_time - y.lap_time);
+  cmpSel = order.length >= 2 ? {track: laps[0].track_path, a: order[1].id, b: order[0].id} : {track: laps[0].track_path};
+  try { sessionStorage.setItem("teamdash.cmp", JSON.stringify(cmpSel)); } catch (e) {}
+  location.hash = "#compare";
+}
+const ibtHref = id => `/api/ibt/${encodeURIComponent(id)}/download?team=${encodeURIComponent(TEAM)}`;
+const ibtFile = id => id && cmpIbt && cmpIbt.bucket ? (cmpIbt.files || []).find(f => f.id === id && f.uploaded) : null;
+function cmpIbtDraw(){
+  const host = document.getElementById("cmpibt");
+  if (!host || !cmpIbt) return;
+  const fs = cmpIbt.files || [];
+  if (!fs.length) { host.innerHTML = ""; return; }
+  const open = !!(document.getElementById("cmpibtd") || {}).open;
+  const state = f => !f.uploaded ? `<span class="muted">uploading</span>`
+    : cmpIbt.bucket ? `<a href="${ibtHref(f.id)}">download</a>` : `<span class="muted">in the bucket</span>`;
+  host.innerHTML = `<details class="card" id="cmpibtd"${open ? " open" : ""}><summary>Telemetry files (${fs.length})</summary>
+    ${cmpIbt.bucket ? "" : `<p class="note">This hub has no bucket set up for the files now.</p>`}
+    <div class="tw"><table class="ov tight"><tr><th class="l">Driver</th><th class="l">Track</th><th class="l np">Recorded</th><th>Laps</th><th class="np">Size</th><th></th></tr>`
+    + fs.map(f => `<tr><td class="l">${esc(f.driver || "–")}</td><td class="l">${esc(f.track || f.track_path || "–")}<div class="sub">${esc([f.car, (f.session_types || []).join(", ")].filter(Boolean).join(" · "))}</div></td>
+      <td class="l np">${esc(atText(f.start))}</td><td>${(f.laps || []).length}</td><td class="np">${f1(f.size / 1e6, f.size < 1e7 ? 1 : 0)} MB</td><td>${state(f)}</td></tr>`).join("")
+    + `</table></div><p class="note">Each agent sends its files to the team's bucket by itself, gzipped, once you're out of the car (never while you're in it or during a race). A download is the file as <i>.ibt.gz</i>.</p></details>`;
 }
 function renderCompare(){
   if (tab !== "compare") return;
   if (!document.getElementById("compare")) {
     app.innerHTML = connDiv() + `<div id="compare"><div class="top"><span class="team">Drivers</span>${drvSwitch("compare")}</div>
-      <div id="cmpup"></div><div id="cmppick"></div><div id="cmpview"></div><div id="cmpman"></div></div>`;
+      <div id="cmpup"></div><div id="cmppick"></div><div id="cmpview"></div><div id="cmpman"></div><div id="cmpibt"></div></div>`;
     bindCompare(document.getElementById("compare"));
     cmpGeo = null;
     cmpUpDraw();
+    cmpIbtDraw();
   }
   if (!cmpLaps) return;
   cmpPickDraw();
@@ -1872,7 +1924,7 @@ function cmpUpDraw(){
   const host = document.getElementById("cmpup");
   if (!host) return;
   host.innerHTML = `<section class="card cmpup"><div class="h3">Add laps from iRacing's telemetry</div>
-    <div class="sub">Record with <b>Alt+L</b> in the car; the files are in <b>Documents\\iRacing\\telemetry</b>. The file is read on this PC: only its laps go to the hub.</div>
+    <div class="sub">Record with <b>Alt+L</b> in the car. Once you're out of the car, the agent sends the clean laps of each new file by itself (and the file to the team's bucket). Add a file here that it didn't send, from <b>Documents\\iRacing\\telemetry</b>: it's read on this PC, only its laps go to the hub.</div>
     <div class="cmpadd"><label class="btn"><input type="file" id="cmpfile" accept=".ibt" multiple hidden>Add .ibt files</label><span class="muted">or drop them on this page</span></div>
     ${cmpFiles.map(cmpFileHtml).join("")}</section>`;
 }
@@ -2039,7 +2091,7 @@ function cmpDraw(){
   const total = c.gap[c.gap.length - 1], nA = esc(cmpName(c, "a")), nB = esc(cmpName(c, "b"));
   const same = c.a.driver === c.b.driver;
   const who = w => { const x = c[w]; return `<span><i style="background:var(--${w === "a" ? "d1" : "d2"})"></i><b>${esc(cmpName(c, w))}</b> ${lapTime(x.lap_time)}
-    <span class="muted">· ${same ? "" : `lap ${x.lap} · `}${esc([x.session_type, dayText(x.start)].filter(Boolean).join(" "))} · top ${f1(c.top[w], 0)} km/h</span></span>`; };
+    <span class="muted">· ${same ? "" : `lap ${x.lap} · `}${esc([x.session_type, dayText(x.start)].filter(Boolean).join(" "))} · top ${f1(c.top[w], 0)} km/h${ibtFile(x.ibt) ? ` · <a href="${ibtHref(x.ibt)}" title="${esc(x.file || "")}">.ibt</a>` : ""}</span></span>`; };
   let h = `<section class="card cmpsum"><div class="legend">${who("a")}${who("b")}</div>
     <div class="big">${Math.abs(total) < 0.0005 ? `${nA} and ${nB} are equally fast` : `${nA} is ${f1(Math.abs(total), 3)} s ${total > 0 ? "slower" : "faster"} than ${nB}`}</div>
     ${c.a.car !== c.b.car ? `<div class="sub">Different cars: ${esc(c.a.car)} and ${esc(c.b.car)}.</div>` : ""}</section>`;

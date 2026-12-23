@@ -24,6 +24,9 @@
 
 .PARAMETER AgentArgs
     More options for agent.py, in quotes, e.g. -AgentArgs '--no-field'.
+    Telemetry files: '--no-ibt' (don't send them), '--ibt-rate=1' (at most
+    1 MB/s), '--ibt-since=2026-12-01' (also older files). Several: commas,
+    -AgentArgs '--no-field','--ibt-rate=1'.
 
 .EXAMPLE
     .\start-agent.ps1

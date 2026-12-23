@@ -51,9 +51,10 @@ Join a team practice session together, everyone with the agent running.
       its team, drivers and pit stops. A plain grey outline instead of iRacing's map, or the
       dots beside the track: tell the hub owner (the race works without it).
 - [ ] Drivers tab: the practice laps show under *All sessions*.
-- [ ] Drivers tab → *Compare laps*: add the .ibt of your practice run (Alt+L in the car records
-      it, the files are in `Documents\iRacing\telemetry`), upload its clean laps, and compare
-      your best with a teammate's.
+- [ ] Telemetry files: record your practice run (**Alt+L** in the car), then get out of the car.
+      Within a minute the agent's window says `ibt: … laps of … on the hub` (and, when the hub
+      has a bucket, `… in the bucket`). Drivers tab → *Practice* → *Compare laps* on the track's
+      card: your best against a teammate's. Nothing in the agent's window: tell the hub owner.
 - [ ] Anything odd: note the time and what you saw, and tell the hub owner. The hub keeps
       everything, so it can be looked at afterwards.
 
@@ -76,7 +77,7 @@ Join a team practice session together, everyone with the agent running.
       *Become Crew Chief* in the black box.
 - [ ] Dashboard open on a second screen or phone; your chip is there.
 - [ ] Each driver: press **Alt+L** when you get in the car (every stint), so your laps can be
-      compared after the race.
+      compared after the race. The agents send nothing of it during the race: only after the flag.
 
 ## During the race
 
@@ -107,7 +108,10 @@ only works if that PC was shared with the team in Tailscale beforehand
 
 ## After the race
 
-- [ ] Leave the agents running until a minute after the chequered flag, then Ctrl+C.
+- [ ] Leave the agents running until a minute after the chequered flag and until you're out of
+      the car: the agent then sends your telemetry file's laps to the hub and the file to the
+      bucket (`ibt: … in the bucket` in its window, a minute or two). Then Ctrl+C. Stopped too
+      early: the next start sends it.
 - [ ] Report tab: how good the predictions of the opponents' stops were.
-- [ ] Drivers tab → *Compare laps*: each driver adds their .ibt files from the race.
+- [ ] Drivers tab → *Races* → *Compare laps* on the track's card: the laps from the race are there.
 - [ ] Tell the hub owner what worked and what didn't.

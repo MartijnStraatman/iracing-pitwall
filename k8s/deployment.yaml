@@ -33,6 +33,9 @@ spec:
             - secretRef:          # the mail account (TEAMDASH_SMTP_*, TEAMDASH_MAIL_FROM); without it, no email
                 name: teamdash-mail
                 optional: true
+            - secretRef:          # the bucket for the agents' .ibt files (TEAMDASH_S3_*); without it, laps only
+                name: teamdash-s3
+                optional: true
           env:
             - name: TEAMDASH_KEY
               valueFrom:

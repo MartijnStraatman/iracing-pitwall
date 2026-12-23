@@ -13,6 +13,10 @@ lap times and the race clock, so the dashboard keeps working if one PC drops out
 It also runs the opponents' pit-stop predictor (fieldwatch.py, pitpredict's model) on the
 fuel data from the hub, and sends the hub its predictions (dashboard: Field and Report).
 --no-field turns that off. --import-fuel sends a pitpredict config file's fuel data to the hub.
+
+After you leave the car it sends iRacing's telemetry files (.ibt) on: their laps to the hub (Compare
+laps) and the files to the team's bucket (ibtsync.py), never while you're in the car or a race
+session runs, in a thread and a process of their own. --no-ibt turns that off.
 """
 from __future__ import annotations
 
@@ -32,12 +36,13 @@ import urllib.parse
 import urllib.request
 
 from fieldwatch import FieldWatcher
+from ibtsync import DEFAULT_RATE, IbtUploader
 from pitcore import PENALTY_SEEN_S, black_flag
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # The code that runs on a teammate's PC. The hub computes the same hash over the copies it was
 # deployed with (hub.agent_version), so a PC that missed a `git pull` shows on the dashboard.
-AGENT_FILES = ("agent.py", "fieldwatch.py", "pitcore.py")
+AGENT_FILES = ("agent.py", "fieldwatch.py", "pitcore.py", "ibt.py", "ibtsync.py")
 
 
 def code_version(folder=HERE):
@@ -408,6 +413,8 @@ class TeamAgent:
         self.last_seen_lap = {}
         self.green_t = None
         self.driving = False           # this PC's user is in the car (set every tick)
+        self.in_car = False            # IsOnTrack on this PC: its driver sits in a car on the track
+        self.race_running = False      # a race session between getting in the cars and the flag
         self.board = FieldBoard()      # every car (the Race tab)
         self.recorder = TrackRecorder()
         self.warned = set()
@@ -522,6 +529,8 @@ class TeamAgent:
         best = _get(ir, "CarIdxBestLapTime")
         self._track_lap_times(lastlap or [])
         state = int(_get(ir, "SessionState", 0))
+        self.in_car = on_track
+        self.race_running = stype.lower().startswith("race") and 1 <= state <= STATE_RACING
         flags = int(_get(ir, "SessionFlags", 0) or 0)
         caution = bool(flags & FLAG_CAUTION)
         # a black flag: the driver's own SessionFlags, or the car's in CarIdxSessionFlags (every PC)
@@ -961,6 +970,14 @@ def main():
                     help="send the fuel data of a pitpredict config file to the hub, then exit")
     ap.add_argument("--track", help="with --import-fuel: the track (as iRacing names it) the fuel/lap "
                                     "numbers are for; default: the hub's current session")
+    ap.add_argument("--no-ibt", action="store_true",
+                    help="don't send iRacing's telemetry files (.ibt): neither their laps nor the files")
+    ap.add_argument("--ibt-dir", help="iRacing's telemetry folder; default: Documents\\iRacing\\telemetry")
+    ap.add_argument("--ibt-rate", type=float, default=DEFAULT_RATE / 1e6,
+                    help="MB a second at most to the bucket (default %(default)s)")
+    ap.add_argument("--ibt-since", metavar="YYYY-MM-DD",
+                    help="also send the telemetry files from this day on (normally only the ones recorded "
+                         "after the agent first started)")
     args = ap.parse_args()
     if args.import_fuel:
         return import_fuel(args.hub, args.key, args.import_fuel, args.track)
@@ -968,17 +985,32 @@ def main():
         import irsdk
     except ImportError:
         sys.exit("pyirsdk is not installed: uv sync")
+    since = None
+    if args.ibt_since:
+        try:
+            since = time.mktime(time.strptime(args.ibt_since, "%Y-%m-%d"))
+        except ValueError:
+            sys.exit("--ibt-since: a day as YYYY-MM-DD, e.g. 2026-12-01")
     client = HubClient(args.hub, args.key)
     agent = TeamAgent(args.name)
     field = None if args.no_field else FieldWatcher(args.name, agent.agent_id)
+    # the telemetry files: a thread of their own, the heavy work in a process of its own
+    files = None if args.no_ibt else IbtUploader(args.hub, args.key, folder=args.ibt_dir,
+                                                 rate=args.ibt_rate * 1e6, since=since).start()
     ir = irsdk.IRSDK()
     connected = False
     last_role = None
     told_version = False
+    told_disk = False
     print(f"agent '{args.name}' -> {args.hub}  (code {CODE_VERSION}, Ctrl+C to stop)\nwaiting for iRacing…")
     try:
         while True:
+            if files:
+                for line in files.notices():
+                    print(line, flush=True)
             if not (ir.is_initialized and ir.is_connected):
+                if files:
+                    files.gate(False, False)        # iRacing closed: the files may go
                 if connected:
                     print("iRacing closed, waiting…")
                     connected = False
@@ -997,8 +1029,14 @@ def main():
                 msgs = agent.tick(ir, now)
                 if field:
                     msgs += agent.own_session(field.tick(ir, now, agent.driving))
+                if files and agent.in_car and not told_disk and _get(ir, "IsDiskLoggingEnabled") is False:
+                    told_disk = True
+                    print("iRacing isn't recording telemetry (Alt+L in the car), so there's no .ibt for "
+                          "Compare laps", flush=True)
             finally:
                 ir.unfreeze_var_buffer_latest()
+            if files:
+                files.gate(agent.in_car, agent.race_running)
             client.send(msgs)
             if client.hub_version and client.hub_version != CODE_VERSION and not told_version:
                 told_version = True
@@ -1022,6 +1060,8 @@ def main():
             time.sleep(1.0 / args.hz)
     except KeyboardInterrupt:
         pass
+    if files:
+        files.stop(timeout=1.0)
     if field:
         client.send(agent.own_session(field.close("stopped")))
         client.drain()
