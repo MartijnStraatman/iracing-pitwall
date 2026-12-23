@@ -9,6 +9,46 @@ Built for driver swaps. iRacing only gives the car's fuel to the PC of the drive
 the car, so whoever is driving feeds the fuel data. The moment you hand over, your teammate's
 PC takes over by itself, and everyone keeps seeing the same picture.
 
+## Screenshots
+
+These come from the simulated race (`uv run simulate_team.py --live --track vir`), about an hour before
+the end. Jim and Bas share the Ferrari, and four other cars make their own stops.
+
+**Team car**: who's driving, the fuel, when to box (red: this lap) and how much to add, the rivals'
+next stops, fuel per lap and lap times per driver, stints and pit stops.
+
+![Team car tab: fuel, box this lap, next stop, rivals in our class, lap charts, stints and pit stops](docs/screenshots/team.png)
+
+**On a phone** the same tab is one column:
+
+<img src="docs/screenshots/phone.png" width="300" alt="The Team car tab on a phone, with the red Box this lap tile">
+
+**Race**: the leaderboard, and every car on iRacing's own map of the track.
+
+![Race tab: the leaderboard with gaps, best and average laps beside iRacing's map of VIR with the cars on it](docs/screenshots/race.png)
+
+**Field**: every opponent's next pit stop, worked out from its fuel, and how good the predictions have
+been so far.
+
+![Field tab: the field with each car's fuel estimate, next stop and window, and the latest stops scored](docs/screenshots/field.png)
+
+**Report**: every prediction scored against the real stop.
+
+![Report tab: mean error, bias and accuracy per type of stop](docs/screenshots/report.png)
+
+**Drivers**: each driver's laps, time driven and incidents, with the best and average lap per track.
+
+![Drivers tab: a card per driver and the best lap per track with every green lap as a dot](docs/screenshots/drivers.png)
+
+**Compare laps**: two laps from iRacing's telemetry files, which the agents send by themselves. It
+shows where one lap loses time, corner by corner on iRacing's map, and along the lap: gap, speed,
+throttle, brake and gear. In this example, a real lap at VIR is compared with a copy of it made
+slower in three corners.
+
+![Compare laps: Jim is 0.9 s slower than Bas, the three corners where he loses most, and the track coloured by who is faster where](docs/screenshots/compare.png)
+
+![Compare laps along the lap: gap, speed, speed difference, throttle, brake, acceleration and gear of both laps](docs/screenshots/compare-charts.png)
+
 ## How it works
 
 ```
@@ -34,8 +74,8 @@ PC takes over by itself, and everyone keeps seeing the same picture.
   carries on where it was), keeps the fuel data and serves the dashboard. Plain Python, no
   extra packages, almost no CPU.
 - The **dashboard** refreshes by itself: the team car and the race every second, the field
-  every 2 seconds, the report and the drivers every 10 seconds. It has six tabs: *Team car*,
-  *Race*, *Field*, *Report*, *Drivers*, *Fuel data*.
+  every 2 seconds, the report and the drivers every 10 seconds. It has seven tabs: *Team car*,
+  *Race*, *Field*, *Report*, *Drivers*, *Sessions*, *Fuel data*.
 
 ## Install (every teammate)
 
@@ -258,10 +298,13 @@ picture (one that saw the green flag); when that PC goes quiet, it switches to a
   every green lap as a dot, and per race each driver's laps, fastest and average lap.
 - **Compare laps** (a switch at the top of the Drivers tab): your lap against a teammate's,
   from iRacing's telemetry files. Record with **Alt+L** in the car (the files go to
-  `Documents\iRacing\telemetry`), then *Add .ibt files* (or drop them on the page): the page
-  reads the file on your PC and lists its complete laps; the clean ones are ticked; *Upload*
-  sends only those laps to the hub (the file itself, ~230 MB an hour, stays on your PC). Pick a
-  track and two laps (each driver's best by default) to see:
+  `Documents\iRacing\telemetry`). Once you're out of the car (in a race: after the flag), the
+  agent sends the clean laps of each new file to the hub, a minute later they're here, and the
+  whole file goes to the team's S3 bucket, gzipped (*Telemetry files*, with a download link).
+  On the Drivers tab, a track with such laps has a *Compare laps* button. A file the agent
+  didn't send (an older one): *Add .ibt files* (or drop them on the page); the page reads it on
+  your PC and uploads only the laps you tick (the clean ones are ticked). Pick a track and two
+  laps (each driver's best by default) to see:
   - where you lose most: the 3 corners, with the time and what you do differently (brake
     point, speed into the braking, at the apex, on exit and at the end of the straight, full
     throttle);
@@ -387,12 +430,16 @@ on the code with Claude Code.
 | `fieldreport.py` | on the hub: the report's numbers |
 | `board.py` | on the hub: the Race tab's leaderboard and track outlines |
 | `laps.py` | on the hub: laps from telemetry files, and comparing two |
+| `ibt.py` | laps from an .ibt file, read the same way as the dashboard does |
+| `ibtsync.py` | in the agent: sends each new telemetry file's laps to the hub and the file to S3 |
+| `s3.py` | on the hub: signs the links the agents upload the files with (the S3 key stays on the hub) |
 | `dashboard.html` | the dashboard page |
 | `simulate_team.py` | fake team race for testing |
 | `simulate_field.py` | pitpredict's fake multiclass race for testing the predictor |
 | `Dockerfile`, `.github/workflows/image.yml` | the hub's image, built for every commit on main |
 | `kustomization.yaml`, `k8s/` | run the hub on Kubernetes (`k8s/README.md`) |
 | `tests/` | simulation-based tests |
+| `docs/screenshots/` | the screenshots above |
 | `CLAUDE.md` | design notes for Claude Code |
 
 ## License
