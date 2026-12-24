@@ -349,7 +349,7 @@ kubectl apply -k .                                  # cluster, see k8s/README.md
   dashboard advised as the car came in (`advice`) and the menu (`pit_menu`), to check the advice
   afterwards.
 - Rain and the Monza race (decided 2026-12-19, from the first live race, wet all race; analysis in
-  `notes/2026-12-19-monza-rain-race.md`): the team car's plan held up, the opponents' predictions
+  `notes/2026-12-19-monza-rain-race.md`, on the owner's PC only: `notes/` is ignored, the repo is public): the team car's plan held up, the opponents' predictions
   were 2.7 laps off (bias −1.4). The field's fuel per lap on wets comes from our own car: our wet laps
   ÷ our dry laps this session (else ÷ our fuel data), sent with the fuel data; re-scored on the race's
   logs the bias went from −1.4 to about +0.2, but per-car spread (±8 %) stays, so the Field tab says

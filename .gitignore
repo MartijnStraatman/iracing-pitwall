@@ -8,3 +8,5 @@ sim_field_data/
 Thumbs.db
 .idea/
 .vscode/
+# private notes (race analyses with real names): kept locally, never in the public repo
+notes/

@@ -1,4 +1,4 @@
-"""What the Monza rain race of 2026-12-19 taught (notes/2026-12-19-monza-rain-race.md): a driver
+"""What the Monza rain race of 2026-12-19 taught: a driver
 swap is one stop even when the car leaves both PCs' world for a moment, a penalty is no stop that
 ends a stint or measures the pit loss, and rain re-bases the green laps within a few laps."""
 import contextlib
