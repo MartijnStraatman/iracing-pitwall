@@ -124,6 +124,9 @@ only works if that PC was shared with the team in Tailscale beforehand
       the car: the agent then sends your telemetry file's laps to the hub and the file to the
       bucket (`ibt: … in the bucket` in its window, a minute or two). Then Ctrl+C. Stopped too
       early: the next start sends it.
+- [ ] Team car tab (the race, from *Sessions* once it's over): *How the advice held up*: the box
+      lap, the fuel and where we came out of each stop against what the dashboard said, and the
+      fuel left at the flag. Also in the session report email.
 - [ ] Report tab: how good the predictions of the opponents' stops were.
 - [ ] Drivers tab → *Races* → *Compare laps* on the track's card: the laps from the race are there.
 - [ ] Tell the hub owner what worked and what didn't.

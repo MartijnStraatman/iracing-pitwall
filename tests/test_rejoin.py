@@ -99,6 +99,120 @@ class StopLoss(unittest.TestCase):
         self.assertAlmostEqual(again.fill_rate()[0], 2.4, places=3)
 
 
+LINEUP = [{"idx": i, "num": str(i), "team": f"Team {i}", "class": "GT3"} for i in (1, 2, 3, 4)]
+
+
+def board(progs):
+    """The board as an agent sends it: every car's laps and lap progress, 100 s laps."""
+    idx = sorted(progs)
+    order = sorted(idx, key=lambda i: -progs[i])
+    return {"idx": idx, "lc": [int(progs[i]) for i in idx], "pct": [round(progs[i] % 1, 4) for i in idx],
+            "pos": [order.index(i) + 1 for i in idx], "cpos": [order.index(i) + 1 for i in idx],
+            "best": [100.0] * len(idx), "last": [100.0] * len(idx), "pit": [0] * len(idx), "stall": [0] * len(idx)}
+
+
+class CameOut(unittest.TestCase):
+    """Where we came out of a stop: the board 5 s after the pit exit, once, kept with the stop."""
+
+    def car(self, session="Race"):
+        saved = []
+        c = TeamCar("777_0_3", persist=lambda kind, rec: saved.append((kind, rec)))
+        c.meta.update(session_type=session)
+        c.board.set_lineup(LINEUP)
+        c.ingest({"type": "pit", "phase": "in", "t": 0.0, "progress": 36.95, "agent_id": "a", "role": "driver"}, 1000.0)
+        c.ingest({"type": "pit", "phase": "out", "t": 30.0, "progress": 37.05, "agent_id": "a", "role": "driver"}, 1030.0)
+        return c, saved
+
+    @staticmethod
+    def snap(c, t, ours, pit_road=False):
+        # 1 ahead by 0.03 lap (3 s), 2 behind by 0.05 (5 s), 4 a lap down
+        c.ingest({"type": "snap", "t": t, "agent_id": "a", "from": "a", "role": "crew",
+                  "race": {"state": 4, "on_pit_road": pit_road, "our_prog": ours},
+                  "board": board({1: ours + 0.03, 2: ours - 0.05, 3: ours, 4: ours - 1.2})}, 1000.0 + t)
+
+    def test_five_seconds_after_the_pit_exit(self):
+        c, saved = self.car()
+        self.snap(c, 33.0, 37.08)                          # too soon
+        self.assertIsNone(c.stops[0].get("came_out"))
+        self.snap(c, 35.5, 37.10)
+        out = c.stops[0]["came_out"]
+        self.assertEqual((out["pos"], out["cpos"], out["t"]), (2, 2, 35.5))
+        self.assertEqual(out["ahead"], {"idx": 1, "num": "1", "gap_s": 3.0})
+        self.assertEqual(out["behind"], {"idx": 2, "num": "2", "gap_s": 5.0})
+        c.board.set_lineup(LINEUP[:3])
+        self.snap(c, 40.0, 37.15)                          # once: a later board changes nothing
+        self.assertEqual(c.stops[0]["came_out"]["t"], 35.5)
+        # kept: a restarted hub has it
+        again = TeamCar("777_0_3")
+        again.load("stop", [rec for kind, rec in saved if kind == "stop"][-1])
+        self.assertEqual(again.stops[0]["came_out"], out)
+
+    def test_not_on_pit_road_not_in_practice_not_late(self):
+        c, _ = self.car()
+        self.snap(c, 36.0, 37.10, pit_road=True)           # a drive-through right after: not yet
+        self.assertIsNone(c.stops[0].get("came_out"))
+        self.snap(c, 95.0, 37.70)                          # a minute late: no guess
+        self.assertIsNone(c.stops[0].get("came_out"))
+        c, _ = self.car("Practice")
+        self.snap(c, 36.0, 37.10)
+        self.assertIsNone(c.stops[0].get("came_out"))
+
+
+def lap_rec(n, time_s=100.0, fuel=3.0, end=None, driver="Jim"):
+    return {"lap": n, "driver": driver, "lap_time": time_s, "fuel_used": fuel, "fuel_start": 50.0,
+            "fuel_end": 50.0 - fuel if end is None else end, "partial": False, "pit": False, "caution": False, "t": n * 100.0}
+
+
+class Review(unittest.TestCase):
+    """How the advice held up, on made-up stops: 100 s laps, 3 L a lap, 0.10 lap of pit lane."""
+
+    def car(self):
+        c = TeamCar("777_0_3")
+        c.meta.update(session_type="Race")
+        c.laps = {n: lap_rec(n) for n in range(1, 61)}
+        c.laps[60] = lap_rec(60, end=4.2)                  # at the flag
+        ahead = {"idx": 5, "num": "5", "gap_s": 3.0}
+        c.stops = [
+            # on the box lap, the first stop: predicted from the setting (55 s), it cost 70
+            {**stop(0, 80.0, 19.95, 20.05, 100.0), "lap": 20, "fuel_in": 1.5,
+             "advice": {"box_lap": 20, "add_at_box": 100.0, "add_at_box_kind": "fill up", "fpl": 3.0, "finish": 60},
+             "rejoin": {"pos": 4, "cpos": 3, "loss_s": 55.0, "loss_stops": 0, "ahead": ahead, "behind": None},
+             "came_out": {"pos": 5, "cpos": 4, "ahead": {"idx": 6, "num": "6", "gap_s": 1.0}, "behind": None}},
+            # a penalty: listed, not scored
+            {**stop(1, 120.0, 29.95, 30.05, 0.0, penalty=True), "lap": 30, "advice": {"box_lap": 52}},
+            # a lap early (a swap), the last stop, predicted 68 s from the first: it cost 72
+            {**stop(2, 82.0, 38.95, 39.05, 60.0), "lap": 39, "fuel_in": 4.5, "swap": True,
+             "advice": {"box_lap": 40, "add_at_box": 57.9, "add_at_box_kind": "to finish", "fpl": 3.0, "finish": 60},
+             "pit_menu": {"l": 100.0},
+             "rejoin": {"pos": 3, "cpos": 3, "loss_s": 68.0, "loss_stops": 1, "ahead": ahead, "behind": None},
+             "came_out": {"pos": 3, "cpos": 3, "ahead": {"idx": 5, "num": "5", "gap_s": 4.2}, "behind": None}},
+        ]
+        return c
+
+    def test_each_stop(self):
+        first, pen, last = self.car().review()["stops"]
+        self.assertEqual((first["laps_early"], first["loss"], first["loss_pred"]), (0, 70.0, 55.0))
+        self.assertEqual((first["cpos_ok"], first["ahead_ok"], first["gap_err"]), (False, False, None))
+        self.assertEqual((first["fuel_in"], first["fuel_in_laps"]), (1.5, 0.5))
+        self.assertTrue(pen["penalty"])
+        self.assertEqual((pen["loss"], pen["cpos_ok"]), (None, None))
+        self.assertEqual((last["laps_early"], last["loss"], last["advised_l"], last["added_l"], last["menu_l"]),
+                         (1, 72.0, 57.9, 60.0, 100.0))
+        self.assertEqual((last["cpos_ok"], last["ahead_ok"], last["gap_err"]), (True, True, -1.2))
+
+    def test_the_summary_and_the_flag(self):
+        c = self.car()
+        rv = c.review()
+        self.assertEqual(rv["summary"], {"stops": 2, "penalties": 1, "box_known": 2, "on_box_lap": 1,
+                                         "rejoin": 2, "cpos_ok": 1, "ahead_ok": 1, "gap_err": 1.2,
+                                         "loss": 2, "loss_measured": 1, "loss_err": 4.0})
+        self.assertIsNone(rv["finish"])                    # no flag yet
+        c.race = {"state": 5}
+        self.assertEqual(c.review()["finish"], {"lap": 60, "fuel_l": 4.2, "fuel_laps": 1.4, "margin_laps": 1.0,
+                                                "predicted_lap": 60, "last_stop": 39, "last_kind": "to finish"})
+        self.assertIsNone(TeamCar("777_0_3").review())
+
+
 class Incidents(unittest.TestCase):
     def car(self, n, **limits):
         c = TeamCar("777_0_3")
@@ -211,6 +325,27 @@ class SimulatedRace(unittest.TestCase):
             self.assertEqual(st["rejoin"]["cpos"], o["pos"])
             self.assertEqual(st["rejoin"]["ahead"]["idx"], o["ahead"])
             self.assertLess(abs(st["rejoin"]["ahead"]["gap_s"] - o["gap"]), 2.5)
+
+    def test_the_review_after_the_race(self):
+        car = self.hub.cars[f"777_0_{S.TEAM}"]
+        rv = car.review()
+        first, *rest = rv["stops"]
+        self.assertEqual(len(rv["stops"]), len(self.out))
+        for r, o in zip(rv["stops"], self.out):            # the hub's came_out, against the sim's truth
+            self.assertEqual(r["out"]["cpos"], o["pos"], r)
+            self.assertEqual(r["out"]["ahead"]["idx"], o["ahead"], r)
+            self.assertLess(abs(r["out"]["ahead"]["gap_s"] - o["gap"]), 1.5, r)
+            self.assertEqual(r["laps_early"], 0)           # the sim comes in on the box lap
+        self.assertEqual(first["loss_stops"], 0)
+        for r in rest:
+            self.assertTrue(r["cpos_ok"] and r["ahead_ok"], r)
+            self.assertLess(abs(r["gap_err"]), 2.5, r)
+            self.assertLess(abs(r["loss_pred"] - r["loss"]), 4.0, r)
+        sm = rv["summary"]
+        self.assertEqual((sm["on_box_lap"], sm["cpos_ok"], sm["loss_measured"]), (3, 3, 2))
+        fin = rv["finish"]
+        self.assertEqual((fin["lap"], fin["predicted_lap"], fin["last_kind"]), (self.race.team.lc, fin["lap"], "to finish"))
+        self.assertGreater(fin["fuel_laps"], 0.5)          # the spare lap, and what went in over the advice
 
     def test_the_box_lap_ahead(self):
         for s in self.race.truth_stops[1:]:

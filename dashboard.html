@@ -705,6 +705,72 @@ function rejoinCard(rj){
     <p class="note">Pit loss: ${how}. The others at their pace of the last 5 green laps; their own stops aren't in it. The ghost on the <a href="#race">Race</a> tab shows it on the map.</p></div>`;
 }
 
+// After a race: what the dashboard advised at each stop (as the car came in) against what happened.
+function reviewCard(rv){
+  const rows = (rv && rv.stops) || [];
+  if (!rows.length) return "";
+  const sm = rv.summary || {}, fin = rv.finish;
+  const multi = rows.some(r => [r.pred, r.out].some(x => x && x.pos !== x.cpos));
+  const P = x => `P${multi ? x.cpos : x.pos}`;
+  const car = x => `#${esc(x.num ?? "?")}`;
+  const lapsOf = v => `${f1(v, 1)} ${Math.abs(v - 1) < 0.05 ? "lap" : "laps"}`;
+  const cameIn = r => {
+    if (r.penalty) return ["served a penalty", ""];
+    const fuel = r.fuel_in != null ? `${f1(r.fuel_in, 1)} L left${r.fuel_in_laps != null ? ` · ${lapsOf(r.fuel_in_laps)}` : ""}` : "";
+    if (r.laps_early == null) return ["–", fuel];
+    if (r.laps_early === 0) return [`on the box lap <span class="good">✓</span>`, fuel];
+    return [r.laps_early > 0 ? `${plural(r.laps_early, "lap")} before the box lap` : `${plural(-r.laps_early, "lap")} after the box lap`,
+            [`box lap was ${r.box_lap}`, fuel].filter(Boolean).join(" · ")];
+  };
+  const fuel = r => {
+    const main = r.added_l != null ? `+${f1(r.added_l, 1)} L` : "–";
+    if (r.penalty || r.advised_l == null) return [main, r.menu_l != null ? `menu ${f1(r.menu_l, 0)} L` : ""];
+    const d = r.added_l != null ? r.added_l - r.advised_l : null;
+    const off = d != null && Math.abs(d) >= 1 ? `<span class="warn">${f1(Math.abs(d), 1)} L ${d > 0 ? "more" : "less"}</span>` : "";
+    return [main, [`advised +${f1(r.advised_l, 1)} L${r.advised_kind === "fill up" ? " (fill up)" : r.advised_kind ? " to the finish" : ""}`,
+                   r.menu_l != null ? `menu ${f1(r.menu_l, 0)} L` : "", off].filter(Boolean).join(" · ")];
+  };
+  const loss = r => {
+    if (r.loss == null) return ["–", ""];
+    if (r.penalty || r.loss_pred == null) return [`${f1(r.loss, 0)} s`, ""];
+    return [`${f1(r.loss, 0)} s`, `predicted ${f1(r.loss_pred, 0)} s${r.loss_stops === 0 ? " (the setting)" : ""}`];
+  };
+  const out = r => {
+    const o = r.out, pr = r.pred;
+    if (!o) return [`<span class="muted">not recorded</span>`, ""];
+    let main = P(o) + (multi ? ` <span class="sub">in class</span>` : "");
+    if (pr && !r.penalty) main += r.cpos_ok ? ` <span class="good">✓</span>` : ` <span class="warn">predicted ${P(pr)}</span>`;
+    let up = o.ahead ? `↑ ${car(o.ahead)} ${f1(o.ahead.gap_s, 1)} s ahead` : `↑ nobody ahead${multi ? " in class" : ""}`;
+    if (pr && !r.penalty && pr.ahead) up += r.ahead_ok ? ` <span class="muted">(predicted ${f1(pr.ahead.gap_s, 1)} s)</span>`
+      : ` <span class="warn">(predicted ${car(pr.ahead)})</span>`;
+    return [main, up];
+  };
+  const cell = ([v, sub], cls="") => `<td class="${cls}">${v}${sub ? `<div class="sub">${sub}</div>` : ""}</td>`;
+  const body = rows.map(r => {
+    const ci = cameIn(r), ls = loss(r);
+    const tags = [r.penalty ? '<span class="tag c">penalty</span>' : "", r.swap ? "driver swap" : ""].filter(Boolean).join(" ");
+    const who = `${esc(r.driver_in || "?")}${r.swap ? ` → ${esc(r.driver_out || "?")}` : ""}`;
+    const phone = [ci[0] !== "–" ? `came in ${ci[0]}` : "", ls[0] !== "–" ? `stop ${ls[0]}${ls[1] ? `, ${ls[1]}` : ""}` : ""].filter(Boolean);
+    return `<tr><td class="l">L${r.lap ?? "?"} · ${who}${tags ? `<div class="sub">${tags}</div>` : ""}${phone.map(t => `<div class="sub po">${t}</div>`).join("")}</td>
+      ${cell(ci, "l np")}${cell(fuel(r), "l")}${cell(ls, "np")}${cell(out(r), "l")}</tr>`;
+  }).join("");
+  const said = [];
+  if (sm.box_known) said.push(`Came in on the box lap at ${sm.on_box_lap} of ${plural(sm.box_known, "stop")}.`);
+  if (sm.rejoin) said.push(`Came out at the predicted ${multi ? "class " : ""}position at ${sm.cpos_ok} of ${sm.rejoin}, behind the predicted car at ${sm.ahead_ok} of ${sm.rejoin}${sm.gap_err != null ? ` (its gap off by ${f1(sm.gap_err, 1)} s, the median)` : ""}.`);
+  if (sm.loss_measured) said.push(`The stop's cost was off by ${f1(sm.loss_err, 0)} s (the median of ${plural(sm.loss_measured, "stop")}${sm.loss > sm.loss_measured ? `; the first stop had only the setting` : ""}).`);
+  let flag = "";
+  if (fin && fin.fuel_l != null) {
+    const plan = fin.last_kind === "to finish" ? ` The last stop (lap ${fin.last_stop}) aimed for ${plural(fin.margin_laps, "lap")} of fuel spare${fin.predicted_lap != null ? ` and the flag on lap ${f1(fin.predicted_lap, 0)}` : ""}.` : "";
+    const last = rows.filter(r => !r.penalty).pop(), d = last && last.added_l != null && last.advised_l != null ? last.added_l - last.advised_l : 0;
+    const more = Math.abs(d) >= 1 ? ` It got ${f1(Math.abs(d), 1)} L ${d > 0 ? "more" : "less"} than advised.` : "";
+    flag = `<p>At the flag, lap ${fin.lap}: ${f1(fin.fuel_l, 1)} L left${fin.fuel_laps != null ? `, ${lapsOf(fin.fuel_laps)}` : ""}.${plan}${more}</p>`;
+  }
+  const old = rows.some(r => !r.penalty && (!r.pred || !r.out));
+  return `<h2>How the advice held up</h2><div class="card tw">${said.length ? `<p style="margin-top:0">${said.join(" ")}</p>` : ""}
+    <table class="ov tight"><tr><th class="l">Stop</th><th class="l np">Came in</th><th class="l">Fuel added</th><th class="np">Stop cost</th><th class="l">Came out${multi ? " (class)" : ""}</th></tr>${body}</table>${flag}
+    <p class="note">What the dashboard said as the car came in, against what happened. Stop cost: pit lane time minus that stretch at the pace of the 5 green laps before the stop. Came out: the leaderboard 5 s after the pit exit. A penalty isn't scored.${old ? " Where we'd come out is kept with each stop since 24 December 2026." : ""}</p></div>`;
+}
+
 function reviewPart(c, f, cars){
   const m = c.meta || {}, r = c.race || {}, st = c.stats || {}, laps = c.laps || [], stops = c.stops || [];
   const last = laps.length ? laps[laps.length - 1].lap : null;
@@ -732,7 +798,8 @@ function reviewPart(c, f, cars){
     tile("Fuel per lap", st.fpl_race ? `${f1(st.fpl_race, 2)} <small>L</small>` : "–", st.fpl_race ? `average of ${plural(valid.length, "green lap")}` : "no fuel readings"),
     tile("Incidents", drivers.reduce((s, d) => s + (d.incidents || 0), 0), "whole team"),
   ];
-  return h + `<div class="tiles t2">${t.join("")}</div>`;
+  const isRace = String(m.session_type || "").toLowerCase().startsWith("race");
+  return h + `<div class="tiles t2">${t.join("")}</div>` + (isRace ? reviewCard(c.review) : "");
 }
 
 function lapsPart(c, colors){

@@ -127,6 +127,10 @@ class RaceEvents(unittest.TestCase):
         self.assertEqual(rep.tab, "sessions")
         for part in ("Drivers", "Stints", "Pit stops", "Jim", "Bas", "laps"):
             self.assertIn(part, rep.body)
+        advice = rep.body.split("How the advice held up\n")[1]
+        self.assertIn("Came in on the box lap at 3 of 3 stops.", advice)
+        self.assertIn("Came out at the predicted position at 3 of 3, behind the predicted car at 3 of 3", advice)
+        self.assertIn("At the flag, lap", advice)
 
     def test_a_restarted_hub_sends_nothing_again(self):
         again = Detector(self.data)                                    # notified.json from the run

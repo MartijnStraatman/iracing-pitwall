@@ -372,10 +372,44 @@ class Detector:
                              + (", penalty" if x.get("penalty") else "")
                              + (f", +{x['fuel_added']:.1f} L" if x.get("fuel_added") is not None else "")
                              + (f", {x.get('driver_in')} → {x.get('driver_out')}" if x.get("swap") else ""))
+        if is_race:
+            said = _review_lines(c.review(st))
+            if said:
+                lines += ["", "How the advice held up"] + ["  " + x for x in said]
         short = f"{len(laps)} laps, best {lap_time(best)}" + (f" ({who})" if who else "")
         if r.get("pos"):
             short = f"P{r['pos']}, " + short
         return f"Session report: {where}", "\n".join(lines), short + "."
+
+
+def _review_lines(rv):
+    """The Team car tab's "How the advice held up" in a few lines (TeamCar.review)."""
+    if not rv:
+        return []
+    sm, fin, out = rv["summary"], rv.get("finish"), []
+    multi = any(x and x.get("pos") != x.get("cpos") for r in rv["stops"] for x in (r.get("pred"), r.get("out")))
+    if sm["box_known"]:
+        out.append(f"Came in on the box lap at {sm['on_box_lap']} of {sm['box_known']} stop{'s' if sm['box_known'] != 1 else ''}.")
+    if sm["rejoin"]:
+        gap = f" (its gap off by {sm['gap_err']:.1f} s, the median)" if sm.get("gap_err") is not None else ""
+        out.append(f"Came out at the predicted {'class ' if multi else ''}position at {sm['cpos_ok']} of {sm['rejoin']}, "
+                   f"behind the predicted car at {sm['ahead_ok']} of {sm['rejoin']}{gap}.")
+    if sm["loss_measured"]:
+        out.append(f"The stop's cost was off by {sm['loss_err']:.0f} s (the median of {sm['loss_measured']}"
+                   + ("; the first stop had only the setting" if sm["loss"] > sm["loss_measured"] else "") + ").")
+    if fin and fin.get("fuel_l") is not None:
+        line = f"At the flag, lap {fin['lap']}: {fin['fuel_l']:.1f} L left"
+        if fin.get("fuel_laps") is not None:
+            line += f", {fin['fuel_laps']:.1f} lap{'' if abs(fin['fuel_laps'] - 1) < 0.05 else 's'}"
+        line += "."
+        if fin.get("last_kind") == "to finish":
+            line += f" The last stop aimed for {fin['margin_laps']:g} lap of fuel spare."
+        last = next((r for r in reversed(rv["stops"]) if not r["penalty"]), None)
+        if last and last.get("advised_l") is not None and last.get("added_l") is not None and abs(last["added_l"] - last["advised_l"]) >= 1:
+            d = last["added_l"] - last["advised_l"]
+            line += f" It got {abs(d):.1f} L {'more' if d > 0 else 'less'} than advised."
+        out.append(line)
+    return out
 
 
 # ---- email -----------------------------------------------------------------------------------

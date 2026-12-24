@@ -205,6 +205,11 @@ in the address (`#field`, `#report`), so a second screen can stay on the field.
   with what the stop costs, the position it gives (overall and in our class) and the cars of
   our class just ahead and behind, with the gaps; traffic on the road (any class, within 2 s)
   under it.
+- **How the advice held up** (after a race): for each stop what the dashboard said as the car came
+  in against what happened: the box lap and the fuel left then, the fuel advised, set in the pit
+  menu and added, what the stop was predicted to cost and what it cost, and where we were
+  predicted to come out against where we did (5 s after the pit exit). At the flag: the fuel left
+  against the spare lap the last stop aimed for. The session report email has it in a few lines.
 - **Charts**: fuel per lap and lap time for every green lap, coloured by driver, pit stops dashed.
 - **Tables**: stints (driver, laps, average/best lap, L/lap, incidents), drivers, pit stops
   (pit lane time, stationary time, fuel added, driver swap), last laps.
