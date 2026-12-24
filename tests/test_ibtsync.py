@@ -537,6 +537,8 @@ class TelemetryUnaffected(Base):
         car = self.hub.state()["cars"][0]
         laps = {lap["lap"] for lap in car["laps"]}
         truth = {lap for lap in race.truth_laps if lap >= 1}
+        if race.t - race.team.cross_t < 2.0:             # the agent sends a lap ~1 s after its line:
+            truth.discard(race.team.lc)                  # one the race stopped right after isn't due
         self.assertTrue(truth and truth <= laps, (sorted(truth), sorted(laps)))
         self.s3.release()
         for _ in range(100):
