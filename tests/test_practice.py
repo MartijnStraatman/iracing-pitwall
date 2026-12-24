@@ -65,7 +65,7 @@ def drive(agent, ir, wall0, until, hz=10.0, sink=None):
 
 
 class OfflineSessions(unittest.TestCase):
-    """2026-12-23: Offline Testing on 21 and 22 Dec (Maurice) and 23 Dec (Martijn) were one session on
+    """2026-12-23: Offline Testing on 21 and 22 Dec (Bas) and 23 Dec (Jim) were one session on
     the hub, `0_0_0`: laps on top of each other by number, and the newest session's snapshots
     ignored because their session time was below the day before's."""
 
@@ -74,36 +74,36 @@ class OfflineSessions(unittest.TestCase):
     def test_each_offline_session_is_its_own_on_the_hub(self):
         with tempfile.TemporaryDirectory() as tmp:
             hub = Hub("k", tmp)
-            maurice = TeamAgent("Maurice")
-            drive(maurice, OfflineIR(2, "Maurice Griet"), 1797840000.0, 700, sink=hub)
-            drive(maurice, OfflineIR(2, "Maurice Griet"), 1797840000.0 + self.DAY, 500, sink=hub)   # iRacing again
-            martijn = TeamAgent("Martijn")
-            drive(martijn, OfflineIR(1, "Martijn"), 1797840000.0 + 2 * self.DAY, 400, sink=hub)
+            bas = TeamAgent("Bas")
+            drive(bas, OfflineIR(2, "Bas"), 1797840000.0, 700, sink=hub)
+            drive(bas, OfflineIR(2, "Bas"), 1797840000.0 + self.DAY, 500, sink=hub)   # iRacing again
+            jim = TeamAgent("Jim")
+            drive(jim, OfflineIR(1, "Jim"), 1797840000.0 + 2 * self.DAY, 400, sink=hub)
             cars = sorted(hub.cars.values(), key=lambda c: c.race_wall)
             self.assertEqual(len(cars), 3)
             self.assertTrue(all(c.key.startswith("-") for c in cars))
             self.assertEqual([sorted({l["driver"] for l in c.laps.values()}) for c in cars],
-                             [["Maurice Griet"], ["Maurice Griet"], ["Martijn"]])
+                             [["Bas"], ["Bas"], ["Jim"]])
             self.assertEqual([len(c.laps) for c in cars], [7, 5, 4])          # lap 1: from just before the line
-            # each one's newest snapshot is its own (Martijn's were refused: below Maurice's session time)
+            # each one's newest snapshot is its own (Jim's were refused: below Bas's session time)
             self.assertEqual([round(c.race_t) for c in cars], [700, 500, 400])
             hub.close()
 
     def test_the_same_id_all_session_and_after_an_agent_restart(self):
-        ir = OfflineIR(1, "Martijn")
-        a = TeamAgent("Martijn")
+        ir = OfflineIR(1, "Jim")
+        a = TeamAgent("Jim")
         subs = {m["sub"] for m in drive(a, ir, 1797840003.0, 300)}
         self.assertEqual(len(subs), 1)
         sub = subs.pop()
         self.assertEqual(sub % LOCAL_SESSION_S, 0)
         self.assertAlmostEqual(-sub, 1797840003.0, delta=LOCAL_SESSION_S)
-        later = {m["sub"] for m in drive(TeamAgent("Martijn"), ir, 1797840003.0 + 0.04, 400)}   # a little clock drift
+        later = {m["sub"] for m in drive(TeamAgent("Jim"), ir, 1797840003.0 + 0.04, 400)}   # a little clock drift
         self.assertEqual(later, {sub})
 
     def test_a_new_track_or_a_session_with_an_id_of_its_own(self):
-        a = TeamAgent("Martijn")
-        first = {m["sub"] for m in drive(a, OfflineIR(1, "Martijn"), 1797840000.0, 200)}
-        other = OfflineIR(1, "Martijn", track="Monza", path="monza full")
+        a = TeamAgent("Jim")
+        first = {m["sub"] for m in drive(a, OfflineIR(1, "Jim"), 1797840000.0, 200)}
+        other = OfflineIR(1, "Jim", track="Monza", path="monza full")
         other.t = 300.0                                         # session time still going up: another track
         second = {m["sub"] for m in drive(a, other, 1797840000.0, 400)}     # (even from the same second)
         self.assertEqual(len(first | second), 2)
@@ -111,8 +111,8 @@ class OfflineSessions(unittest.TestCase):
         class Hosted(OfflineIR):
             def __getitem__(self, key):
                 v = super().__getitem__(key)
-                return {**v, "SubSessionID": 90863785} if key == "WeekendInfo" else v
-        self.assertEqual({m["sub"] for m in drive(a, Hosted(1, "Martijn"), 1797840000.0, 100)}, {90863785})
+                return {**v, "SubSessionID": 90000123} if key == "WeekendInfo" else v
+        self.assertEqual({m["sub"] for m in drive(a, Hosted(1, "Jim"), 1797840000.0, 100)}, {90000123})
         self.assertIsNone(a.local)
 
     def test_a_restarted_hub_finds_an_offline_sessions_predictions(self):
@@ -128,8 +128,8 @@ class OfflineSessions(unittest.TestCase):
             again.close()
 
     def test_the_predictors_messages_follow(self):
-        a = TeamAgent("Martijn")
-        drive(a, OfflineIR(1, "Martijn"), 1797840000.0, 100)
+        a = TeamAgent("Jim")
+        drive(a, OfflineIR(1, "Jim"), 1797840000.0, 100)
         msgs = a.own_session([{"type": "fev", "sub": 0, "session_num": 0}, {"type": "fev", "sub": 777}])
         self.assertEqual([m["sub"] for m in msgs], [a.local["id"], 777])
 
@@ -196,7 +196,7 @@ class SectorTimes(unittest.TestCase):
     def test_sectors_from_offline_testing_reach_the_team_lap(self):
         with tempfile.TemporaryDirectory() as tmp:
             hub = Hub("k", tmp)
-            drive(TeamAgent("Martijn"), OfflineIR(1, "Martijn"), 1797840000.0, 500, sink=hub)
+            drive(TeamAgent("Jim"), OfflineIR(1, "Jim"), 1797840000.0, 500, sink=hub)
             car = next(iter(hub.cars.values()))
             self.assertEqual(car.meta["sectors"], SECTORS)
             whole = [l for l in car.laps.values() if l.get("sec")]
@@ -220,33 +220,33 @@ def team_car(key, driver, laps, sectors=None):
 
 class TrackCompare(unittest.TestCase):
     def test_where_the_time_goes(self):
-        a = team_car("-100_0_0", "Maurice", [(105.5, [30.0, 40.0, 35.5], 258.0), (105.8, [30.2, 39.8, 35.8], 257.0),
+        a = team_car("-100_0_0", "Bas", [(105.5, [30.0, 40.0, 35.5], 258.0), (105.8, [30.2, 39.8, 35.8], 257.0),
                                              (106.0, [30.1, 40.2, 35.7], 256.0), (130.0, [30.0, 60.0, 40.0], 200.0)],
                      SECTORS)
-        b = team_car("-200_0_0", "Martijn", [(107.6, [30.5, 41.0, 36.1], 255.0), (107.3, [30.4, 40.9, 36.0], 254.0),
+        b = team_car("-200_0_0", "Jim", [(107.6, [30.5, 41.0, 36.1], 255.0), (107.3, [30.4, 40.9, 36.0], 254.0),
                                              (107.0, [30.6, 40.5, 35.9], 256.0)], SECTORS)
-        old = team_car("-300_0_0", "Martijn", [(106.9, None, None)])          # an agent from before: no sectors
+        old = team_car("-300_0_0", "Jim", [(106.9, None, None)])          # an agent from before: no sectors
         t = driver_stats([a, b, old], kind="all")["tracks"][0]
         self.assertEqual((t["sectors"], t["sector_starts"]), (3, SECTORS))
         self.assertEqual(t["sec_fastest"], [30.0, 39.8, 35.5])
         rows = {r["driver"]: r for r in t["drivers"]}
-        m, j = rows["Maurice"], rows["Martijn"]
-        self.assertEqual(m["sec_best"], [30.0, 39.8, 35.5])
-        self.assertEqual(m["ideal"], 105.3)
-        self.assertEqual(j["sec_best"], [30.4, 40.5, 35.9])
-        self.assertEqual(j["ideal"], 106.8)
-        self.assertEqual(j["best"], 106.9)                     # the lap without sectors still counts
-        self.assertEqual(m["sec_avg"], [30.1, 40.0, 35.667])   # green laps: not the 130 s one
-        self.assertEqual((m["vmax"], m["vmax_med"]), (258.0, 256.5))
-        self.assertAlmostEqual(m["sd"], 0.252, places=3)
-        self.assertEqual(m["sec_laps"], 4)
+        bas, jim = rows["Bas"], rows["Jim"]
+        self.assertEqual(bas["sec_best"], [30.0, 39.8, 35.5])
+        self.assertEqual(bas["ideal"], 105.3)
+        self.assertEqual(jim["sec_best"], [30.4, 40.5, 35.9])
+        self.assertEqual(jim["ideal"], 106.8)
+        self.assertEqual(jim["best"], 106.9)                     # the lap without sectors still counts
+        self.assertEqual(bas["sec_avg"], [30.1, 40.0, 35.667])   # green laps: not the 130 s one
+        self.assertEqual((bas["vmax"], bas["vmax_med"]), (258.0, 256.5))
+        self.assertAlmostEqual(bas["sd"], 0.252, places=3)
+        self.assertEqual(bas["sec_laps"], 4)
 
     def test_practice_rolled_up_per_track(self):
-        a = team_car("-100_0_0", "Maurice", [(105.5, None, None), (105.8, None, None)])
-        b = team_car("-200_0_0", "Martijn", [(107.6, None, None)])
-        race = team_car("90863785_2_6", "Maurice", [(104.0, None, None)])
+        a = team_car("-100_0_0", "Bas", [(105.5, None, None), (105.8, None, None)])
+        b = team_car("-200_0_0", "Jim", [(107.6, None, None)])
+        race = team_car("90000123_2_6", "Bas", [(104.0, None, None)])
         race.meta["session_type"] = "Race"
-        monza = team_car("-50_0_0", "Martijn", [(110.0, None, None)])
+        monza = team_car("-50_0_0", "Jim", [(110.0, None, None)])
         monza.meta["track"] = "Monza"
         a.race_wall, b.race_wall, race.race_wall, monza.race_wall = 1000.0, 3000.0, 4000.0, 2000.0
         d = driver_stats([a, b, race, monza], kind="practice")
@@ -254,7 +254,7 @@ class TrackCompare(unittest.TestCase):
         wg = d["tracks"][0]
         self.assertEqual([s["key"] for s in wg["sessions"]], ["-200_0_0", "-100_0_0"])           # not the race
         self.assertEqual((wg["first"], wg["last"]), (1000.0, 3000.0))
-        self.assertEqual({r["driver"]: r["best"] for r in wg["drivers"]}, {"Maurice": 105.5, "Martijn": 107.6})
+        self.assertEqual({r["driver"]: r["best"] for r in wg["drivers"]}, {"Bas": 105.5, "Jim": 107.6})
         self.assertEqual(driver_stats([a, b, race, monza], kind="race")["tracks"][0]["drivers"][0]["best"], 104.0)
         with tempfile.TemporaryDirectory() as tmp:
             hub = Hub("k", tmp)
@@ -264,11 +264,11 @@ class TrackCompare(unittest.TestCase):
             hub.close()
 
     def test_the_ideal_lap_is_never_slower_than_the_best(self):
-        a = team_car("-100_0_0", "Maurice", [(100.0, [30.0, 35.0, 35.004], None), (101.0, [30.5, 35.5, 35.0], None)])
+        a = team_car("-100_0_0", "Bas", [(100.0, [30.0, 35.0, 35.004], None), (101.0, [30.5, 35.5, 35.0], None)])
         self.assertEqual(driver_stats([a], kind="all")["tracks"][0]["drivers"][0]["ideal"], 100.0)
 
     def test_top_speed_from_the_board_for_laps_from_before(self):
-        a = team_car("-100_0_7", "Maurice", [(105.5, None, None), (105.8, None, None)])
+        a = team_car("-100_0_7", "Bas", [(105.5, None, None), (105.8, None, None)])
         a.ingest({"type": "olap", "idx": 7, "lap": 2, "time": 105.5, "vmax": 251.5, "full": True}, 0.0)
         r = driver_stats([a], kind="all")["tracks"][0]["drivers"][0]
         self.assertEqual(r["vmax"], 251.5)

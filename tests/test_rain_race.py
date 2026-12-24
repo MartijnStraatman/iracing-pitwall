@@ -34,35 +34,35 @@ def pit(phase, t, prog, agent, role, driver, fuel=None, stall_s=None, penalty=No
     return m
 
 
-# Lap 29 at Monza, as the two agents sent it (Maurice's PC "m", Martijn's "j"): both see the car come
-# in; 19.5 s later the car leaves Maurice's world (an "out" without progress, his stall time so far);
-# 0.8 s later it is back on Martijn's PC, now driving, in the stall; it leaves at 84.4 s.
-SWAP = [pit("in", 0.0, 28.9827, "m", "driver", "Maurice", fuel=7.209),
-        pit("in", 0.1, 28.9828, "j", "crew", "Maurice"),
-        pit("out", 19.47, None, "m", "driver", "Maurice", stall_s=8.1),
-        pit("out", 19.5, None, "j", "crew", "Maurice"),
-        pit("in", 20.27, 29.0183, "j", "driver", "Maurice", fuel=28.436),
-        pit("in", 20.4, 29.0183, "m", "crew", "Martijn"),
-        pit("out", 84.4, 29.0578, "j", "driver", "Martijn", fuel=99.87, stall_s=50.2),
-        pit("out", 84.45, 29.0578, "m", "crew", "Martijn")]
+# Lap 29 at Monza, as the two agents sent it (Bas's PC "b", Jim's "j"): both see the car come
+# in; 19.5 s later the car leaves Bas's world (an "out" without progress, its stall time so far);
+# 0.8 s later it is back on Jim's PC, now driving, in the stall; it leaves at 84.4 s.
+SWAP = [pit("in", 0.0, 28.9827, "b", "driver", "Bas", fuel=7.209),
+        pit("in", 0.1, 28.9828, "j", "crew", "Bas"),
+        pit("out", 19.47, None, "b", "driver", "Bas", stall_s=8.1),
+        pit("out", 19.5, None, "j", "crew", "Bas"),
+        pit("in", 20.27, 29.0183, "j", "driver", "Bas", fuel=28.436),
+        pit("in", 20.4, 29.0183, "b", "crew", "Jim"),
+        pit("out", 84.4, 29.0578, "j", "driver", "Jim", fuel=99.87, stall_s=50.2),
+        pit("out", 84.45, 29.0578, "b", "crew", "Jim")]
 # lap 30: the stop-and-go for the black flag, without a swap
-PENALTY = [pit("in", 216.65, 29.9826, "j", "driver", "Martijn", fuel=96.904, penalty=True),
-           pit("in", 216.7, 29.9826, "m", "crew", "Martijn"),
-           pit("out", 306.3, 30.0579, "j", "driver", "Martijn", fuel=99.824, stall_s=63.5),
-           pit("out", 306.3, 30.0579, "m", "crew", "Martijn")]
+PENALTY = [pit("in", 216.65, 29.9826, "j", "driver", "Jim", fuel=96.904, penalty=True),
+           pit("in", 216.7, 29.9826, "b", "crew", "Jim"),
+           pit("out", 306.3, 30.0579, "j", "driver", "Jim", fuel=99.824, stall_s=63.5),
+           pit("out", 306.3, 30.0579, "b", "crew", "Jim")]
 
 
-def lap(n, t, lap_time, fuel, driver="Maurice", **kw):
+def lap(n, t, lap_time, fuel, driver="Bas", **kw):
     return {"type": "lap", "lap": n, "t": t, "lap_time": lap_time, "driver": driver, "fuel_start": 50.0,
             "fuel_end": 50.0 - fuel, "fuel_used": fuel, "partial": False, "pit": False, "caution": False,
-            "agent_id": "m", "from": "m", "role": "driver", "sub": 1, "session_num": 0, "car": 7, **kw}
+            "agent_id": "b", "from": "b", "role": "driver", "sub": 1, "session_num": 0, "car": 7, **kw}
 
 
 class SwapIsOneStop(unittest.TestCase):
     def check(self, stops):
         self.assertEqual(len(stops), 1)
         s = stops[0]
-        self.assertEqual((s["lap"], s["driver_in"], s["driver_out"], s["swap"]), (29, "Maurice", "Martijn", True))
+        self.assertEqual((s["lap"], s["driver_in"], s["driver_out"], s["swap"]), (29, "Bas", "Jim", True))
         self.assertEqual((s["fuel_in"], s["fuel_out"], s["fuel_added"]), (7.209, 99.87, 92.66))
         self.assertEqual((s["lane_s"], s["stall_s"], s["progress_out"]), (84.4, 58.3, 29.0578))
 
@@ -75,17 +75,17 @@ class SwapIsOneStop(unittest.TestCase):
     def test_messages_in_another_order(self):
         # the hub gets each agent's messages in order, but the two agents' at their own pace
         car = TeamCar("1_0_7")
-        for m in [x for x in SWAP if x["agent_id"] == "j"] + [x for x in SWAP if x["agent_id"] == "m"]:
+        for m in [x for x in SWAP if x["agent_id"] == "j"] + [x for x in SWAP if x["agent_id"] == "b"]:
             car.ingest(m, 1000.0)
         self.check(car.stops)
 
     def test_a_hub_from_before_split_it(self):
         # what the race's hub saved: two stops; loading them again makes one
         recs = [{"id": 0, "t_in": T0, "t_out": T0 + 19.47, "lap": 29, "progress": 28.9827, "progress_out": None,
-                 "stall": {"m": 8.1}, "driver_in": "Maurice", "driver_out": "Maurice", "fuel_in": 7.209,
+                 "stall": {"b": 8.1}, "driver_in": "Bas", "driver_out": "Bas", "fuel_in": 7.209,
                  "fuel_out": None, "advice": {"box_lap": 30}, "pit_menu": {"l": 100.0}},
                 {"id": 1, "t_in": T0 + 20.27, "t_out": T0 + 84.4, "lap": 30, "progress": 29.0183,
-                 "progress_out": 29.0578, "stall": {"j": 50.2}, "driver_in": "Maurice", "driver_out": "Martijn",
+                 "progress_out": 29.0578, "stall": {"j": 50.2}, "driver_in": "Bas", "driver_out": "Jim",
                  "fuel_in": 28.436, "fuel_out": 99.87, "advice": {"box_lap": None}, "pit_menu": {"l": 0.0}}]
         with tempfile.TemporaryDirectory() as tmp:
             hub = Hub("k", tmp)
@@ -119,7 +119,7 @@ class PenaltyStop(unittest.TestCase):
     def setUp(self):
         self.car = TeamCar("1_0_7")
         laps = [lap(n, T0 - (29 - n) * 125.0, 125.0, 3.2) for n in range(2, 29)]
-        laps += [lap(n, T0 + 84.4 + (n - 29) * 125.0, 125.0, 3.4, driver="Martijn") for n in range(30, 40)]
+        laps += [lap(n, T0 + 84.4 + (n - 29) * 125.0, 125.0, 3.4, driver="Jim") for n in range(30, 40)]
         for m in sorted(laps + SWAP + PENALTY, key=lambda x: x["t"]):
             self.car.ingest(m, 1000.0)
 
@@ -130,7 +130,7 @@ class PenaltyStop(unittest.TestCase):
 
     def test_no_new_stint(self):
         st = self.car.stats()
-        self.assertEqual([(s["stint"], s["driver"]) for s in st["stints"]], [(1, "Maurice"), (2, "Martijn")])
+        self.assertEqual([(s["stint"], s["driver"]) for s in st["stints"]], [(1, "Bas"), (2, "Jim")])
         self.assertEqual(self.car.view(1000.0)["stint_idx"], 1)
 
 
@@ -167,7 +167,7 @@ class RainArrives(unittest.TestCase):
 class Notifications(unittest.TestCase):
     def test_one_stop_one_penalty(self):
         laps = [lap(n, T0 - (29 - n) * 125.0, 125.0, 3.2) for n in range(25, 29)]
-        laps += [lap(n, T0 + 84.4 + (n - 29) * 125.0, 125.0, 3.4, driver="Martijn") for n in range(30, 32)]
+        laps += [lap(n, T0 + 84.4 + (n - 29) * 125.0, 125.0, 3.4, driver="Jim") for n in range(30, 32)]
         msgs = sorted(laps + SWAP + PENALTY, key=lambda m: m["t"])
         events = []
         with tempfile.TemporaryDirectory() as tmp:
@@ -179,16 +179,16 @@ class Notifications(unittest.TestCase):
                 hub.push([{"type": "snap", "t": t, "agent_id": "j", "from": "j", "role": "driver", "sub": 1,
                            "session_num": 0, "car": 7, "priv": {"fuel": 50.0},
                            "meta": {"session_type": "Race", "track": "Monza",
-                                    "current_driver": "Maurice" if i < 20 else "Martijn"},
+                                    "current_driver": "Bas" if i < 20 else "Jim"},
                            "race": {"state": 4, "our_prog": 29.0 + i / 125.0}}])
                 events += det.scan(hub, time.time())
             hub.close()
         self.assertEqual([(e.kind, e.title) for e in events],
-                         [("session", "Race at Monza"), ("driving", "Maurice is driving"),
-                          ("driving", "Martijn is driving"), ("stop", "Pit stop, lap 29"),
-                          ("drive_report", "Maurice's drive: Race at Monza"), ("stop", "Penalty, lap 30")])
+                         [("session", "Race at Monza"), ("driving", "Bas is driving"),
+                          ("driving", "Jim is driving"), ("stop", "Pit stop, lap 29"),
+                          ("drive_report", "Bas's drive: Race at Monza"), ("stop", "Penalty, lap 30")])
         self.assertIn("stint 2", events[2].body)
-        self.assertIn("+92.7 L, Maurice → Martijn", events[3].body)
+        self.assertIn("+92.7 L, Bas → Jim", events[3].body)
         self.assertTrue(events[5].short.startswith("served: 90 s in the pit lane"))
 
 
