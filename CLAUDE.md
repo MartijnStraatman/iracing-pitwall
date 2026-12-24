@@ -66,7 +66,7 @@ kubectl apply -k .                                  # cluster, see k8s/README.md
 - `FuelLevel` and the other `Player*`/private vars are only valid on the PC of the driver in the
   car; a teammate spectating reads 0.0 (seen in a real race log).
 - Driving detection: `DriverInfo.DriverUserID == Drivers[DriverCarIdx].UserID`, or `IsOnTrack`
-  and fuel > 0. **Not yet verified in a live team session** – the first thing to check.
+  and fuel > 0. Verified in the Monza race (2026-12-19): both PCs found the driving one, also after each swap.
 - `CarIdx*` arrays (LapCompleted, LapDistPct, OnPitRoad, Position, LastLapTime, TrackSurface,
   ClassPosition, TireCompound) are public on every PC.
 - The predictor takes the team car from `DriverInfo.DriverCarIdx` (as `TeamAgent` does), not

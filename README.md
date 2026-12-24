@@ -2,7 +2,7 @@
 
 > **Experimental.** This is an experimental app for now. One team uses it in its own races, and it
 > has been through one real race so far (Monza, December 2026). Some of what it reads from iRacing
-> hasn't been checked in a live race yet (see *Not verified yet* in the releases), and the numbers
+> hasn't been checked in a live race yet (see [Notes and limits](#notes-and-limits)), and the numbers
 > are estimates. Use it as a helper next to iRacing's own information, not instead of it, and
 > expect things to change.
 
@@ -366,14 +366,27 @@ address (a browser allows push only there, and on localhost); its key is made on
 
 ## Notes and limits
 
-- Not yet tested in a live iRacing team session. The driver check compares your iRacing user
-  ID with the car's current driver in the session info; "in the car with fuel" also counts as
-  driving. In your first team practice, check that the agent says `you are DRIVING` when you're
-  in the car and `you are crew` when your teammate is.
+- **One live race so far**: Monza, 19 December 2026, wet all race, two drivers. Both PCs found who
+  was driving and switched at every swap, and the box advice and the finish lap held up. The
+  driver check compares your iRacing user ID with the car's current driver in the session info
+  ("in the car with fuel" also counts). In a new team's first session, check that the agent says
+  `you are DRIVING` when you're in the car and `you are crew` when your teammate is.
 - Everyone who drives must run the agent: iRacing gives the fuel only to the driver's PC.
-- The opponents' predictor is pitpredict's model, but running it in the agents is new. In the
-  first team session, check on the Field tab that our car is marked *(us)* on every PC and
-  that the fill rate and the stops look right.
+- **The opponents' pit stops are the least certain numbers.** In the dry race the model was tuned
+  on they were 0.8 lap off on average; in the Monza rain, 2.7 laps. Since then the field's fuel
+  per lap in the wet comes from our own car, and the model learns more carefully. Re-scored on
+  that race's logs, they are no longer too early on average (they were by 1.4 laps), but each is
+  still about 2.3 laps off on average, because cars differ by about 8 % either way: in the wet,
+  take them as a rough guide. Check on the Field tab that our car is marked *(us)* on every PC.
+- **Not checked in a live race yet**:
+  - the rain changes above;
+  - whether iRacing shows other cars' black flags on every PC (penalties in the Field tab);
+  - whether the crew chief's pit-menu fuel shows on the driver's PC (the *Pit menu* tile);
+  - the incident limits: whether a hosted race's session info has the penalty steps, what a
+    penalty costs, and whether a crew PC sees the team's count (the driving PC's always counts);
+  - where we come out of a stop: so far checked against the simulator only.
+- The telemetry files go up only after you leave the car (in a race, after the flag), and only
+  when iRacing records them (Alt+L in the car).
 - `hub_data/` keeps every session (the predictions take a few MB per race); delete old files
   whenever you like.
 
