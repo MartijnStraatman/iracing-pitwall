@@ -316,8 +316,8 @@ kubectl apply -k .                                  # cluster, see k8s/README.md
   within a minute of leaving the car, also without a bucket), then the file. The agent cuts them, not the
   hub from S3: no way out for the hub, no 256 Mi pod reading 700 MB files. The hub holds the bucket's key
   and signs links (SigV4, local): no S3 key on the teammates' PCs, and the hub needs no egress. The bucket
-  is `streetman-teamdash` (files under `teamdash/`), with an S3 user without a role whose policy reaches
-  only it. First the user chose a folder `teamdash/` in streetman-lab, the backups' bucket: OVH's policy on
+  is one of its own (its name in the homelab's `lab.yaml`; files under `teamdash/`), with an S3 user without a role whose policy reaches
+  only it. First the user chose a folder `teamdash/` in the backups' bucket: OVH's policy on
   that folder denied everything (also the folder), and the role that replaced it reached the whole bucket
   (read, write, delete the backups); so a bucket of its own (2026-12-23), and the homelab's render refuses
   the backups' bucket and key for it. Only files recorded after the agent's first
@@ -376,9 +376,9 @@ kubectl apply -k .                                  # cluster, see k8s/README.md
 
 ## Open items
 
-- Telemetry files (2026-12-23): the hub has its bucket since 2026-12-23 (`streetman-teamdash`, Secret
+- Telemetry files (2026-12-23): the hub has its bucket since 2026-12-23 (a bucket of its own, Secret
   `teamdash-s3`; checked: its user reads and writes there, and is refused listing, reading and writing in
-  streetman-lab; links the pod signs work from outside). The first real file came from the owner's PC on
+  the backups' bucket; links the pod signs work from outside). The first real file came from the owner's PC on
   2026-12-23 (Offline Testing, Watkins Glen: 2 clean laps on the hub, the file in the bucket, 1 min after
   the last lap; a lap with incidents stayed off the hub). Recording turned off with Alt+L: the agent said
   so. Still to check on a PC: the child at below normal (it runs < 1 s on a short file: look on a race's file).

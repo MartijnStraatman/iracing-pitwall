@@ -8,7 +8,7 @@ The bucket comes from the environment (the k8s Secret teamdash-s3):
 
     TEAMDASH_S3_ENDPOINT    https://s3.de.io.cloud.ovh.net      (OVHcloud: https://s3.<region>.io.cloud.ovh.net)
     TEAMDASH_S3_REGION      de
-    TEAMDASH_S3_BUCKET      streetman-lab
+    TEAMDASH_S3_BUCKET      team-bucket
     TEAMDASH_S3_PREFIX      teamdash/                           (optional: where in the bucket)
     TEAMDASH_S3_ACCESS_KEY, TEAMDASH_S3_SECRET_KEY              (an S3 user that reaches only the prefix)
 """

@@ -40,7 +40,7 @@ class FakeS3:
     """One bucket's S3 endpoint: a PUT on a link the bucket's key signed stores the body; hold()
     keeps the answers waiting until release()."""
 
-    def __init__(self, bucket="streetman-lab", secret="SK"):
+    def __init__(self, bucket="team-bucket", secret="SK"):
         self.objects, self.puts, self.refused = {}, [], []
         self.started = threading.Event()             # a PUT has come in
         self._go = threading.Event()
@@ -196,7 +196,7 @@ class EndToEnd(Base):
         status, headers, _ = http_get(f"{self.url}/api/ibt/{fid}/download")
         self.assertEqual(status, 302)
         loc = headers["Location"]
-        self.assertTrue(loc.startswith(f"{self.s3.url}/streetman-lab/teamdash/team-1/virginia-2022-full/"))
+        self.assertTrue(loc.startswith(f"{self.s3.url}/team-bucket/teamdash/team-1/virginia-2022-full/"))
         q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(loc).query))
         self.assertEqual(q["response-content-disposition"], f'attachment; filename="{NAME}.gz"')
         self.assertEqual(q["X-Amz-Expires"], "300")
@@ -344,7 +344,7 @@ class WhenSomethingFails(Base):
         self.assertEqual((len(self.s3.puts), len(self.hub.laps.list())), (1, 2))
 
     def test_a_bucket_that_refuses_is_tried_again_later(self):
-        self.srv.teams.bucket = s3.Bucket(self.s3.url, "de", "streetman-lab", "AK", "wrong", "teamdash/")
+        self.srv.teams.bucket = s3.Bucket(self.s3.url, "de", "team-bucket", "AK", "wrong", "teamdash/")
         self.recording(laps=1)
         up = self.uploader()
         up.scan()
