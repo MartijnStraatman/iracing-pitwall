@@ -72,6 +72,12 @@ def parse_num(v, default=None):
         return default
 
 
+def inc_limit(v):
+    """An incident limit from the session info (WeekendOptions): a number, or None ("unlimited", 0, missing)."""
+    n = parse_num(v)
+    return int(n) if n is not None and 0 < n < 10_000 else None
+
+
 def norm_pct(v):
     p = parse_num(v)
     if p is None:
@@ -100,6 +106,10 @@ OUTLINES_PER_SESSION = 3   # clean laps sent per session; the hub keeps the one 
 SECTOR_GAP_S = 0.5         # sector times: frames further apart than this spoil the lap's sectors
 SECTOR_SUM_S = 0.25        # a lap's sectors count if they add up to its time within this
 LOCAL_SESSION_S = 10       # an offline session's ID: the wall-clock second it started, in steps of this
+
+
+def _int(v):
+    return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 0 else None
 
 
 def _at(arr, i):
@@ -697,6 +707,13 @@ class TeamAgent:
         return self._sectors
 
     @staticmethod
+    def _inc_limits(wi):
+        o = (wi or {}).get("WeekendOptions") or {}
+        return {"inc_limit": inc_limit(o.get("IncidentLimit")), "inc_warn": inc_limit(o.get("IncidentWarningInitialLimit")),
+                "inc_warn_every": inc_limit(o.get("IncidentWarningSubsequentLimit")),
+                "team_racing": bool(parse_num(wi.get("TeamRacing"), 0)) if wi else None}
+
+    @staticmethod
     def _track_name(wi):
         return " - ".join(x for x in (wi.get("TrackDisplayName"), wi.get("TrackConfigName")) if x)
 
@@ -751,7 +768,10 @@ class TeamAgent:
                       "car_number": me.get("CarNumber"),
                       "team": me.get("TeamName"), "car_class": me.get("CarClassShortName"),
                       "current_driver": me.get("UserName"), "session_type": stype,
-                      "sectors": self._sector_starts(ir)},
+                      "sectors": self._sector_starts(ir),
+                      # the session's incident limits (iRacing's settings): disqualified at IncidentLimit,
+                      # a penalty at IncidentWarningInitialLimit and every IncidentWarningSubsequentLimit after
+                      **self._inc_limits(wi)},
              "race": {"state": state, "caution": caution,
                       "time_remain": trem if trem is not None and 0 <= trem < 86400 * 2 else None,
                       "laps_remain": laps_rem if laps_rem is not None and 0 <= laps_rem < LAPS_UNLIMITED else None,
@@ -762,7 +782,9 @@ class TeamAgent:
                       "best_lap": best[car] if best and best[car] > 0 else None,
                       "avg_lap": self._avg_lap(car), "finish": fin.get("finish"),
                       "leader_finish": fin.get("leader_finish"), "finish_in_s": fin.get("finish_in_s"),
-                      "finish_kind": fin.get("finish_kind"), "green_t": self.green_t}}
+                      "finish_kind": fin.get("finish_kind"), "green_t": self.green_t,
+                      # the team's and the driver's incidents as the session info has them (any PC)
+                      "team_inc": _int(me.get("TeamIncidentCount")), "drv_inc": _int(me.get("CurDriverIncidentCount"))}}
         if driving:
             tank = parse_num(di.get("DriverCarFuelMaxLtr"))
             pctl = norm_pct(di.get("DriverCarMaxFuelPct"))

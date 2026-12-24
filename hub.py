@@ -231,6 +231,7 @@ class Hub:
                          "state": c.freshness(now)["state"]} for c in shown]
             return {"server_time": now, "session": car.key, "sessions": sessions, "meta": car.meta, "race": car.race,
                     "fresh": car.freshness(now), "us": us, "rows": b.rows(stype, us),
+                    "rejoin": car.rejoin(None, now),          # where we'd come out of a stop (live races only)
                     "board_age": round(now - b.pos_wall, 1) if b.pos_wall else None, "has_board": b.pos is not None,
                     "map": {"version": tm["version"], "track_path": tm.get("track_path") or car.meta.get("track_path"),
                             "len_m": tm["len_m"], "north": bool(tm.get("north"))} if tm else None,

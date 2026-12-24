@@ -109,6 +109,19 @@ class RaceEvents(unittest.TestCase):
             if k == "stop":
                 self.assertEqual(order[i + 1], "drive_report")
 
+    def test_incidents(self):
+        # the sim: +4x on lap 15 (Jim), +2x on lap 40 and +4x on lap 66 (Bas); a penalty at 10x, 15x, out at 17x
+        inc = self.kind("incident")
+        self.assertEqual([e.key for e in inc], ["incident:4", "incident:6", "incident:10"])
+        self.assertEqual([e.title for e in inc], ["Incident +4x", "Incident +2x", "Incident +4x"])
+        self.assertEqual([e.about for e in inc], ["Jim", "Bas", "Bas"])
+        self.assertIn("6x to a penalty at 10x", inc[0].short)
+        self.assertIn("on lap 16", inc[0].short)          # the sim adds it as the car crosses the line
+        lim = self.kind("incident_limit")
+        self.assertEqual([e.key for e in lim], ["inc_near:10", "inc_step:10"])
+        self.assertEqual(lim[0].title, "4x to a penalty at 10x")
+        self.assertIn("iRacing gives a penalty", lim[1].short)
+
     def test_session_report(self):
         (rep,) = self.kind("session_report")
         self.assertEqual(rep.tab, "sessions")

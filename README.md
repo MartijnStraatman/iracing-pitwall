@@ -1,5 +1,11 @@
 # iracing-pitwall – iRacing team dashboard
 
+> **Experimental.** This is an experimental app for now. One team uses it in its own races, and it
+> has been through one real race so far (Monza, December 2026). Some of what it reads from iRacing
+> hasn't been checked in a live race yet (see *Not verified yet* in the releases), and the numbers
+> are estimates. Use it as a helper next to iRacing's own information, not instead of it, and
+> expect things to change.
+
 A live view of your team car for every teammate: who's driving, fuel, fuel per lap, when to
 box, how much to add, stints, pit stops and lap times per driver. And of the opponents: when
 every other car will pit, worked out from its fuel, with a report that scores every prediction
@@ -14,18 +20,20 @@ PC takes over by itself, and everyone keeps seeing the same picture.
 These come from the simulated race (`uv run simulate_team.py --live --track vir`), about an hour before
 the end. Jim and Bas share the Ferrari, and four other cars make their own stops.
 
-**Team car**: who's driving, the fuel, when to box (red: this lap) and how much to add, the rivals'
-next stops, fuel per lap and lap times per driver, stints and pit stops.
+**Team car**: who's driving, the fuel, when to box (red: this lap) and how much to add, how much fuel
+to save to drop a stop, where we'd come out of a stop, the team's incidents against the race's limit, the rivals' next stops, fuel per
+lap and lap times per driver, stints and pit stops.
 
-![Team car tab: fuel, box this lap, next stop, rivals in our class, lap charts, stints and pit stops](docs/screenshots/team.png)
+![Team car tab: incidents against the limit, fuel, box this lap, next stop, where we come out of a stop, rivals in our class, lap charts, stints and pit stops](docs/screenshots/team.png)
 
 **On a phone** the same tab is one column:
 
 <img src="docs/screenshots/phone.png" width="300" alt="The Team car tab on a phone, with the red Box this lap tile">
 
-**Race**: the leaderboard, and every car on iRacing's own map of the track.
+**Race**: the leaderboard, and every car on iRacing's own map of the track, with a ghost of us
+after a stop now.
 
-![Race tab: the leaderboard with gaps, best and average laps beside iRacing's map of VIR with the cars on it](docs/screenshots/race.png)
+![Race tab: the leaderboard with gaps, best and average laps and a row for us after a stop now, beside iRacing's map of VIR with the cars and our pit ghost on it](docs/screenshots/race.png)
 
 **Field**: every opponent's next pit stop, worked out from its fuel, and how good the predictions have
 been so far.
@@ -209,8 +217,9 @@ do when something breaks) is in [`RACE_DAY.md`](RACE_DAY.md).
      owner the link. Every team sees only its own sessions, laps, fuel data and agents.
    - **Notifications**: under *Notifications* on the same page, tick what you want to hear
      about, by email and/or push: a session starts, someone gets in the car, a pit stop is done,
-     box this lap, the driving PC goes quiet, a drive report when a driver gets out, a session
-     report at the end. Enter your email address, and your name as it shows in iRacing (then
+     box this lap, the driving PC goes quiet, an incident, close to the incident limit (a
+     penalty or the limit one contact away, or reached), a drive report when a driver gets out,
+     a session report at the end. Enter your email address, and your name as it shows in iRacing (then
      you aren't told when you get in the car yourself). *Turn on notifications on this device*
      on every phone or PC that should get push; on an iPhone or iPad first Share → *Add to Home
      Screen*, then open teamdash from the Home Screen and turn them on there. *Send me a test*
@@ -230,14 +239,23 @@ in the address (`#field`, `#report`), so a second screen can stay on the field.
 ## What you see
 
 - **Header**: time left, lap / estimated finish lap, position (and class position), live dot.
-- **Driver row**: who's driving now, this stint (laps, time), team incidents, damage
-  (repair time left), and which teammates' agents are online and who's driving.
+- **Driver row**: who's driving now, this stint (laps, time), team incidents (with the race's
+  limits: how many to the next penalty or the limit, orange when one contact would reach it; and
+  the driver's own), damage (repair time left), and which teammates' agents are online and who's
+  driving.
 - **Fuel tiles**: fuel (% of the usable tank, BoP fuel limit included) · fuel per lap ·
   laps of fuel · **Box at end of lap N** (turns red: *BOX THIS LAP*) or *Fuel to the
   finish OK* · fuel to the finish with stops left and the pit window · next stop: *Fill*
   or *+X L* (fuel to the finish + 1 lap), with what iRacing's pit menu is set to now
   (orange when it's too little, more than needed or fuel isn't ticked; without a planned stop,
-  e.g. in practice, a *Pit menu* tile of its own) · *If you stop now* (caution, damage).
+  e.g. in practice, a *Pit menu* tile of its own) · *If you stop now* (caution, damage) ·
+  *One stop fewer* / *Skip the last stop*: the fuel per lap from now on that drops a stop, how
+  much less that is (orange above 10 %), what it gains and the lap time it may cost a lap and
+  still pay.
+- **Where we come out of a stop** (in a race): stopping now and at the planned box lap, each
+  with what the stop costs, the position it gives (overall and in our class) and the cars of
+  our class just ahead and behind, with the gaps; traffic on the road (any class, within 2 s)
+  under it.
 - **Charts**: fuel per lap and lap time for every green lap, coloured by driver, pit stops dashed.
 - **Tables**: stints (driver, laps, average/best lap, L/lap, incidents), drivers, pit stops
   (pit lane time, stationary time, fuel added, driver swap), last laps.
@@ -251,6 +269,17 @@ How the numbers are made:
   stops will cost (measured from your own stops; `--pit-loss` until the first one). A caution
   can't be predicted; the finish lap moves when it happens.
 - **Last stop**: fuel to the finish + 1 lap (`--margin`).
+- **Saving fuel**: the fuel per lap that gets to the finish with one stop fewer (every stop left a
+  full tank, 0.3 lap spare at the flag; in a timed race one stop fewer can mean a lap more). It
+  gains what a stop costs without its fuel (measured from our stops; `--pit-loss` before the
+  first) plus the fuel that no longer goes in. Divided by the laps left, that's the most a lap may
+  get slower for it to pay. Saving that drops no stop doesn't pay: a litre less at the stop is
+  only 0.4 s.
+- **What a stop costs**: each of our stops' pit lane time minus that stretch at race pace,
+  moved by the fuel it added against this stop's at our fill rate (measured in the stall; fuel
+  goes in first, then the rest, as iRacing did at Monza), the median; `--pit-loss` until our
+  first stop. The other cars carry on at their pace of the last 5 green laps (their own stops
+  aren't in it: see *Rivals in our class*).
 - **Driving PC goes quiet** (agent closed, crash, network): the plan carries on with an
   estimate from the last fuel reading (shown as `~`) until the next pit stop, and a red banner
   names whose agent to check.
@@ -291,7 +320,8 @@ picture (one that saw the green flag); when that PC goes quiet, it switches to a
   needs no internet). Without iRacing's map (none for the track, or the outline doesn't fit
   it) the dashboard draws the agent's outline, north up. On a wide screen the map takes most of
   the room, beside a compact leaderboard; *Smaller map* (under the map) gives the board its
-  full width back, and the browser remembers it.
+  full width back, and the browser remembers it. In a race a dashed *pit* ghost on the map and
+  a row *us after a stop now* in the board show where we'd be had we stopped this moment.
 - **Drivers** tab (every 10 s): every team race on the hub (or every session, practice
   included): a card per driver (laps, races, time driven, stints, team's fastest lap,
   incidents), each driver's best and average lap per track side by side with the gaps and
@@ -408,7 +438,8 @@ The tests run a simulated 3-hour team race through the real agents and hub and c
 fuel, pit stops, the fuel plan, the team key, restarts, a driver's PC dropping out and the
 HTTP path. For the opponents' predictor they check that the hub stores exactly what
 pitpredict's model logs, the report's numbers, two agents and switching between them, fuel
-data edited during the race, and the endpoints. For the notifications: every event of the
+data edited during the race, and the endpoints. Where we come out of a stop: the prediction
+as the car comes in against where it came out in the simulated race. For the notifications: every event of the
 simulated race once and in order, nothing twice after a restart, who gets what, and web push's
 encryption against the example in its standard (RFC 8291). `CLAUDE.md` has the design notes for working
 on the code with Claude Code.

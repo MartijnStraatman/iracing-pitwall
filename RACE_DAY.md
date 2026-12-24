@@ -51,6 +51,9 @@ Join a team practice session together, everyone with the agent running.
       its team, drivers and pit stops. A plain grey outline instead of iRacing's map, or the
       dots beside the track: tell the hub owner (the race works without it).
 - [ ] Drivers tab: the practice laps show under *All sessions*.
+- [ ] Team car tab, *incidents (team)*: the same count on every PC's dashboard, also after the
+      swap (it comes from the driver's PC and, on the others, from iRacing's session info), and
+      the session's limit if it has one (a practice often has none: then the count alone).
 - [ ] Telemetry files: record your practice run (**Alt+L** in the car), then get out of the car.
       Within a minute the agent's window says `ibt: … laps of … on the hub` (and, when the hub
       has a bucket, `… in the bucket`). Drivers tab → *Practice* → *Compare laps* on the track's
@@ -90,6 +93,15 @@ Join a team practice session together, everyone with the agent running.
     before the stop. After every stop iRacing sets the menu back to a full tank, so on the
     last stop it says *more than needed* until the crew chief sets it.
   - *If you stop now*: what to add if we pit early (damage, caution).
+  - *One stop fewer* / *Skip the last stop*: the fuel per lap from now on that drops a stop. Tell
+    the driver the number; worth it if lifting costs them less than the seconds a lap it says.
+    Orange above 10 % less: probably too much. When they're under it for a few laps, *Fuel to
+    finish* shows a stop fewer.
+  - *Where we come out of a stop*: the position and the cars around us if we stopped now or at
+    the box lap (the Race tab shows it as a dashed *pit* ghost). An estimate: the pit loss is
+    the hub's setting until our first stop, and the others' own stops aren't in it.
+  - *incidents (team)*: how many to the next penalty or the race's limit; orange when one
+    contact would reach it. Tell the driver.
 - **Driver swap**: nothing to do; the new driver's PC takes over the fuel data by itself.
 - Banner *No fuel data from the car ... is X's agent running?*: the driver's agent isn't
   sending. The plan carries on with an estimate (`~`); the driver checks the agent window at

@@ -49,6 +49,9 @@ SWAP_AFTER_S, SWAP_BLINK_S = 8.0, 1.0          # the handover: s into the stall,
 RAIN_T = GREEN_T + 2900.0                      # --rain: from about lap 30
 # in the rain: (lap time, fuel per lap) x these, on wets (the team car, the field) and on slicks
 RAIN = {"wets": (1.15, 0.92), "wets_field": (1.15, 0.90), "slicks": (1.30, 0.85)}
+INCIDENTS = {15: 4, 40: 2, 66: 4}               # the team car's incidents: lap -> points
+INC_LIMITS = {"IncidentLimit": 17, "IncidentWarningInitialLimit": 10, "IncidentWarningSubsequentLimit": 5}
+TEAM_WORK_S = 21.0     # the team car's stop: the fuel, then this (tyres, the swap): Monza 2026-12-19
 TYRES_S = 25.0                                 # a change to wets, after the fuel (pitcore's tire_change_s)
 HERE = os.path.dirname(os.path.abspath(__file__))
 # the tracks the fake race can run on (use_track): Misano's name on a made-up shape, or VIR as the
@@ -171,6 +174,7 @@ class TeamRace:
         self.blink = blink                      # the handover takes the car out of the world for a moment
         self.swap_at = None                     # session time of the next handover (in the stall)
         self.team_inc = 0
+        self.drv_inc = {}                       # driver -> their incidents
         self.repair_s = 0.0
         self.checkered = False
         self.finished = False
@@ -256,8 +260,11 @@ class TeamRace:
                     self._lap_fuel0, self._lap_refuel = c.fuel, False
                     if lap == 15:                                     # collision: more drag
                         c.fpl *= 1.05
-                        self.team_inc += 4
                         self.repair_s = 12.0
+                    if lap in INCIDENTS:                              # the collision, a spin, a contact
+                        self.team_inc += INCIDENTS[lap]
+                        d = DRIVERS[self.driver][1]
+                        self.drv_inc[d] = self.drv_inc.get(d, 0) + INCIDENTS[lap]
                 if self.checkered or (self.time_left() <= 0 and c is self.leader()):
                     self.checkered, self.state = True, 5
                     c.done = True
@@ -282,7 +289,7 @@ class TeamRace:
                     continue
                 self.swap_at = self.t + SWAP_AFTER_S                  # the driver swap, see step's start
                 self.repair_s = 0.0
-                c.stall_left = ((fill + TYRES_S) if wets else max(fill, 22.0)) + 6.0 + self.rng.uniform(0, 2)
+                c.stall_left = fill + TEAM_WORK_S + self.rng.uniform(0, 2)     # fuel, then the rest
                 self.truth_stops.append({"lap": c.lc + 1, "fuel_in": fuel_in, "target": c.target,
                                          "driver_out": DRIVERS[1 - self.driver][1]})
                 self._lap_refuel = True
@@ -322,7 +329,8 @@ class View:
         if key == "WeekendInfo":
             return {"TrackDisplayName": TRACK_DISPLAY, "TrackConfigName": TRACK_CONFIG,
                     "TrackName": TRACK_PATH, "TrackID": TRACK_ID, "TrackNorthOffset": f"{math.pi / 2:.4f} rad",
-                    "TrackLength": f"{TRACK_M / 1000:.2f} km", "SubSessionID": 777}
+                    "TrackLength": f"{TRACK_M / 1000:.2f} km", "SubSessionID": 777, "TeamRacing": 1,
+                    "WeekendOptions": dict(INC_LIMITS)}
         if key == "SessionInfo":
             return {"Sessions": [{"SessionNum": 0, "SessionType": "Race"}]}
         if key == "SplitTimeInfo":
@@ -336,7 +344,9 @@ class View:
                                 "CarNumber": "10" if c.team else str(20 + c.idx),
                                 "CarScreenName": c.model, "CarPath": CAR_PATHS[c.model],
                                 "CarClassShortName": "GT3", "CarClassColor": 0xffda59,
-                                "CarClassMaxFuelPct": f"{c.fuel_pct:.3f} %"})
+                                "CarClassMaxFuelPct": f"{c.fuel_pct:.3f} %",
+                                "TeamIncidentCount": r.team_inc if c.team else 0,
+                                "CurDriverIncidentCount": r.drv_inc.get(name, 0) if c.team else 0})
             return {"DriverCarIdx": TEAM, "DriverUserID": self.uid, "DriverCarFuelMaxLtr": "104.000",
                     "DriverCarMaxFuelPct": "1.000 %", "Drivers": drivers}
         simple = {"SessionTime": r.t, "SessionNum": 0, "SessionState": r.state, "PlayerCarIdx": TEAM,
@@ -349,7 +359,7 @@ class View:
                   "FuelLevel": team.fuel if driving and not gone else 0.0,
                   "IsOnTrack": driving and not gone, "PlayerCarInPitStall": driving and not gone and team.state == "stall",
                   "PlayerCarTeamIncidentCount": r.team_inc if driving else 0,
-                  "PlayerCarMyIncidentCount": 0, "PitRepairLeft": r.repair_s if driving else 0.0,
+                  "PlayerCarMyIncidentCount": r.drv_inc.get(DRIVERS[r.driver][1], 0) if driving else 0, "PitRepairLeft": r.repair_s if driving else 0.0,
                   "PitOptRepairLeft": 0.0, "FastRepairUsed": 0,
                   "PitSvFuel": r.pit_menu_l if driving else 0.0, "PitSvFlags": 0x3F if driving else 0,
                   "Speed": (TRACK_M / team.lap_s) if driving and team.state == "track" else 0.0}

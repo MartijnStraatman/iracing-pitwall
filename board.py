@@ -1,6 +1,7 @@
 """The race as everyone sees it, for the dashboard's Race tab: the leaderboard (positions, gaps, lap
-times, averages, top speed, pit stops) from what the agents send about every car, and the track
-outlines the agents draw from the driving car's speed and heading. Only the standard library."""
+times, averages, top speed, pit stops) from what the agents send about every car, where we'd come
+out of a stop (rejoin), and the track outlines the agents draw from the driving car's speed and
+heading. Only the standard library."""
 from __future__ import annotations
 
 import hashlib
@@ -266,6 +267,51 @@ class Board:
     def load_state(self, rec):
         if isinstance(rec, dict) and isinstance(rec.get("pos"), dict):
             self.pos, self.pos_t = rec["pos"], float(rec.get("t") or 0)
+
+
+TRAFFIC_S = 2.0             # a car this close on the road where we come out of the pits: traffic
+
+
+def rejoin(rows, loss_s, lap_s, ahead_s=0.0):
+    """Where our car (the row with "us") comes out of a stop that costs `loss_s` against driving past,
+    made `ahead_s` from now: every car moved on at its pace until then (the last 5 green laps; their
+    own stops aren't foreseen), ours at `lap_s`, and then our place had we stopped (the ghost) `loss_s`
+    behind. Position overall and in our class before and after, the cars of our class just ahead and
+    behind in race order, and every car within TRAFFIC_S of us on the road (`gap_s` > 0: ahead).
+    None without our car's progress."""
+    me = next((r for r in rows if r.get("us")), None)
+    if not me or me.get("prog") is None or not lap_s:
+        return None
+    others = [r for r in rows if not r.get("us") and r.get("prog") is not None]
+    at = {r["idx"]: r["prog"] + ahead_s / (r.get("avg5") or r.get("lap_s") or lap_s) for r in others}
+    p_us = me["prog"] + ahead_s / lap_s
+    ghost = p_us - loss_s / lap_s
+    mine = [r for r in others if r.get("cls") == me.get("cls")]
+
+    def place(p, rs):
+        return 1 + sum(1 for r in rs if at[r["idx"]] > p)
+
+    def car(r, gap):
+        return {"idx": r["idx"], "num": r.get("num"), "team": r.get("team"), "driver": r.get("driver"),
+                "cls": r.get("cls"), "gap_s": round(gap, 1), "pit": bool(r.get("on_pit") or r.get("in_stall"))}
+
+    up = [r for r in mine if at[r["idx"]] > ghost]
+    down = [r for r in mine if at[r["idx"]] <= ghost]
+    ahead = min(up, key=lambda r: at[r["idx"]], default=None)
+    behind = max(down, key=lambda r: at[r["idx"]], default=None)
+    after_all = min((r for r in others if at[r["idx"]] > ghost), key=lambda r: at[r["idx"]], default=None)
+    traffic = []
+    for r in others:
+        road = ((at[r["idx"]] - ghost + 0.5) % 1.0 - 0.5) * lap_s      # on the road, whatever the laps
+        if abs(road) <= TRAFFIC_S:
+            traffic.append(car(r, road))
+    traffic.sort(key=lambda x: -x["gap_s"])
+    return {"pos": place(ghost, others), "cpos": place(ghost, mine),
+            "pos_now": place(p_us, others), "cpos_now": place(p_us, mine),
+            "ahead": car(ahead, (at[ahead["idx"]] - ghost) * lap_s) if ahead else None,
+            "behind": car(behind, (ghost - at[behind["idx"]]) * lap_s) if behind else None,
+            "after": {"cls": ahead["idx"] if ahead else None, "all": after_all["idx"] if after_all else None},
+            "traffic": traffic, "ghost": round(ghost, 4), "loss_s": round(loss_s, 1)}
 
 
 class TrackMaps:

@@ -16,7 +16,7 @@ from __future__ import annotations
 import math
 import statistics
 
-from board import Board, lap_extras
+from board import Board, lap_extras, rejoin
 
 STALE_PRIV_S = 6.0        # private data older than this: the driving PC stopped sending
 AGENT_OFFLINE_S = 10.0    # agent shown offline after this
@@ -33,6 +33,9 @@ GONE_REJOIN_S = 120.0     # ... this long after the car left a PC's world in the
 OUT_REJOIN_S = 3.0        # ... or this long after it left pit road (the flag flickering)
 GREEN_WINDOW = 8          # a lap is green against the quick laps among the last this many
 WET_LAPS = 5              # our fuel per lap on wets: the mean of the last this many valid wet laps
+FILL_LPS = 2.5            # our fill rate until one is measured (pitcore's fallback; Monza 2026-12-19: 92.7 L in 37 s)
+STATE_RACING = 4
+INC_NEAR = 4              # this close to a penalty or the limit (incident points: one contact) is "near"
 
 
 def pit_menu(p, add, fills, slack=3.0):
@@ -88,6 +91,9 @@ class TeamCar:
         self.updated = 0.0
         self._race_saved = None        # (laps, session state) of the race context last written
         self.board = Board()           # every car: the Race tab's leaderboard
+        self.fill = []                 # our fill rate (L/s): the fuel rising between readings in the stall
+        self._fill_prev = None
+        self.inc_team = None           # the team's incidents: the highest any reading said
 
     # ------------------------------------------------------------------ ingest
     def ingest(self, m, wall):
@@ -136,6 +142,30 @@ class TeamCar:
         if p and m.get("role") == "driver" and t >= self.priv_t - 0.25:
             self.priv, self.priv_t, self.priv_wall, self.priv_from = p, t, wall, m.get("from")
             self.priv_prog = (r or {}).get("our_prog")
+            self._fill_sample(p, t, m.get("agent_id") or m.get("from"))
+        self._count_incidents((p or {}).get("incidents_team") if m.get("role") == "driver" else None,
+                              (r or {}).get("team_inc"))
+
+    def _fill_sample(self, p, t, agent):
+        """Our car's fill rate: the fuel rising between two readings of the same PC in the pit stall."""
+        prev = self._fill_prev
+        self._fill_prev = (agent, t, p.get("fuel"), bool(p.get("in_stall")))
+        if not prev or prev[0] != agent or not prev[3] or not p.get("in_stall"):
+            return
+        dt, f0, f1 = t - prev[1], prev[2], p.get("fuel")
+        if f0 is None or f1 is None or not 0.2 <= dt <= 3.0 or f1 - f0 < 0.05:
+            return
+        rate = (f1 - f0) / dt
+        if 0.3 <= rate <= 20.0:
+            self.fill.append(rate)
+            del self.fill[:-200]
+
+    def _count_incidents(self, *vals):
+        """The team's incident count: the driving PC's (PlayerCarTeamIncidentCount, at once) or the
+        session info's (TeamIncidentCount, any PC, a moment later). It only goes up in a session."""
+        for v in vals:
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v < 10_000:
+                self.inc_team = int(v) if self.inc_team is None else max(self.inc_team, int(v))
 
     # ------------------------------------------------------------------ stops
     def _pit(self, m, wall):
@@ -173,6 +203,12 @@ class TeamCar:
                 pl = self.plan(self.stats(), wall)
                 st["advice"] = {k: pl.get(k) for k in ("box_lap", "add_at_box", "add_at_box_kind", "add_now")}
                 st["pit_menu"] = pl.get("pit_menu")
+                rj = self.rejoin(pl, wall, coming_in=True)        # where we'd come out, to check afterwards
+                if rj:
+                    n = rj["now"]
+                    st["rejoin"] = {"pos": n["pos"], "cpos": n["cpos"], "loss_s": n["loss_s"], "add_l": n.get("add_l"),
+                                    **{k: {"idx": n[k]["idx"], "gap_s": n[k]["gap_s"]} if n[k] else None
+                                       for k in ("ahead", "behind")}}
         else:
             weak = prog is None                 # out of this PC's world (a swap, the garage), not off pit road
             cands = [x for x in self.stops if (x.get("t_in") is None or x["t_in"] <= t + 1)
@@ -197,6 +233,8 @@ class TeamCar:
                 st["fuel_out"], st["fuel_out_t"] = m["fuel"], t
             if m.get("stall_s"):
                 st["stall"][m.get("agent_id", "?")] = float(m["stall_s"])
+            if len(self.fill) >= 3:             # kept with the stop: a restarted hub still knows it
+                st["fill_lps"] = round(statistics.median(self.fill), 3)
         if m.get("penalty"):
             st["penalty"] = True                # a black flag served (agent: SessionFlags on the driving PC)
         self._derive(st)
@@ -240,7 +278,7 @@ class TeamCar:
                     a["fuel_out"] = st["fuel_out"]
                 if a.get("fuel_in") is None:
                     a["fuel_in"] = st.get("fuel_in")
-                for k in ("advice", "pit_menu"):
+                for k in ("advice", "pit_menu", "rejoin"):
                     if a.get(k) is None:
                         a[k] = st.get(k)
                 a["penalty"] = bool(a.get("penalty") or st.get("penalty"))
@@ -262,7 +300,7 @@ class TeamCar:
     def _stop_rec(st):
         return {k: st.get(k) for k in ("id", "t_in", "t_out", "lap", "progress", "progress_out", "lane_s", "stall_s", "stall",
                                        "driver_in", "driver_out", "swap", "fuel_in", "fuel_out", "fuel_added",
-                                       "advice", "pit_menu", "penalty", "fuel_in_t", "fuel_out_t", "t_back")}
+                                       "advice", "pit_menu", "rejoin", "penalty", "fuel_in_t", "fuel_out_t", "t_back", "fill_lps")}
 
     # ------------------------------------------------------------------ laps
     def _lap(self, m):
@@ -290,6 +328,7 @@ class TeamCar:
             self.meta.update(rec)
         elif kind == "race":
             self.race, self.race_t, self.race_wall = rec["race"], float(rec["t"]), float(rec["wall"])
+            self._count_incidents((self.race or {}).get("team_inc"))
         elif kind == "lap":
             self.laps[int(rec["lap"])] = rec
         elif kind == "olap":
@@ -371,18 +410,124 @@ class TeamCar:
         return min((l["lap_time"] for l in laps if (l.get("lap_time") or 0) > 0
                     and not l.get("pit") and not l.get("caution")), default=None)
 
-    def pit_loss(self, lap_t):
-        """Seconds a stop costs compared with driving past: measured from our own stops
-        (pit lane time minus the time that stretch takes at race pace), else the setting."""
-        vals = []
+    def _losses(self, lap_t):
+        """What each of our stops cost against driving past (pit lane time minus the time that
+        stretch takes at race pace), with the fuel it added: [(s, litres or None)]."""
+        out = []
         for x in self.stops:
             if x.get("penalty"):
                 continue                         # a hold, not what a stop costs
             pin, pout = x.get("progress"), x.get("progress_out")
             if x.get("lane_s") and pin is not None and pout is not None and lap_t:
-                vals.append(x["lane_s"] - (pout - pin) * lap_t)
-        vals = [v for v in vals if 5 < v < 300]
+                v = x["lane_s"] - (pout - pin) * lap_t
+                if 5 < v < 300:
+                    out.append((v, x.get("fuel_added")))
+        return out
+
+    def pit_loss(self, lap_t):
+        """Seconds a stop costs compared with driving past: measured from our own stops, else the setting."""
+        vals = [v for v, _ in self._losses(lap_t)]
         return statistics.median(vals) if vals else self.settings["pit_loss_s"]
+
+    def fill_rate(self):
+        """Our fill rate (L/s) and where it comes from: measured in the stall (this hub's readings, else
+        what the stops kept), else FILL_LPS."""
+        if len(self.fill) >= 3:
+            return statistics.median(self.fill), "measured"
+        kept = [x["fill_lps"] for x in self.stops if x.get("fill_lps")]
+        if kept:
+            return statistics.median(kept), "measured"
+        return FILL_LPS, "default"
+
+    def stop_loss(self, add, lap_t):
+        """What a stop that adds `add` litres costs against driving past: each of our stops' loss,
+        moved by the fuel it added against `add` at our fill rate (fuel takes the time in the stall,
+        the rest (lane, swap, tyres) stays), the median; none of ours yet: the setting. With where
+        it comes from (`stops`: how many of ours, `fill_lps`)."""
+        rate, rate_from = self.fill_rate()
+        vals = []
+        for v, added in self._losses(lap_t):
+            if add is not None and added is not None:
+                v += (add - added) / rate
+            vals.append(v)
+        how = {"stops": len(vals), "fill_lps": round(rate, 2), "fill_from": rate_from}
+        if vals:
+            return max(5.0, statistics.median(vals)), how
+        return float(self.settings["pit_loss_s"]), how
+
+    def rejoin(self, plan, now_wall, coming_in=False):
+        """Where we'd come out of a stop (board.rejoin): stopping now (at the next pit entry, with
+        what the plan says to add now) and at the plan's box lap (with its fuel), the field moved
+        on at its pace until then. Only in a race that's running and live, not while we're in the
+        pits (`coming_in`: as the car comes in, kept with the stop). `plan`: None works it out."""
+        r = self.race or {}
+        if (not str(self.meta.get("session_type") or "").lower().startswith("race")
+                or r.get("state") != STATE_RACING or self.board.pos is None
+                or (not coming_in and (r.get("on_pit_road") or any(x.get("t_out") is None for x in self.stops)))
+                or self.freshness(now_wall)["state"] != "live"):
+            return None
+        try:
+            us = int(str(self.key).split("_")[2])
+        except (IndexError, ValueError):
+            return None
+        if plan is None:
+            plan = self.plan(self.stats(), now_wall)
+        rows = self.board.rows(self.meta.get("session_type"), us)
+        me = next((x for x in rows if x["us"]), None)
+        lap_t = (plan or {}).get("lap_time") or (me or {}).get("lap_s")
+        if not me or me.get("prog") is None or not lap_t:
+            return None
+        add_now = (plan or {}).get("add_now")
+        loss, how = self.stop_loss(add_now, lap_t)
+        now = rejoin(rows, loss, lap_t)
+        if now is None:
+            return None
+        now["add_l"] = add_now
+        out = {"lap_s": round(lap_t, 3), "loss_from": how, "now": now, "box": None,
+               "classes": len({x.get("cls") for x in rows}), "cars": len(rows)}
+        box, add = (plan or {}).get("box_lap"), (plan or {}).get("add_at_box")
+        if box is not None and add is not None and box - me["prog"] >= 1.0:
+            loss_b, _ = self.stop_loss(add, lap_t)
+            b = rejoin(rows, loss_b, lap_t, ahead_s=(box - me["prog"]) * lap_t)
+            if b:
+                b.update(lap=box, add_l=add, kind=plan.get("add_at_box_kind"))
+                out["box"] = b
+        return out
+
+    def incidents(self):
+        """The team's incidents against the session's limits (iRacing's settings, sent by agents since
+        2026-12-24): a penalty at `warn` and every `warn_every` after it, disqualified at `limit`
+        (IncidentWarningInitialLimit, IncidentWarningSubsequentLimit, IncidentLimit; what a warning
+        costs is iRacing's: a drive-through in the series seen so far). `next`: the first of them
+        still ahead. The driver's own count too, while known. None without a count or a limit."""
+        m, p, r = self.meta, self.priv or {}, self.race or {}
+        lim, warn, every = (m.get(k) for k in ("inc_limit", "inc_warn", "inc_warn_every"))
+        team = self.inc_team
+        if team is None and lim is None and warn is None:
+            return None
+        steps = []
+        if warn:
+            s = warn
+            while (lim is None or s < lim) and len(steps) < 100:
+                steps.append(s)
+                if not every or (team is not None and s > team):
+                    break
+                s += every
+        nxt = None
+        if team is not None:
+            pen = next((s for s in steps if s > team), None)
+            if pen is not None and (lim is None or pen < lim):
+                nxt = {"kind": "penalty", "at": pen, "left": pen - team}
+            elif lim is not None and lim > team:
+                nxt = {"kind": "limit", "at": lim, "left": lim - team}
+        mine = p.get("incidents_me") if p else None
+        if mine is None:
+            mine = r.get("drv_inc")
+        return {"team": team, "driver": mine if isinstance(mine, int) else None,
+                "driver_name": m.get("current_driver"), "limit": lim, "warn": warn, "warn_every": every,
+                "reached": [s for s in steps if team is not None and s <= team]
+                           + (["limit"] if lim is not None and team is not None and team >= lim else []),
+                "next": nxt, "near": bool(nxt and nxt["left"] <= INC_NEAR)}
 
     def stats(self):
         laps = self.lap_list()
@@ -491,6 +636,7 @@ class TeamCar:
             out.update(status="to_finish", margin_laps=round((fuel - to_finish) / fpl, 2), stops_needed=0)
             return out
         out["stops_needed"] = stops
+        out["save"] = self._saving(stops, prog, fuel, fpl, usable, reserve, finish_for, lap_t)
         earliest = None
         if usable:
             earliest = max(math.ceil(prog), math.ceil(finish - stops * usable / fpl + reserve))
@@ -516,6 +662,30 @@ class TeamCar:
             out.update(add_now=round(max(0.0, add_now), 1), stops_after_now=after)
         out["status"] = "box" if box - prog < 1 else "stop"
         return out
+
+    def _saving(self, stops, prog, fuel, fpl, usable, reserve, finish_for, lap_t):
+        """One stop fewer by saving fuel from now on (with no stop left: the last one): the fuel per
+        lap that does it (every stop left a full tank, the finish with the reserve, as stops_for),
+        how much less that is, and what it gains: the stop's cost without its fuel (stop_loss of 0 L;
+        the setting before our first stop) plus the fuel that no longer goes in. `pays_s`: the lap
+        time a lap that saving may cost and still gain. Saving that drops no stop never pays: a
+        litre less at the stop is only 1 / fill rate seconds. None without a stop to drop."""
+        n = stops - 1
+        if n < 0 or (n > 0 and not usable) or not lap_t:
+            return None
+        fin = finish_for(n)                    # a timed race: one stop fewer can be a lap more
+        laps = fin - prog
+        if laps <= 0:
+            return None
+        target = (fuel + n * (usable or 0.0)) / (laps + reserve)
+        save = fpl - target
+        if save <= 0:
+            return None
+        fixed, how = self.stop_loss(0.0, lap_t)
+        gain = fixed + save * laps / self.fill_rate()[0]
+        return {"stops": n, "fpl": round(target, 3), "save_l": round(save, 3), "pct": round(100 * save / fpl, 1),
+                "laps": round(laps, 1), "finish": fin, "gain_s": round(gain, 0), "pays_s": round(gain / laps, 2),
+                "loss_from": "measured" if how["stops"] else "setting"}
 
     # ------------------------------------------------------------------ freshness
     def freshness(self, now_wall):
@@ -563,6 +733,7 @@ class TeamCar:
                 "race_age": round(now_wall - self.race_wall, 1) if self.race else None,
                 "priv": self.priv, "priv_age": round(now_wall - self.priv_wall, 1) if self.priv else None,
                 "priv_from": self.priv_from, "plan": plan, "stint_now": stint,
+                "rejoin": self.rejoin(plan, now_wall), "incidents": self.incidents(),
                 "stats": {k: v for k, v in st.items() if k != "laps"}, "laps": st["laps"],
                 "stops": [self._stop_rec(x) for x in self.stops],
                 "in_pits": any(x.get("t_out") is None for x in self.stops), "agents": agents,

@@ -192,6 +192,10 @@ button.primary:disabled{opacity:.5;cursor:default}
 #rmap .cd.us .ring,#rmap .cd.sel .ring{display:block}
 #rmap .cd.sel .ring{stroke-dasharray:3 2}
 #rmap .cd.dim{opacity:.3}
+#rmap .ghost circle{fill:none;stroke-width:2.2;stroke-dasharray:3 2}
+#rmap .ghost text{font-size:11px;font-weight:700;fill:var(--text-secondary);stroke:var(--surface-1);stroke-width:3;paint-order:stroke}
+tr.ghost td{color:var(--text-secondary);border-top:1px dashed var(--border);border-bottom:1px dashed var(--border)}
+tr.ghost .dot{background:transparent;border:2px dashed var(--text-secondary);box-sizing:border-box;width:10px;height:10px}
 #rmap .cd text{font-size:11px;font-weight:700;fill:var(--text-primary);stroke:var(--surface-1);stroke-width:3;paint-order:stroke;pointer-events:none}
 .carcard{position:absolute;z-index:20;width:230px;background:var(--surface-1);border:1px solid var(--border);border-radius:10px;
 box-shadow:0 8px 24px rgba(0,0,0,.18);padding:9px 11px;font-size:12px;pointer-events:none}
@@ -609,7 +613,7 @@ function livePart(c, f, colors, want){
   h += `<div class="card drv">
     <div class="now"><small>${frozen ? "last seen driving" : "driving now"}</small><span class="dot" style="width:12px;height:12px;background:${colors[m.current_driver] || "var(--text-muted)"}"></span>${esc(m.current_driver || "–")}</div>
     <div><div class="sub">this stint</div><b>${plural(curLaps.length, "lap")}</b>${sn.time_s != null ? ` · ${clock(sn.time_s)}` : ""}${curLaps.length ? ` · since lap ${curLaps[0].lap}` : ""}</div>
-    <div><div class="sub">incidents (team)</div><b>${p.incidents_team ?? "–"}</b></div>
+    ${incCell(c.incidents, p)}
     ${dmg ? `<span class="chip warn">damage: ${f1(p.repair_s, 0)} s repair${(p.opt_repair_s || 0) > 0 ? ` + ${f1(p.opt_repair_s, 0)} s optional` : ""}</span>` : ""}
     ${cond ? `<span class="chip" title="what iRacing says about the weather">${esc(cond)}</span>` : ""}
     <div class="chips" style="margin-left:auto">${agents}</div></div>`;
@@ -648,9 +652,57 @@ function livePart(c, f, colors, want){
   }
   if (pl.add_now != null) t.push(tile("If you stop now", `+${f1(pl.add_now, 0)} <small>L</small>`,
     pl.stops_after_now ? `then ${pl.stops_after_now} more stop${pl.stops_after_now > 1 ? "s" : ""}` : "enough to finish"));
+  if (pl.save) {
+    // saving fuel from now on: the fuel per lap that drops a stop, and what that gains (TeamCar._saving)
+    const sv = pl.save, hard = sv.pct > 10;
+    t.push(tile(sv.stops ? "One stop fewer" : "Skip the last stop", `${f1(sv.fpl, 2)} <small>L/lap</small>`,
+      `<span${hard ? ' class="warn"' : ""}>save ${f1(sv.save_l, 2)} L a lap (${f1(sv.pct, 0)}%)${hard ? ", a lot" : ""}</span> from now`
+      + ` · gains ~${f1(sv.gain_s, 0)} s · worth it if it costs under ${f1(sv.pays_s, 1)} s a lap`));
+  }
   h += `<div class="tiles t2">${t.join("")}</div>`;
+  if (!frozen) h += rejoinCard(c.rejoin);
   if (c.rivals && c.rivals.length > 1) h += rivalsTable(c.rivals, pl);
   return h + `</div>`;
+}
+
+function incCell(inc, p){
+  // the team's incidents against the race's limits (iRacing's settings, sent by the agents): the next
+  // penalty or the limit, and the driver's own
+  const n = inc && inc.team != null ? inc.team : p.incidents_team, near = !!(inc && inc.near);
+  const lines = [];
+  if (inc && inc.next) lines.push(`${inc.next.left}x to ${inc.next.kind === "penalty" ? "a penalty" : "the limit"} at ${inc.next.at}x`);
+  else if (inc && inc.limit && n >= inc.limit) lines.push("the limit is reached");
+  if (inc && inc.limit && !(inc.next && inc.next.kind === "limit")) lines.push(`limit ${inc.limit}x`);
+  const mine = inc && inc.driver != null && inc.driver_name ? `${esc(inc.driver_name)}: ${inc.driver}x` : "";
+  return `<div><div class="sub">incidents (team)</div><b${near ? ' class="warn"' : ""}>${n != null ? n + "x" : "–"}</b>
+    ${lines.length ? `<div class="sub"><span${near ? ' class="warn"' : ""}>${lines.join(" · ")}</span></div>` : ""}${mine ? `<div class="sub">${mine}</div>` : ""}</div>`;
+}
+
+// where we'd come out of a stop (hub: TeamCar.rejoin): now and at the planned box lap
+function rejoinCard(rj){
+  if (!rj || !rj.now) return "";
+  const multi = rj.classes > 1, lf = rj.loss_from || {};
+  const name = x => esc(`#${x.num ?? "?"} ${x.team || x.driver || ""}`.trim());
+  const around = x => {
+    const up = x.ahead ? `${name(x.ahead)} <span class="muted nw">${f1(x.ahead.gap_s, 1)} s ahead</span>${x.ahead.pit ? ' <span class="tag">in the pits</span>' : ""}`
+      : `<span class="muted">nobody ahead${multi ? " in our class" : ""}</span>`;
+    const down = x.behind ? `${name(x.behind)} <span class="muted nw">${f1(x.behind.gap_s, 1)} s behind</span>${x.behind.pit ? ' <span class="tag">in the pits</span>' : ""}`
+      : `<span class="muted">nobody behind${multi ? " in our class" : ""}</span>`;
+    const near = new Set([x.ahead && x.ahead.idx, x.behind && x.behind.idx]);
+    const tr = (x.traffic || []).filter(t => !near.has(t.idx)).map(t => `${name(t)}${t.cls && multi ? ` (${esc(t.cls)})` : ""} ${f1(Math.abs(t.gap_s), 1)} s ${t.gap_s >= 0 ? "ahead" : "behind"}`);
+    return `<div>↑ ${up}</div><div>↓ ${down}</div>${tr.length ? `<div class="sub">traffic on the road: ${tr.join(", ")}</div>` : ""}`;
+  };
+  const place = x => multi ? `P${x.cpos} <span class="sub">in class</span><div class="sub nw">now P${x.cpos_now} · P${x.pos} overall</div>`
+    : `P${x.pos}<div class="sub nw">now P${x.pos_now}</div>`;
+  const row = (label, sub, x) => `<tr><td class="l">${label}<div class="sub">${sub}</div><div class="sub po">pit loss ${f1(x.loss_s, 0)} s</div></td>
+    <td class="np">${f1(x.loss_s, 0)} s</td><td>${place(x)}</td><td class="l">${around(x)}</td></tr>`;
+  const fuel = x => x.add_l != null ? `+${f1(x.add_l, 0)} L` : "";
+  let rows = row("Stop now", [fuel(rj.now), "at the next pit entry"].filter(Boolean).join(" · "), rj.now);
+  if (rj.box) rows += row(`Box at lap ${rj.box.lap}`, [rj.box.kind === "fill up" ? `fill up, +${f1(rj.box.add_l, 0)} L` : fuel(rj.box), "as planned"].filter(Boolean).join(" · "), rj.box);
+  const how = lf.stops ? `from our ${plural(lf.stops, "stop")} (pit lane time minus that stretch at race pace), changed for the fuel at ${f1(lf.fill_lps, 1)} L/s${lf.fill_from === "measured" ? " (measured in the stall)" : " (not measured yet)"}`
+    : `the hub's setting until our first stop`;
+  return `<h2>Where we come out of a stop</h2><div class="card tw"><table class="ov tight"><tr><th class="l">Stop</th><th class="np">Pit loss</th><th>Position</th><th class="l">Around us${multi ? " (our class)" : ""}</th></tr>${rows}</table>
+    <p class="note">Pit loss: ${how}. The others at their pace of the last 5 green laps; their own stops aren't in it. The ghost on the <a href="#race">Race</a> tab shows it on the map.</p></div>`;
 }
 
 function reviewPart(c, f, cars){
@@ -910,7 +962,7 @@ function renderField(data){
 // session and map: a poll redraws the header and the table and moves the dots' targets, and a
 // requestAnimationFrame loop glides the dots between polls at each car's lap pace.
 let raceData = null, raceAt = 0, raceClass = null, raceMap = {key: null, data: null}, raceGeom = null;
-let raceHover = null, racePin = null, raceDots = {}, raceRaf = false, raceW = 0;
+let raceHover = null, racePin = null, raceDots = {}, raceRaf = false, raceW = 0, raceGhost = null;
 let raceBig = (() => { try { return localStorage.getItem("teamdash.racemap") !== "small"; } catch (e) { return true; } })();
 const raceSzBtn = () => `<button class="btn rsz" data-rsz>${raceBig ? "Smaller map" : "Bigger map"}</button>`;
 try { raceClass = sessionStorage.getItem("teamdash.raceclass"); } catch (e) {}
@@ -1024,7 +1076,7 @@ function renderRace(d){
   const fastest = Math.min(...shown.map(x => x.best).filter(v => v > 0));
   const gapTxt = (g, first) => !g ? (first ? `<span class="muted">${race ? "leader" : "fastest"}</span>` : "–")
     : g.laps != null ? `+${plural(g.laps, "lap")}` : `+${f1(g.s, race ? 1 : 3)}`;
-  const tr = shown.map((x, i) => {
+  const trs = shown.map((x, i) => {
     const p = cls ? x.cpos : x.pos, sub = [x.driver && x.driver !== x.team ? x.driver : null, x.car].filter(Boolean).join(" · ");
     const pit = x.in_stall ? ` <span class="tag">in pit stall</span>` : x.on_pit ? ` <span class="tag">pit lane</span>` : "";
     return `<tr data-i="${x.idx}" class="${x.us ? "us" : ""}${sel === x.idx ? " sel" : ""}"><td>${p > 0 ? p : "–"}</td>
@@ -1034,11 +1086,23 @@ function renderRace(d){
       <td class="c5">${lapTime(x.last)}</td><td>${x.best === fastest ? `<b>${lapTime(x.best)}</b>` : lapTime(x.best)}${x.avg ? `<div class="sub c5s nw">avg ${lapTime(x.avg)}</div>` : ""}</td>
       <td class="c5">${lapTime(x.avg)}</td><td class="c7">${lapTime(x.avg5)}</td><td class="c7">${x.vmax ? Math.round(x.vmax) : "–"}</td>
       <td class="c9">${x.laps ?? "–"}</td><td class="c5">${x.stops}</td></tr>`;
-  }).join("");
+  });
+  // where we'd come out of a stop now (hub: TeamCar.rejoin): a row of its own, after the car it'd be behind
+  const rj = f.state === "live" && d.rejoin ? d.rejoin.now : null;
+  if (rj) {
+    const after = cls ? rj.after.cls : rj.after.all, at = after == null ? 0 : shown.findIndex(x => x.idx === after) + 1;
+    const nb = (x, w) => x ? `${f1(x.gap_s, 1)} s ${w} #${esc(x.num ?? "?")}` : "";
+    const sub = [nb(rj.ahead, "behind"), nb(rj.behind, "ahead of")].filter(Boolean).join(" · ");
+    trs.splice(at > 0 ? at : after == null ? 0 : Math.max(0, (cls ? rj.cpos : rj.pos) - 1), 0,
+      `<tr class="ghost"><td>${cls ? rj.cpos : rj.pos}</td><td class="l"><div class="carc"><span class="dot"></span><span>us after a stop now</span></div>
+        <div class="sub">pit loss ${f1(rj.loss_s, 0)} s${rj.add_l != null ? ` · +${f1(rj.add_l, 0)} L` : ""}${sub ? ` · ${sub}` : ""}</div></td>
+        <td></td><td class="c9"></td><td class="c5"></td><td></td><td class="c5"></td><td class="c7"></td><td class="c7"></td><td class="c9"></td><td class="c5"></td></tr>`);
+  }
+  const tr = trs.join("");
   let b = classes.length > 1 ? `<div class="seg">${[["ours", "Our class"], ["all", "All classes"]].map(([k, t]) => `<button data-rc="${k}" class="${(k === "all") === !cls ? "on" : ""}">${t}</button>`).join("")}</div>` : "";
   b += `<table class="ov tight"><tr><th>${cls ? "Class P" : "P"}</th><th class="l">Car</th><th>Gap</th><th class="c9">Int</th><th class="c5">Last</th><th>Best</th><th class="c5">Avg</th><th class="c7">Last 5 avg</th><th class="c7">Top speed km/h</th><th class="c9">Laps</th><th class="c5">Pit stops</th></tr>
     ${tr || `<tr><td class="l muted" colspan="11">no cars yet</td></tr>`}</table>
-    <p class="note">Avg: green laps (no pit lane, caution or lap 1, no slow laps); last 5 avg: the last 5 of them. Top speed: from lap progress over a second (±2 km/h). Pit stops: stops in the pit stall. ${race ? "Gap and Int: to the leader and the car ahead." : "Gap and Int: best lap behind the fastest and the car ahead."}</p>`;
+    <p class="note">${rj ? `Us after a stop now: where we'd come out if we stopped this moment (<a href="#team">Team car</a> has more). ` : ""}Avg: green laps (no pit lane, caution or lap 1, no slow laps); last 5 avg: the last 5 of them. Top speed: from lap progress over a second (±2 km/h). Pit stops: stops in the pit stall. ${race ? "Gap and Int: to the leader and the car ahead." : "Gap and Int: best lap behind the fastest and the car ahead."}</p>`;
   const board = document.getElementById("rboard");
   board.innerHTML = b;
   board.classList.toggle("frozen", frozen);
@@ -1125,6 +1189,26 @@ function raceMapDraw(d, rows, cls, f, mk){
     o.row = r;
   }
   for (const k of Object.keys(raceDots)) if (!seen.has(k)) { raceDots[k].el.remove(); delete raceDots[k]; }
+  // the ghost: where we'd be had we stopped now, the stop's loss behind our dot (raceFrame moves it with ours)
+  const rj = f.state === "live" && d.rejoin && d.rejoin.now ? d.rejoin : null, usR = rows.find(r => r.us);
+  let gh = document.getElementById("rghost");
+  if (rj && usR && d.rejoin.lap_s) {
+    if (!gh) {
+      gh = document.createElementNS("http://www.w3.org/2000/svg", "g");
+      gh.id = "rghost"; gh.setAttribute("class", "ghost");
+      g.insertBefore(gh, g.firstChild);
+    }
+    const R = 7 + (raceW >= 600 ? 1 : 0), col = esc(markColor(usR, mk) || "var(--text-primary)");
+    const sig = `${col}|${R}`;
+    if (gh.dataset.sig !== sig) {
+      gh.dataset.sig = sig;
+      gh.innerHTML = `<circle r="${R}" stroke="${col}"/><text x="${R + 5}" y="4">pit</text>`;
+    }
+    raceGhost = {idx: usR.idx, frac: rj.now.loss_s / d.rejoin.lap_s};
+  } else {
+    if (gh) gh.remove();
+    raceGhost = null;
+  }
   const top = [mk.lead, mk.behind].filter(r => r && !r.us), usRow = rows.find(r => r.us);
   if (usRow) top.push(usRow);
   const els = top.map(r => raceDots[r.idx]).filter(Boolean).map(o => o.el), tail = [...g.children].slice(-els.length);
@@ -1134,7 +1218,8 @@ function raceMapDraw(d, rows, cls, f, mk){
   const race = isRace(d), leadTxt = race ? (cls ? "class leader" : "leader") : (cls ? "fastest in class" : "fastest");
   document.getElementById("rlegend").innerHTML = `<div class="legend" style="margin-top:8px">${classes.length > 1 ? classes.map(([c, col]) => `<span><i style="background:${esc(col || "var(--text-muted)")}"></i>${esc(c)}</span>`).join("") : ""}
       ${mk.lead ? `<span><i style="background:${mk.leadC}"></i>${leadTxt}</span>` : ""}${mk.behind ? `<span><i style="background:${mk.behindC}"></i>behind us</span>` : ""}
-      <span><i style="background:var(--surface-1);border:2px solid var(--text-muted);box-sizing:border-box"></i>in the pit lane</span>
+      <span><i style="background:var(--surface-1);border:2px solid var(--text-muted);box-sizing:border-box"></i>in the pit lane</span>${rj ? `
+      <span><i style="background:transparent;border:2px dashed var(--text-secondary);box-sizing:border-box"></i>pit: us after a stop now (${f1(rj.now.loss_s, 0)} s)</span>` : ""}
       <span><svg width="14" height="12"><line x1="7" y1="1" x2="7" y2="11" stroke="${raceGeom.bitmap ? "#d82520" : "var(--text-primary)"}" stroke-width="3"/></svg>start/finish</span>${raceSzBtn()}</div>
     <p class="note">Hover a car (tap on a phone) for its team, drivers and pit stops. ${raceGeom.bitmap ? `Map: iRacing's; the cars are placed by ${tm.by ? esc(tm.by) + "'s" : "our driver's"} lap.`
       : `Track drawn from ${tm.by ? esc(tm.by) + "'s" : "a clean"} lap${tm.north ? ", north up" : ""}.`}</p>`;
@@ -1375,6 +1460,11 @@ function raceFrame(){
     const [x, y] = mapAt(o.disp);
     o.x = x; o.y = y;
     o.el.setAttribute("transform", `translate(${x.toFixed(1)},${y.toFixed(1)})`);
+  }
+  const gh = raceGhost && document.getElementById("rghost"), uo = raceGhost && raceDots[raceGhost.idx];
+  if (gh && uo && uo.disp != null) {
+    const [x, y] = mapAt(uo.disp - raceGhost.frac);
+    gh.setAttribute("transform", `translate(${x.toFixed(1)},${y.toFixed(1)})`);
   }
   racePlaceCard();
   requestAnimationFrame(raceFrame);

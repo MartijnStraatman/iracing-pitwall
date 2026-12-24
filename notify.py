@@ -51,11 +51,13 @@ EVENTS = {   # kind: (label, what it is)
     "stop": ("Pit stop done", "Its lap, time in the pit lane, fuel added and who got in."),
     "box": ("Box this lap", "The car has to pit at the end of this lap (race)."),
     "silent": ("The driving PC goes quiet", "Its agent stopped sending: the fuel plan is an estimate."),
+    "incident": ("An incident", "Every new incident for the team car in a race, with the count (not when it's you)."),
+    "incident_limit": ("Close to the incident limit", "A penalty or the race's limit is one contact away, or reached."),
     "drive_report": ("Drive report", "When a driver gets out: laps, best and average lap, fuel, incidents."),
     "session_report": ("Session report", "When the session ends: result, drivers, stints and stops."),
 }
 CHANNELS = ("email", "push")
-NOT_ABOUT_YOU = ("driving", "box", "silent")   # not sent to the driver they're about (iRacing name)
+NOT_ABOUT_YOU = ("driving", "box", "silent", "incident", "incident_limit")   # not sent to the driver they're about (iRacing name)
 PUSH_HOSTS = ("fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com")
 PUSH_DOMAINS = (".notify.windows.com",)
 CONTACT = "https://github.com/MartijnStraatman/iracing-pitwall"   # VAPID `sub`: who runs this sender
@@ -229,6 +231,9 @@ class Detector:
                 yield f"box:{p['box_lap']}", Event("box", "", "", "Box this lap", f"{car}, {where}: {text}.",
                                                    text + ".", about=driver), True
 
+        if active and is_race:
+            yield from self._incidents(c, seen, car, where, driver, r)
+
         quiet = now - c.priv_wall
         last_out = max((x["t_out"] for x in stops if x.get("t_out") is not None), default=None)
         if (active and c.priv is not None and c.priv_from and quiet > SILENT_S and not in_pits
@@ -270,6 +275,50 @@ class Detector:
         if ended and laps:
             title, body, short = self._session_text(c, st, stops, car, where, is_race)
             yield "session_report", Event("session_report", "", "", title, body, short, tab="sessions"), True
+
+    def _incidents(self, c, seen, car, where, driver, r):
+        """A new incident (one event per count the team reaches), one contact (INC_NEAR) from a penalty
+        or the limit, and a penalty step or the limit reached: the highest only, when the hub first
+        sees a count that passed several (a restart, the first deploy)."""
+        inc = c.incidents()
+        n = (inc or {}).get("team")
+        if n is None:
+            return
+        prev = seen.get("@inc")
+        if not n:                           # none yet: the first one is "+4x"
+            if prev is None:
+                seen["@inc"] = 0
+                self.dirty = True
+            return
+        if prev is None or n > prev:
+            seen["@inc"] = n
+            self.dirty = True
+        lap = f" on lap {int(r['our_prog']) + 1}" if r.get("our_prog") is not None else ""
+        nxt = inc.get("next")
+        rest = ""
+        if nxt:
+            what = "a penalty" if nxt["kind"] == "penalty" else "the limit"
+            rest = f"; {nxt['left']}x to {what} at {nxt['at']}x"
+        elif inc.get("limit"):
+            rest = f"; the limit is {inc['limit']}x"
+        delta = f"+{n - prev}x" if prev is not None and n > prev else None
+        who = f"{driver}: " if driver else ""
+        text = f"{who}{delta or 'incidents'}{lap}, the team has {n}x{rest}"
+        yield f"incident:{n}", Event("incident", "", "", f"Incident {delta}" if delta else f"Incidents: {n}x",
+                                     f"{car}, {where}: {text}.", text + ".", about=driver), True
+        if nxt and inc.get("near"):
+            what = f"a penalty at {nxt['at']}x" if nxt["kind"] == "penalty" else f"the limit ({nxt['at']}x)"
+            text = f"The team has {n}x: {nxt['left']}x to {what}"
+            yield f"inc_near:{nxt['at']}", Event("incident_limit", "", "", f"{nxt['left']}x to {what}",
+                                                 f"{car}, {where}: {text}.", text + ".", about=driver), True
+        reached = inc.get("reached") or []
+        for i, s in enumerate(reached):
+            if s == "limit":
+                title, text = "Incident limit reached", f"The team has {n}x, the limit is {inc['limit']}x"
+            else:
+                title, text = f"Incident penalty: {s}x", f"The team reached {s}x ({n}x now): iRacing gives a penalty"
+            yield f"inc_step:{s}", Event("incident_limit", "", "", title, f"{car}, {where}: {text}.", text + ".",
+                                         about=driver), i == len(reached) - 1
 
     @staticmethod
     def _drive_text(driver, nums, dl, stops, car, where):
@@ -496,6 +545,7 @@ class Pusher:
 
 # ---- the notifier ----------------------------------------------------------------------------
 URGENT = {"box": (120, "high"), "driving": (900, "high"), "silent": (600, "high"), "stop": (1800, "normal"),
+          "incident": (600, "normal"), "incident_limit": (900, "high"),
           "session": (3600, "normal"), "drive_report": (86400, "normal"), "session_report": (86400, "normal")}
 
 

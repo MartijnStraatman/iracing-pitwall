@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import simulate_team as S          # noqa: E402
 from agent import TeamAgent        # noqa: E402
 from hub import Hub                # noqa: E402
-from teamcore import pit_menu      # noqa: E402
+from teamcore import TeamCar, pit_menu   # noqa: E402
 
 
 class FullRace(unittest.TestCase):
@@ -204,6 +204,56 @@ class FuelPlan(unittest.TestCase):
         self.assertEqual([s["pit_menu"]["check"] for s in self.stops], ["ok"] * 3)
         last = self.stops[-1]
         self.assertGreaterEqual(last["pit_menu"]["l"], last["advice"]["add_at_box"])
+
+
+    def test_saving_to_skip_the_last_stop(self):
+        # after the second stop a short last stop is needed; the saving that drops it, against what the
+        # car really burned from there (a lap the stop's fuel spoiled counts as the others' average)
+        pl = self.plans[74.5]
+        sv = pl["save"]
+        self.assertEqual((pl["stops_needed"], sv["stops"]), (1, 0))
+        self.assertEqual(sv["finish"], self.race.team.lc + 1)          # a timed race: no stop, a lap more
+        used = {lap: f for lap, (f, _, _) in self.race.truth_laps.items() if lap > 74}
+        avg = sum(f for f in used.values() if f) / sum(1 for f in used.values() if f)
+        needed = sum(used.get(lap) or avg for lap in range(75, int(sv["finish"]) + 1)) - 0.5 * used[75]
+        short = needed - pl["fuel"]                                    # litres short without a stop
+        self.assertAlmostEqual(sv["save_l"] * sv["laps"], short + 0.3 * sv["fpl"], delta=1.5)
+        # what it gains: about what the last stop it would drop really cost (lane time minus that stretch)
+        last = self.stops[-1]
+        cost = last["lane_s"] - (last["progress_out"] - last["progress"]) * pl["lap_time"]
+        self.assertAlmostEqual(sv["gain_s"], cost, delta=3.0)
+        self.assertEqual(sv["loss_from"], "measured")
+        self.assertAlmostEqual(sv["pays_s"], sv["gain_s"] / sv["laps"], delta=0.05)
+
+
+class FuelSaving(unittest.TestCase):
+    """The plan's fuel saving on made-up numbers: 3.0 L a lap, 100 s a lap, a 100 L tank, lap 20."""
+
+    def plan(self, fuel, finish):
+        c = TeamCar("777_0_3")
+        c.race = {"finish": float(finish), "finish_kind": "laps", "our_prog": 20.0, "state": 4}
+        c.priv, c.priv_wall = {"fuel": fuel, "usable": 100.0}, 1000.0
+        return c.plan({"fpl_recent": 3.0, "lap_recent": 100.0}, 1000.0)
+
+    def test_skip_the_last_stop(self):
+        pl = self.plan(85.0, 50)                                       # 30 laps: 90.9 L with the reserve
+        sv = pl["save"]
+        self.assertEqual((pl["stops_needed"], sv["stops"]), (1, 0))
+        self.assertAlmostEqual(sv["fpl"], 85.0 / 30.3, places=3)       # to the finish with 0.3 lap spare
+        self.assertAlmostEqual(sv["save_l"], 3.0 - 85.0 / 30.3, places=3)
+        self.assertEqual(sv["pct"], 6.5)
+        # no stop of ours yet: the setting (55 s), plus the 5.8 L that no longer go in at 2.5 L/s
+        self.assertEqual((sv["gain_s"], sv["loss_from"]), (57.0, "setting"))
+        self.assertAlmostEqual(sv["pays_s"], (55.0 + sv["save_l"] * 30 / 2.5) / 30, places=2)
+
+    def test_one_stop_fewer(self):
+        sv = self.plan(50.0, 80)["save"]                               # 60 laps: two stops, one with 17 % less
+        self.assertEqual(sv["stops"], 1)
+        self.assertAlmostEqual(sv["fpl"], 150.0 / 60.3, places=3)
+        self.assertEqual(sv["pct"], 17.1)
+
+    def test_nothing_to_save(self):
+        self.assertIsNone(self.plan(95.0, 50).get("save"))             # it reaches the finish as it is
 
 
 class PitMenu(unittest.TestCase):
