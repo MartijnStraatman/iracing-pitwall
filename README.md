@@ -105,83 +105,33 @@ starts the agent. `-Setup` enters the settings again (e.g. a new key).
 
 ## Connect your PCs
 
-Our team's hub runs on the home-lab cluster, reached through Tailscale at
-`https://teamdash-hub.<tailnet>.ts.net`: to get access, see
-[`k8s/README.md`](k8s/README.md) (*Let your teammates in*). This section is for a hub on a PC,
-e.g. as a fallback on race day.
+Agents and browsers need to reach the hub. A hub on a PC answers on port 8765, so its address is
+`http://<that PC's address>:8765`. Your teammate is in another house, behind another router, and
+home routers don't let connections in from outside. Some ways:
 
-Agents and browsers need to reach the hub on port 8765. Your teammate is in another house,
-behind another router, and home routers don't let connections in from outside.
-
-### Tailscale (recommended)
-
-Tailscale gives your PCs an encrypted private network (WireGuard). Every PC gets a fixed
-address like `100.101.102.103` that works from anywhere, as if you were on the same home
-network. No router settings, and nothing is opened to the internet. It only carries traffic
-to those 100.x addresses, so iRacing's own connection isn't touched (don't turn on an
-"exit node"). The free Personal plan covers up to 6 users (non-commercial).
-
-Two ways to let a teammate in:
-- **Share only the hub PC (recommended).** Each of you keeps your own Tailscale account; you
-  share the one PC that runs the hub. He sees only that PC, and the shared PC can't open
-  connections into his network. That's all the dashboard needs.
-- **Invite him into your tailnet.** He can then reach all your devices by default. Handy if
-  you take turns running the hub, but more access than the dashboard needs.
-
-**Hub owner (you)**
-1. Install Tailscale for Windows (tailscale.com/download) and sign in, e.g. with your
-   Google or Microsoft account.
-2. Find the PC's 100.x address in the Tailscale menu (system tray) or on the **Machines**
-   page of the admin console.
-3. Share it: admin console → **Machines** → the hub PC → **Share** → send the invite by
-   e-mail or copy the link (unused links expire after 30 days).
-4. Start the hub. When Windows Firewall asks whether Python may accept connections, allow it
-   on **private** networks (Tailscale puts its own network adapter in that category).
-
-**Teammate**
-1. Install Tailscale and sign in with his own account.
-2. Open your invite link and accept. Your PC shows up in his Tailscale with the same 100.x
-   address.
-3. Test in a browser: `http://100.x.y.z:8765/api/health` → `{"ok": true}`.
-4. Use that address for the agent and the dashboard (see *Race day*). For the dashboard on a
-   phone or tablet: install Tailscale there too and sign in with the same account.
-
-**Test page doesn't load?**
-- Both PCs show *Connected* in Tailscale, and the hub is running.
-- On the hub PC, Tailscale's *Allow incoming connections* setting is ticked (unticked =
-  "shields up", which blocks your teammate).
-- Windows Firewall blocked Python: allow port 8765 from Tailscale addresses only
-  (PowerShell as administrator):
-  ```
-  New-NetFirewallRule -DisplayName "teamdash hub" -Direction Inbound -Protocol TCP -LocalPort 8765 -RemoteAddress 100.64.0.0/10 -Action Allow
-  ```
-
-The team key still matters: Tailscale decides who can reach the hub, the key decides who can
-use it.
-
-### Other ways
-- Same house: the hub PC's local IP, e.g. `http://192.168.1.20:8765`.
-- Port forwarding: forward TCP 8765 on the hub owner's router to the hub PC and use the
-  public IP. Works, but then the hub is on the internet with only the team key in front of it,
-  over plain http.
-- Cloudflare quick tunnel: `cloudflared tunnel --url http://localhost:8765` on the hub PC
+- **Same house**: the hub PC's local IP, e.g. `http://192.168.1.20:8765`.
+- **A private network** between your PCs, e.g. Tailscale (optional): nothing is opened to the
+  internet and no router settings are needed. How to set it up: [`TAILSCALE.md`](TAILSCALE.md).
+- **Port forwarding**: forward TCP 8765 on the hub owner's router to the hub PC and use the
+  public IP. Works, but then the hub is on the internet with only the logins and keys in front
+  of it, over plain http.
+- **Cloudflare quick tunnel**: `cloudflared tunnel --url http://localhost:8765` on the hub PC
   prints an `https://….trycloudflare.com` address; use that as the hub address (it changes
   every time you start the tunnel).
 
 ### Hub on a home server / Kubernetes
 
 The hub doesn't have to run on a racing PC: anything that stays on works. For a Kubernetes
-cluster (manifests for Talos + the Tailscale operator included) see
-[`k8s/README.md`](k8s/README.md).
+cluster (manifests for Talos included) see [`k8s/README.md`](k8s/README.md).
 
 ## Race day
 
 The step-by-step checklist for the team (rehearsal, before the start, during the race, what to
 do when something breaks) is in [`RACE_DAY.md`](RACE_DAY.md).
 
-1. **Hub** - ours runs on the home-lab cluster: nothing to start. Its address is
-   `https://teamdash-hub.<tailnet>.ts.net` (the team key: ask in the team chat). Without the
-   cluster, on one PC (see *Connect your PCs*):
+1. **Hub** - on a server or cluster that stays on (ours runs on a home-lab cluster), there's
+   nothing to start: ask whoever runs it for its address and the team key. Else on one PC (see
+   *Connect your PCs*):
    ```
    uv run hub.py --key bp10-misano
    ```
@@ -191,16 +141,15 @@ do when something breaks) is in [`RACE_DAY.md`](RACE_DAY.md).
    (`start-agent.ps1`, see *Install*), which pulls first. By hand: `git pull` in the repo
    folder, then:
    ```
-   uv run agent.py --hub https://teamdash-hub.<tailnet>.ts.net --key <team key> --name Jim
+   uv run agent.py --hub <hub address> --key <team key> --name Jim
    ```
    It prints `you are DRIVING - sending the car's fuel data` or `you are crew ...` and
    switches by itself at every driver swap. Starting late is fine. If it prints
    `!! this agent (...) is not the version the hub runs`, stop it (Ctrl+C) and start it again
    with the shortcut (by hand: `git pull` first); until then the dashboard shows that PC as *old agent*.
-3. **Dashboard** - open `https://teamdash-hub.<tailnet>.ts.net` in any browser, a phone too
-   (with Tailscale on it), and log in with your name and password. The browser stays logged in
-   (until you press *Log out*, change your password, or don't open it for 180 days), so bookmark
-   the address. Accounts:
+3. **Dashboard** - open the hub's address in any browser, a phone too, and log in with your
+   name and password. The browser stays logged in (until you press *Log out*, change your
+   password, or don't open it for 180 days), so bookmark the address. Accounts:
    - **The first time** nobody has one: the dashboard asks for the team key, your name and a
      password. That account owns the team and is the hub's admin.
    - **Teammates** get an invite link from a team owner (*Sessions → Team and account → Make an
@@ -358,7 +307,7 @@ picture (one that saw the green flag); when that PC goes quiet, it switches to a
 
 Old pitpredict config files can be loaded into the hub once:
 ```
-uv run agent.py --hub https://teamdash-hub.<tailnet>.ts.net --key <team key> --import-fuel spa_gt3.yaml --track "Circuit de Spa-Francorchamps - Grand Prix Pits"
+uv run agent.py --hub <hub address> --key <team key> --import-fuel spa_gt3.yaml --track "Circuit de Spa-Francorchamps - Grand Prix Pits"
 ```
 Tanks go to the car models, fuel per lap to that track (without `--track`: the track of the
 hub's current session). `--no-field` turns the predictor off on that PC.
@@ -469,6 +418,7 @@ on the code with Claude Code.
 | `simulate_field.py` | pitpredict's fake multiclass race for testing the predictor |
 | `Dockerfile`, `.github/workflows/image.yml` | the hub's image, built for every commit on main |
 | `kustomization.yaml`, `k8s/` | run the hub on Kubernetes (`k8s/README.md`) |
+| `TAILSCALE.md` | optional: reaching the hub through Tailscale |
 | `tests/` | simulation-based tests |
 | `docs/screenshots/` | the screenshots above |
 | `CLAUDE.md` | design notes for Claude Code |
