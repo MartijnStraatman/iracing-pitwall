@@ -3,7 +3,7 @@ name = "iracing-pitwall"
 version = "0.2.0"
 description = "iRacing team dashboard: live fuel, stints and pit plan of the team car, shared between teammates"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = [
     "pyirsdk>=1.3",
 ]

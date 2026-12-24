@@ -53,7 +53,6 @@ uv run simulate_team.py --live --speed 20           # http://localhost:8765/, lo
 uv run simulate_team.py --live --track vir          # the same on VIR: iRacing's map with the cars
 uv run simulate_team.py --field                     # with opponents' fuel stops, prints accuracy
 uv run simulate_field.py                            # pitpredict's fake race through the predictor
-uv run --isolated --python 3.10 python -m unittest discover -s tests   # oldest Python; --isolated keeps .venv
 uv run hub.py --key K
 uv run agent.py --hub https://teamdash-hub.<tailnet>.ts.net --key K --name X   # a hub on a PC: http://<pc>:8765
 powershell -ExecutionPolicy Bypass -File .\start-agent.ps1 -Shortcut   # Windows: settings once + desktop shortcut (git pull + agent)
@@ -369,7 +368,8 @@ kubectl apply -k .                                  # cluster, see k8s/README.md
 
 ## Conventions
 
-- Python ≥ 3.10: no 3.12-only syntax (e.g. nested same-quote f-strings). `hub.py`,
+- Python ≥ 3.12 (`requires-python`; raised from 3.10 on 2026-12-24, so no separate run on the oldest
+  Python: the local `.venv` is 3.12, the image 3.13, CI 3.14). `hub.py`,
   `accounts.py`, `teamcore.py`, `fieldstore.py`, `fieldreport.py` and `pitcore.py` stay stdlib-only (pitcore
   imports PyYAML only in `Config.load`); the agent needs only `pyirsdk`. The hub's one
   dependency (`cryptography`, web push) is in the image and the `hub` dependency group; `notify.py`
