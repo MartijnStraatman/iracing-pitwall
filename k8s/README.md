@@ -13,7 +13,7 @@ reboot or crash there doesn't take the dashboard down.
                                                    │
                                              Service teamdash-hub :8765
                                                    │
-                                             hub pod + 1 Gi volume
+                                             hub pod + 2 Gi volume
                                              (3 NUCs, Talos)
 ```
 
@@ -23,7 +23,7 @@ What's here:
 |---|---|
 | `../kustomization.yaml` | puts it together; the hub's image `ghcr.io/martijnstraatman/iracing-pitwall` (built by GitHub Actions for every commit on main, `../Dockerfile`) with the tag `main`, or set a commit's |
 | `namespace.yaml` | namespace `teamdash`, Pod Security `restricted` |
-| `pvc.yaml` | 1 Gi volume for the saved laps, stops, predictions and fuel data (default StorageClass) |
+| `pvc.yaml` | 2 Gi volume for the saved laps, stops, predictions and fuel data (default StorageClass) |
 | `deployment.yaml` | one hub pod from the image, non-root, read-only root filesystem; the mail account from the optional Secret `teamdash-mail`, the bucket for the telemetry files from the optional Secret `teamdash-s3` |
 | `service.yaml` | Service on port 8765, inside the cluster |
 | `ingress.yaml` | Tailscale Ingress: the device `teamdash-hub` with HTTPS. Not in `kustomization.yaml`: applied on its own (step 2) |

@@ -8,5 +8,9 @@ spec:
   accessModes: ["ReadWriteOnce"]
   resources:
     requests:
-      storage: 1Gi            # a race is a few MB (the predictions: ~2 MB per agent)
+      # a 3-hour race is ~1.5 MB for our car plus ~1 MB of predictions per agent (Monza, 2026-12-19);
+      # the laps for Compare laps stop at 4000 laps or 500 MB (laps.LapStore); sessions are never
+      # deleted. 2 Gi (2026-12-24) leaves years of races next to a full lap store. A bigger size
+      # costs nothing until it's written on Longhorn (thin), and it can grow later (never shrink).
+      storage: 2Gi
   # storageClassName: longhorn   # leave out to use the cluster's default StorageClass
