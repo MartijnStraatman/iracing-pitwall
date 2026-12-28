@@ -64,6 +64,50 @@ def drive(agent, ir, wall0, until, hz=10.0, sink=None):
     return out
 
 
+class LapTimes(unittest.TestCase):
+    """iRacing shows a lap's time ~1.6 s after the line; until then it's still the lap before's."""
+
+    LAPS = [100.0, 100.5, 100.5, 99.7, 100.2]                     # the third the same as the second
+
+    def run_laps(self, shown_after):
+        """Both records of each lap (the team's and the board's) and when they were sent."""
+        class IR(OfflineIR):
+            def __getitem__(ir, key):
+                t, k, start = ir.t, 0, 0.0
+                while k < len(self.LAPS) and t - start >= self.LAPS[k]:
+                    start += self.LAPS[k]
+                    k += 1
+                x = (t - start) / (self.LAPS[k] if k < len(self.LAPS) else 100.0)
+                done = k if shown_after is not None and t - start >= shown_after else k - 1
+                last = self.LAPS[done - 1] if done >= 1 and shown_after is not None else -1.0
+                own = {"CarIdxLapCompleted": [k], "CarIdxLapDistPct": [x], "CarIdxLastLapTime": [last]}
+                return own[key] if key in own else super().__getitem__(key)
+        ir, agent, out = IR(1, "Jim"), TeamAgent("Jim"), {"lap": {}, "olap": {}}
+        ends = [sum(self.LAPS[:i + 1]) for i in range(len(self.LAPS))]
+        while ir.t < ends[-1] + 10:
+            for m in agent.tick(ir, 1797840000.0 + ir.t):
+                if m["type"] in out:
+                    out[m["type"]][m["lap"]] = (m.get("lap_time", m.get("time")), ir.t - ends[m["lap"] - 1])
+            ir.t += 0.1
+        return out
+
+    def check(self, shown_after, latest, delta):
+        for kind, laps in self.run_laps(shown_after).items():
+            for n in range(2, len(self.LAPS) + 1):                # lap 1: the agent started during it
+                with self.subTest(kind=kind, lap=n):
+                    self.assertAlmostEqual(laps[n][0], self.LAPS[n - 1], delta=delta)
+                    self.assertLess(laps[n][1], 4.2 if self.LAPS[n - 1] == self.LAPS[n - 2] else latest)
+
+    def test_shown_late(self):
+        self.check(1.6, 1.9, 0.011)
+
+    def test_shown_at_the_line(self):
+        self.check(0.0, 1.3, 0.011)
+
+    def test_never_shown_the_sectors_say_it(self):
+        self.check(None, 4.2, 0.011)
+
+
 class OfflineSessions(unittest.TestCase):
     """2026-12-23: Offline Testing on 21 and 22 Dec (Bas) and 23 Dec (Jim) were one session on
     the hub, `0_0_0`: laps on top of each other by number, and the newest session's snapshots

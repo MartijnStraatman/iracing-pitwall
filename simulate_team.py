@@ -43,6 +43,7 @@ TANK = 104.0
 FILL_RATE = 2.6
 RACE_S = 3 * 3600
 GREEN_T = 30.0
+LAST_LAP_S = 1.6       # iRacing shows a lap's time this long after the line (as in a real .ibt)
 CAUTION = (5400.0, 5700.0)
 PIT_IN, PIT_OUT, STALL = 0.955, 0.035, 0.985
 SWAP_AFTER_S, SWAP_BLINK_S = 8.0, 1.0          # the handover: s into the stall, s out of the world
@@ -138,7 +139,7 @@ class Car:
         self.stall_left = 0.0
         self.target = TANK
         self.plan_pit = False
-        self.last_lap = -1.0
+        self.last_lap = self.lap_before = -1.0
         self.best = -1.0
         self.cross_t = None
         self.done = False
@@ -250,7 +251,7 @@ class TeamRace:
                 if c.team:
                     c.lap_s = self.pace[DRIVERS[self.driver][1]]
                 if c.cross_t is not None:
-                    c.last_lap = self.t - c.cross_t
+                    c.lap_before, c.last_lap = c.last_lap, self.t - c.cross_t
                     c.best = c.last_lap if c.best < 0 else min(c.best, c.last_lap)
                 c.cross_t = self.t
                 if c.team:
@@ -385,7 +386,8 @@ class View:
             elif key in ("CarIdxPosition", "CarIdxClassPosition"):
                 arr[i] = order.index(c) + 1
             elif key == "CarIdxLastLapTime":
-                arr[i] = c.last_lap
+                late = c.cross_t is not None and r.t - c.cross_t < LAST_LAP_S
+                arr[i] = c.lap_before if late else c.last_lap
             elif key == "CarIdxBestLapTime":
                 arr[i] = c.best
             elif key == "CarIdxTrackSurface":                         # not in world / in pit stall / on track

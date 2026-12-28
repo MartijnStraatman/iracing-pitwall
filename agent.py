@@ -93,7 +93,8 @@ def _get(ir, key, default=None):
     return default if v is None else v
 
 
-OLAP_DELAY_S = 1.0         # iRacing updates a lap's time a moment after the line
+OLAP_DELAY_S = 1.0         # a lap is sent at the earliest this long after the line
+LAP_TIME_WAIT_S = 4.0      # iRacing updates a lap's time ~1.6 s after the line: wait for it at most this long
 SPEED_WINDOW_S = 1.0       # top speed: lap progress over 1 s (shorter windows spike; checked on an .ibt)
 MAX_SPEED_MS = 140.0       # 504 km/h: anything faster is a glitch (tow, rejoin)
 BOARD_EVERY_S = 1.0
@@ -127,6 +128,22 @@ def sector_starts(split_time_info):
     if len(starts) < 2 or starts[0] != 0.0 or starts[-1] >= 1.0 or any(b - a < 0.005 for a, b in zip(starts, starts[1:])):
         return None
     return [round(s, 6) for s in starts]
+
+
+def new_lap_time(v, before, cross_dt):
+    """iRacing's time for the lap that just ended, once it's there: a CarIdxLastLapTime that changed
+    since just before the line (`before`) and fits the time between the crossings. Else None: until
+    ~1.6 s after the line it's still the previous lap's (Watkins Glen 2026-12-28: read after 1 s,
+    27 laps had the time of the lap before)."""
+    if v and v > 0 and v != before and (cross_dt is None or abs(v - cross_dt) < 1.0):
+        return round(v, 3)
+    return None
+
+
+def own_lap_time(sec, cross_dt):
+    """A lap's time when iRacing's didn't come (or was the same to the digit): the sectors' sum
+    (interpolated, within ~10 ms), else the time between the frames that saw the crossings."""
+    return round(sum(sec), 3) if sec else round(cross_dt, 3) if cross_dt else None
 
 
 class FieldBoard:
@@ -164,15 +181,16 @@ class FieldBoard:
             if s is None:
                 s = self.cars[idx] = {"lc": lc, "hist": [], "pending": [], "cross_t": None, "full": False,
                                       "vmax": 0.0, "pit": on_pit, "stall": in_stall, "caution": caution,
-                                      "sp": None, "t0": None, "marks": [], "spd": [], "cur": None, "done": None}
+                                      "sp": None, "t0": None, "marks": [], "spd": [], "cur": None, "done": None,
+                                      "last": None}
             speed = own[1] if own and own[0] == idx and isinstance(own[1], (int, float)) else None
             self._sectors(s, t, p, sectors, speed, track_m)
             if lc == s["lc"] + 1:                                  # crossed the line
-                s["pending"].append((t + OLAP_DELAY_S, {
+                s["pending"].append((t, {
                     "type": "olap", "idx": idx, "lap": lc, "driver": d.get("UserName"),
                     "pit": s["pit"] or on_pit, "stall": s["stall"], "caution": s["caution"] or caution,
                     "vmax": round(s["vmax"] * 3.6, 1) if s["vmax"] else None, "full": s["full"],
-                    "_cross_dt": t - s["cross_t"] if s["cross_t"] is not None else None, "_cross_t": t}))
+                    "_cross_dt": t - s["cross_t"] if s["cross_t"] is not None else None, "_before": s["last"]}))
                 s.update(lc=lc, cross_t=t, full=True, vmax=0.0, pit=on_pit, stall=in_stall, caution=caution)
             elif lc != s["lc"]:                                    # jumped (reset, tow, rejoin): start clean
                 s.update(lc=lc, cross_t=None, full=False, vmax=0.0, pit=on_pit, stall=in_stall, caution=caution)
@@ -192,20 +210,19 @@ class FieldBoard:
                     s["vmax"] = max(s["vmax"], v)
                 else:
                     h.clear()
+            s["last"] = _at(lastlap, idx)
             keep = []
-            for due, rec in s["pending"]:                          # the lap time, ~1 s after the line
-                if t < due:
-                    keep.append((due, rec))
+            for cross_t, rec in s["pending"]:                      # sent once iRacing has the lap's time
+                v = new_lap_time(s["last"], rec["_before"], rec["_cross_dt"])
+                if t < cross_t + (OLAP_DELAY_S if v else LAP_TIME_WAIT_S):
+                    keep.append((cross_t, rec))
                     continue
-                cross_dt, cross_t, v = rec.pop("_cross_dt"), rec.pop("_cross_t"), _at(lastlap, idx)
-                if v and v > 0 and (cross_dt is None or abs(v - cross_dt) < 1.0):
-                    rec["time"] = round(v, 3)
-                else:
-                    rec["time"] = round(cross_dt, 3) if cross_dt and rec["full"] else None
-                done = s["done"]
+                cross_dt = rec.pop("_cross_dt")
+                del rec["_before"]
+                done = s["done"] if s["done"] and abs(s["done"]["t"] - cross_t) <= OLAP_DELAY_S else None
+                rec["time"] = v or own_lap_time(done and done["sec"], cross_dt)
                 # the sectors of the lap that ended at this line crossing, if they add up to its time
-                if (done and abs(done["t"] - cross_t) <= OLAP_DELAY_S
-                        and (not rec["time"] or abs(sum(done["sec"]) - rec["time"]) <= SECTOR_SUM_S)):
+                if done and abs(sum(done["sec"]) - rec["time"]) <= SECTOR_SUM_S:
                     rec["sec"] = done["sec"]
                     if done.get("smin"):
                         rec["smin"], rec["smax"] = done["smin"], done["smax"]
@@ -444,6 +461,7 @@ class TeamAgent:
         self.lap_pit = False
         self.lap_caution = False
         self.pending = []
+        self.prev_last = None           # our CarIdxLastLapTime a frame ago
         self.was_driver = False
         self.prev_pit = None
         self.prev_in_world = True
@@ -604,7 +622,7 @@ class TeamAgent:
                        "pit": self.lap_pit or car_on_pit, "caution": self.lap_caution or caution,
                        "compound": cond["compound"], "wet": cond["declared_wet"],
                        "_cross_dt": (t - self.cross_t) if self.cross_t is not None else None,
-                       "_last_at_cross": lastlap[car] if lastlap else None}
+                       "_before": self.prev_last}
                 if driving:
                     if self.lap_fuel0 is not None and fuel is not None:
                         rec.update(fuel_start=round(self.lap_fuel0, 3), fuel_end=round(fuel, 3),
@@ -613,7 +631,7 @@ class TeamAgent:
                         rec["partial"] = True
                     if self.lap_inc0 is not None and team_inc is not None:
                         rec["incidents"] = int(team_inc) - int(self.lap_inc0)
-                self.pending.append((t + 1.0, rec))
+                self.pending.append((t, rec))
                 self.prev_lc, self.cross_t = lc, t
                 self.lap_pit, self.lap_caution = car_on_pit, caution
                 self.lap_fuel0 = fuel if driving else None
@@ -632,21 +650,21 @@ class TeamAgent:
                 msgs.append(self._stamp(rec, role, sub, snum, car, wall))
         except Exception as e:                  # noqa: BLE001 - see _warn_once
             self._warn_once("the leaderboard", e)
-        # finalize lap times ~1 s after the line (iRacing updates the lap time a moment later), with
-        # the sectors and top speed the board has for that lap
+        # laps are sent once iRacing has their time (new_lap_time), with the sectors and top speed the
+        # board has for that lap
+        self.prev_last = _at(lastlap, car)
         keep = []
-        for due, rec in self.pending:
-            if t < due:
-                keep.append((due, rec))
+        for cross_t, rec in self.pending:
+            v = new_lap_time(self.prev_last, rec["_before"], rec["_cross_dt"])
+            if t < cross_t + (OLAP_DELAY_S if v else LAP_TIME_WAIT_S):
+                keep.append((cross_t, rec))
                 continue
             cross_dt = rec.pop("_cross_dt")
-            rec.pop("_last_at_cross")
-            v = lastlap[car] if lastlap else None
-            if v and v > 0 and (cross_dt is None or abs(v - cross_dt) < 1.0):
-                rec["lap_time"] = round(v, 3)
-            elif cross_dt:
-                rec["lap_time"] = round(cross_dt, 3)
+            del rec["_before"]
             info = self.board.lap_info(car, rec["lap"]) or {}
+            v = v or own_lap_time(info.get("sec"), cross_dt)
+            if v:
+                rec["lap_time"] = v
             for k in ("sec", "smin", "smax", "vmax"):
                 if info.get(k) is not None:
                     rec[k] = info[k]

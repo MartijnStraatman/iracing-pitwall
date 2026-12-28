@@ -57,6 +57,20 @@ class FullRace(unittest.TestCase):
                 self.assertAlmostEqual(s["fuel_added"], t["target"] - t["fuel_in"], delta=0.5)
                 self.assertGreater(s["stall_s"], 20)
 
+    def test_each_lap_has_its_own_time(self):
+        """Not the lap before's: the sim shows a lap's time 1.6 s after the line (2026-12-28)."""
+        timed = 0
+        for n, lap in self.laps.items():
+            truth = self.race.truth_laps.get(n)
+            if truth and lap.get("lap_time"):
+                timed += 1
+                with self.subTest(lap=n):
+                    # the same time twice in a row (the sim's are per 0.1 s): the sectors' sum
+                    before = self.race.truth_laps.get(n - 1)
+                    same = before and before[1] and abs(before[1] - truth[1]) < 1e-6
+                    self.assertAlmostEqual(lap["lap_time"], truth[1], delta=0.1 if same else 0.002)
+        self.assertGreater(timed, 90)
+
     def test_sector_times_add_up_to_the_lap(self):
         green = [lap for lap in self.laps.values() if lap["green"]]
         whole = [lap for lap in green if lap.get("sec")]
