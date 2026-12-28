@@ -13,7 +13,7 @@ The agents send the same laps by themselves (ibt.py, ibtsync.py), each with "ibt
 file in the team's bucket (IbtFiles: <data>/ibt.json).
 
 LapStore keeps them in <data>/laps/<id>.json.gz plus index.json; compare(a, b) is what the
-dashboard draws: the gap along the lap, the corners (brake zones of the faster lap) with each
+dashboard draws: the gap along the lap, the corners (where either lap brakes) with each
 driver's brake point, apex, throttle and speeds, 50 m segments and both racing lines.
 """
 from __future__ import annotations
@@ -28,7 +28,7 @@ import threading
 import time
 
 STEP = 2.0                     # metres between grid points
-COMPARE_V = 1                  # bump when compare() changes (part of its ETag)
+COMPARE_V = 2                  # bump when compare() changes (part of its ETag)
 # channel: (low, high, decimals, required)
 CHANNELS = {"t": (0, 3600, 3, True), "v": (0, 500, 1, True), "thr": (0, 100, 1, True), "brk": (0, 100, 1, True),
             "gear": (-1, 12, 0, False), "steer": (-1800, 1800, 0, False), "ax": (-10, 10, 2, False),
@@ -429,6 +429,32 @@ def brake_zones(v, thr, brk, on=5.0, off=2.0, min_peak=10.0, min_drop=5.0):
     return merged
 
 
+def _corner_zones(ref, other, near=25):
+    """The corners of a comparison: the reference lap's brake zones, and the other lap's where the
+    reference doesn't brake (a long corner one driver only lifts for; seen at Watkins Glen's Outer
+    Loop). Zones that overlap, or start within `near` points (50 m) of the other's apex, are the
+    same corner."""
+    extra = [o for o in other
+             if not any(o["start"] <= z["apex"] + near and z["start"] <= o["apex"] + near for z in ref)]
+    return sorted(ref + extra, key=lambda z: z["start"])
+
+
+def _brake_point(v, brk, w0, apex, rise=5.0):
+    """Where the braking for this apex starts (None: no brake). A touch of the brake after the main
+    braking is still the same braking, unless the car gained more than `rise` km/h in between."""
+    start, j, top = None, apex, v[apex]          # top: the highest speed since the later braking
+    while True:
+        while j >= w0 and brk[j] < 5:
+            top = max(top, v[j])
+            j -= 1
+        if j < w0 or (start is not None and top - v[j] > rise):
+            return start
+        while j - 1 >= w0 and brk[j - 1] >= 2:
+            j -= 1
+        start, top = j, v[j]
+        j -= 1
+
+
 def _corner(c, w0, w1, z, n, top_end):
     """One lap through one corner (window w0..w1, the reference's zone z): brake point, apex,
     full throttle, speeds (the top speed up to top_end: the next corner's brake point). Indices on
@@ -437,14 +463,7 @@ def _corner(c, w0, w1, z, n, top_end):
     end = min(w1, n)
     lo, hi = max(w0, z["start"] - 25), min(end - 1, z["apex"] + 25)       # +-50 m around the reference
     apex = min(range(lo, hi + 1), key=lambda x: v[x]) if hi >= lo else z["apex"]
-    j = apex                                   # the braking that leads into this apex
-    while j >= w0 and brk[j] < 5:
-        j -= 1
-    brake = None
-    if j >= w0:
-        while j - 1 >= w0 and brk[j - 1] >= 2:
-            j -= 1
-        brake = j
+    brake = _brake_point(v, brk, w0, apex)
     full = None
     for i in range(apex, end):
         if all(thr[k] >= 90 for k in range(i, min(end, i + 15))):         # and stays there 30 m
@@ -502,8 +521,8 @@ def compare(a, b):
     # the gap along the lap (A's time minus B's: above 0 = A behind), at the line the lap times'
     gap = [round(A["t"][i] - B["t"][i], 3) for i in range(n)] + [round(a["lap_time"] - b["lap_time"], 3)]
     ref_is_a = a["lap_time"] < b["lap_time"]
-    R = A if ref_is_a else B
-    zones = brake_zones(R["v"][:n], R["thr"][:n], R["brk"][:n])
+    R, O = (A, B) if ref_is_a else (B, A)
+    zones = _corner_zones(*(brake_zones(c["v"][:n], c["thr"][:n], c["brk"][:n]) for c in (R, O)))
     # each corner's window: from halfway along the straight before it to halfway along the one after,
     # so the corners' times add up to the gap at the line
     bounds = [0] + [(zones[k - 1]["apex"] + zones[k]["start"]) // 2 for k in range(1, len(zones))] + [n]

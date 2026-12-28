@@ -187,6 +187,37 @@ class Compare(unittest.TestCase):
         zs = brake_zones(lap["ch"]["v"], thr, brk)
         self.assertEqual([(z["start"] * STEP, z["apex"] * STEP) for z in zs], [(400.0, 480.0), (1400.0, 1460.0)])
 
+    def test_a_touch_of_the_brake_before_the_apex_is_not_the_brake_point(self):
+        # Watkins Glen 2026-12-28: off the brake, then 11 % again just before the apex
+        a = make_lap(late=True)
+        for d in range(440, 480, 2):
+            a["ch"]["brk"][d // 2] = 11 if 460 <= d < 470 else 0
+        for x, y, side in ((a, self.b, "a"), (self.b, a, "b")):
+            c1 = compare(x, y)["corners"][0]
+            self.assertEqual((c1[side]["brake_d"], c1[side]["brake_v"], c1[side]["peak"]), (388.0, 250.0, 80.0))
+        self.assertIn("brakes 12 m earlier", compare(a, self.b)["corners"][0]["reasons"])
+
+    def test_braking_before_the_car_speeds_up_again_is_another_corner(self):
+        a = make_lap(late=True)
+        ch = a["ch"]
+        for d in range(300, 320, 2):                    # a dab on the straight, then back up to speed
+            ch["brk"][d // 2] = 20
+            ch["v"][d // 2] = 240
+        self.assertEqual(compare(a, self.b)["corners"][0]["a"]["brake_d"], 388.0)
+
+    def test_a_corner_only_the_slower_lap_brakes_for(self):
+        a = make_lap(late=True)
+        ch = a["ch"]
+        for d in range(800, 900, 2):
+            ch["v"][d // 2] -= ramp(d, 800, 900, 0, 60)
+            ch["brk"][d // 2] = 20
+        for x, y, only, none in ((a, self.b, "a", "b"), (self.b, a, "b", "a")):
+            c = compare(x, y)
+            self.assertEqual([k["n"] for k in c["corners"]], [1, 2, 3])
+            self.assertEqual(c["corners"][1][only]["brake_d"], 800.0)
+            self.assertIsNone(c["corners"][1][none]["brake_d"])
+            self.assertAlmostEqual(sum(k["time"] for k in c["corners"]), c["gap"][-1], places=2)
+
     def test_other_track_is_refused(self):
         other = dict(self.b, track_path="spa 2024 up")
         with self.assertRaises(ValueError):

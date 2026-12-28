@@ -2257,7 +2257,7 @@ function cmpDraw(){
     ? `<ol class="where">` + worst.map(k => `<li><button class="linkbtn" data-corner="${k.n}">Corner ${k.n}</button> <span class="muted">at ${f1(k.apex_d, 0)} m</span>
         · <b>${f1(k.time, 2)} s</b>${k.reasons.length ? ": " + esc(k.reasons.join(", ")) : ""}</li>`).join("") + `</ol>`
     : `<div class="muted" style="margin-top:4px">In no corner more than 0.02 s.</div>`)
-    + `<p class="note">A corner runs from halfway along the straight before it to halfway along the one after, so the corners add up to the whole gap. Corners are where ${esc(cmpName(c, c.ref))} (the faster lap) brakes.</p></section>`;
+    + `<p class="note">A corner runs from halfway along the straight before it to halfway along the one after, so the corners add up to the whole gap. Corners are where either driver brakes.</p></section>`;
   h += `<section class="card"><div class="cmphead"><div class="h3">Track <span id="cmpztitle" class="muted"></span></div>
       <span class="seg" style="margin:0">${[["time", "Time"], ["speed", "Speed"]].map(([k, t]) => `<button data-mode="${k}" class="${cmpMode === k ? "on" : ""}">${t}</button>`).join("")}</span>
       <button id="cmpwhole" class="btn"${cmpZoom ? "" : " hidden"}>Whole lap</button></div>
@@ -2279,7 +2279,7 @@ function cmpRange(c){
 function cmpTableDraw(){
   const c = cmpRes, host = document.getElementById("cmptab");
   if (!host) return;
-  if (!c.corners.length) { host.innerHTML = `<div class="muted">No braking zones found on the faster lap.</div>`; return; }
+  if (!c.corners.length) { host.innerHTML = `<div class="muted">No braking zones found on either lap.</div>`; return; }
   const pair = (a, b, unit = "", d = 0) => a == null || b == null ? `${f1(a, d)} / ${f1(b, d)}`
     : `${f1(a, d)}<span class="muted"> / ${f1(b, d)}${unit}</span><div class="sub">${Math.abs(a - b) < 0.5 ? "same" : sgn(a - b, d)}</div>`;
   const rows = c.corners.map(k => {
