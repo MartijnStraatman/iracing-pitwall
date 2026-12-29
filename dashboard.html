@@ -10,12 +10,12 @@
 <title>Team dashboard</title>
 <style>
 /* The team's colours: black and orange (--accent: what's selected, the menu, buttons, the key figures' edge).
-   Drivers and laps have colours of their own (--d1..--d4, the same family, told apart when colour-blind);
+   Drivers and laps have colours of their own (--d1..--d4: blue first, then orange, cream, rust; told apart when colour-blind);
    red is only for BOX and problems, yellow for warnings (always with words). Dark only. */
 @font-face{font-family:"Inter";font-weight:100 900;font-display:swap;src:url(/inter.woff2) format("woff2")}
 :root{color-scheme:dark;--surface-0:#0a0a0a;--surface-1:#151515;--surface-2:#1f1f1f;--text-primary:#f5f4f2;
 --text-secondary:#bdbab4;--text-muted:#8d8a84;--grid:#292827;--border:#302f2d;--good:#2fb457;--warn:#f2c230;--bad:#ff6257;
---accent:#d9631e;--accent-ink:#120700;--d1:#f08a3c;--d2:#ece6da;--d3:#7f8b99;--d4:#a9531f;--box:#d4121f;--box-ink:#fff;
+--accent:#d9631e;--accent-ink:#120700;--d1:#3987e5;--d2:#f08a3c;--d3:#ece6da;--d4:#a9531f;--box:#d4121f;--box-ink:#fff;
 --font:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;--nav:212px;--bar:0px}
 *{box-sizing:border-box}
 body{margin:0;background:var(--surface-0);color:var(--text-primary);
@@ -1711,19 +1711,19 @@ function artFit(L, pts){
   return {ok: onTrack >= 0.97 && best.v >= 0.25 * w, inside, onTrack, depth: best.v, width: w, turn: best.th * 180 / Math.PI,
           tf: {th: best.th, s: best.s, tx: best.tx, ty: best.ty}, art: mask.map(([x, y]) => [vb[0] + x / S, vb[1] + y / S])};
 }
-function artGeom(A, W, Hmax, road){
+function artGeom(A, W, Hmax){
   const {box} = A.L, m = W < 500 ? 6 : 12, bw = box[2] - box[0], bh = box[3] - box[1];
   const k = Math.min((W - 2 * m) / bw, (Hmax - 2 * m) / bh), H = Math.round(bh * k + 2 * m);
   const ox = (W - bw * k) / 2 - box[0] * k, oy = m - box[1] * k;
-  return {H, k, ox, oy, bitmap: artPaint(A.L, W, H, k, ox, oy, null, road), pts: A.fit ? A.fit.art.map(([x, y]) => [x * k + ox, y * k + oy]) : null};
+  return {H, k, ox, oy, bitmap: artPaint(A.L, W, H, k, ox, oy), pts: A.fit ? A.fit.art.map(([x, y]) => [x * k + ox, y * k + oy]) : null};
 }
-function artPaint(L, W, H, k, ox, oy, skip, road){
+function artPaint(L, W, H, k, ox, oy, skip){
   // the layers in one picture, W x H px, iRacing's coordinates times k plus (ox, oy): those drawn
   // white for iRacing's dark site take the page's text colours
   const {imgs, vb} = L;
   const css = getComputedStyle(document.documentElement), col = v => css.getPropertyValue(v).trim();
   const tint = {background: dark() ? [null, 0.75] : [col("--grid"), 1], inactive: [col("--text-muted"), 0.5],
-                active: [road || col("--text-secondary"), 1], turns: [col("--text-secondary"), 1]};
+                active: [col("--text-secondary"), 1], turns: [col("--text-secondary"), 1]};
   const dpr = Math.min(2, window.devicePixelRatio || 1), cv = document.createElement("canvas");
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
   const g = cv.getContext("2d");
@@ -2590,7 +2590,6 @@ function cmpArtReady(c){
   })();
   return null;
 }
-const CMP_ROAD = "#45433f";                 // the track under two laps: dark, so the light one shows
 function cmpMapDraw(){
   const c = cmpRes, host = document.getElementById("cmapc");
   if (!c || !host) return;
@@ -2603,7 +2602,7 @@ function cmpMapDraw(){
   // ---- the whole lap on screen
   let G, toS, n = c.lines.b.length;
   if (art) {
-    G = artGeom(art, W, Hmax, CMP_ROAD);
+    G = artGeom(art, W, Hmax);
     toS = p => { const [x, y] = artMap(art.L, art.fit.tf, p); return [x * G.k + G.ox, y * G.k + G.oy]; };
   } else {
     G = mapGeom(c.lines.b.concat(c.lines.a), true, W, Hmax);
@@ -2622,7 +2621,7 @@ function cmpMapDraw(){
     z = Math.min(60, (W - 2 * m) / ((x1 - x0) || 1), (Hz - 2 * m) / ((y1 - y0) || 1));
     const mx = (W - (x1 - x0) * z) / 2, my = (Hz - (y1 - y0) * z) / 2, f = ([x, y]) => [(x - x0) * z + mx, (y - y0) * z + my];
     H = Math.round(Hz); A = sa.map(f); B = sb.map(f);
-    bitmap = art ? artPaint(art.L, W, H, G.k * z, (G.ox - x0) * z + mx, (G.oy - y0) * z + my, ["turns"], CMP_ROAD) : null;
+    bitmap = art ? artPaint(art.L, W, H, G.k * z, (G.ox - x0) * z + mx, (G.oy - y0) * z + my, ["turns"]) : null;
   }
   // ---- segments coloured by who's faster there (time) or by how much faster (speed)
   const val = s => cmpMode === "time" ? -s.time : s.dv;                    // > 0: A better there

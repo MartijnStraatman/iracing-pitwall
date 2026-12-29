@@ -70,7 +70,7 @@ shows where one lap loses time, corner by corner on iRacing's map, and along the
 throttle, brake and gear. In this example, a real lap at VIR is compared with a copy of it made
 slower in three corners.
 
-![Compare laps: Jim is 0.9 s slower than Bas, the three corners where he loses most, and the track coloured by who is faster where](docs/screenshots/compare.png)
+![Compare laps: Jim is 1.9 s slower than Bas, the three corners where he loses most, and the track coloured by who is faster where](docs/screenshots/compare.png)
 
 ![Compare laps along the lap: gap, speed, speed difference, throttle, brake, acceleration and gear of both laps](docs/screenshots/compare-charts.png)
 
