@@ -283,7 +283,7 @@ picture (one that saw the green flag); when that PC goes quiet, it switches to a
 - **Coach** (a switch at the top of the Drivers tab): what to work on, from the same clean laps. Your
   typical lap (your 5 fastest) against a teammate's, against your own best run through each corner,
   or against a lap file of your own: the one thing to fix first, the three corners that cost most with
-  what to do there, where you're faster, grades, habits (throttle still on while braking, braking too
+  your speed, throttle and brake against theirs and what to do there, where you're faster, grades, habits (throttle still on while braking, braking too
   softly) and your sessions one by one. A small track map numbers the corners and marks the costliest.
   *My lap files* takes iRacing's `.blap` and `.olap`, such as the
   ghost lap of a VRS datapack you downloaded; only you see those. With an Anthropic API key on the hub

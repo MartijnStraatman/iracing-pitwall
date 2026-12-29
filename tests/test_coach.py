@@ -121,6 +121,14 @@ class Analysis(unittest.TestCase):
         self.assertEqual(a["worst"][0], 1)
         self.assertIsNone(a["grades"][2]["grade"])
 
+    def test_the_trace_has_speed_throttle_and_brake(self):
+        a = coach.analyze(drive("Jim", True), drive("Bas", False))
+        t = a["traces"][1]
+        for p in (t, t["thr"], t["brk"]):
+            self.assertEqual({len(p["mine"]), len(p["ref"])}, {len(t["d"])})
+        i = t["d"].index(396)                                    # Jim (388 m) is braking, Bas (400 m) not yet
+        self.assertEqual((t["brk"]["mine"][i], t["brk"]["ref"][i], t["thr"]["mine"][i], t["thr"]["ref"][i]), (80, 0, 0, 100))
+
     def test_the_map(self):
         # make_lap drives a circle; a point every 10 m, so a corner's place is points[apex_d / step]
         mine = drive("Jim", True)

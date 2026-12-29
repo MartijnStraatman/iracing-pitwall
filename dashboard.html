@@ -280,7 +280,8 @@ details.card[open] summary{margin-bottom:6px}
 .cocs ul,.coai ul{margin:6px 0 0;padding-left:18px;font-size:13px}
 .cocs svg{display:block;width:100%;height:auto;touch-action:pan-y;margin-top:8px}
 .cocs svg text{font-size:11px;fill:var(--text-muted)}
-.coread{font-size:12px;color:var(--text-secondary);min-height:17px}
+.coread{font-size:12px;color:var(--text-secondary);min-height:52px}
+.coread .dot{margin-right:5px}
 .coai p{margin:6px 0;max-width:46em;overflow-wrap:anywhere}
 .coai .hl{font-size:18px;font-weight:650}
 .coai ol{margin:6px 0 0;padding-left:20px}
@@ -2889,19 +2890,28 @@ function coCorner(a, c){
     ${c.todo.length ? `<ul>${c.todo.slice(0, 3).map(t => `<li>${coText(t[0].toUpperCase() + t.slice(1))}</li>`).join("")}</ul>` : `<div class="sub" style="margin-top:6px">Braking, speed and throttle are about the same: look at the line in Compare laps.</div>`}
     ${coTrace(a.traces[c.n], c)}</section>`;
 }
-const coX = {W: 320, H: 130, l: 30, r: 6, t: 8, b: 18};
+// the panels of a corner's chart, one under the other over the same metres
+const coX = {W: 320, l: 30, r: 6, b: 18, panels: [["v", "Speed (km/h)", 96], ["thr", "Throttle (%)", 44], ["brk", "Brake (%)", 44]], gap: 25};
 function coTrace(t, c){
-  // the speed through the corner: the typical lap of each
+  // speed, throttle and brake through the corner: the typical lap of each
   if (!t || t.d.length < 3) return "";
-  const {W, H, l, r, t: top, b} = coX, all = t.mine.concat(t.ref), lo = Math.floor(Math.min(...all) / 20) * 20, hi = Math.ceil(Math.max(...all) / 20) * 20 || 20;
-  const d0 = t.d[0], d1 = t.d[t.d.length - 1], x = d => l + (d - d0) / (d1 - d0) * (W - l - r), y = v => top + (hi - v) / (hi - lo || 1) * (H - top - b);
-  const path = ys => ys.map((v, i) => (i ? "L" : "M") + x(t.d[i]).toFixed(1) + " " + y(v).toFixed(1)).join("");
-  return `<svg viewBox="0 0 ${W} ${H}" data-trace="${c.n}" role="img" aria-label="Speed through corner ${c.n}, you and the other">
-    ${[lo, (lo + hi) / 2, hi].map(v => `<line x1="${l}" x2="${W - r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${l - 4}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join("")}
-    <line x1="${x(c.apex_d)}" x2="${x(c.apex_d)}" y1="${top}" y2="${H - b}" stroke="var(--border)"/><text x="${x(c.apex_d)}" y="${H - 4}" text-anchor="middle">${c.apex_d} m</text>
-    <path d="${path(t.ref)}" fill="none" stroke="var(--d2)" stroke-width="2"/><path d="${path(t.mine)}" fill="none" stroke="var(--d1)" stroke-width="2"/>
-    <line class="cx" y1="${top}" y2="${H - b}" stroke="var(--text-secondary)" visibility="hidden"/></svg><div class="coread" data-read="${c.n}">Speed in km/h</div>`;
+  const {W, l, r, b, panels, gap} = coX, d0 = t.d[0], d1 = t.d[t.d.length - 1], x = d => l + (d - d0) / (d1 - d0) * (W - l - r);
+  let y0 = 0, s = "";
+  for (const [k, name, h] of panels) {
+    const p = k === "v" ? t : t[k], all = p.mine.concat(p.ref), top = y0 + gap;
+    const lo = k === "v" ? Math.floor(Math.min(...all) / 20) * 20 : 0, hi = k === "v" ? Math.ceil(Math.max(...all) / 20) * 20 || 20 : 100;
+    const y = v => top + (hi - clamp(v, lo, hi)) / (hi - lo || 1) * h, path = ys => ys.map((v, i) => (i ? "L" : "M") + x(t.d[i]).toFixed(1) + " " + y(v).toFixed(1)).join("");
+    s += `<text x="${l}" y="${top - 6}">${name}</text>` + (k === "v" ? [lo, (lo + hi) / 2, hi] : [0, 100]).map(v => `<line x1="${l}" x2="${W - r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${l - 4}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join("")
+      + `<line x1="${x(c.apex_d)}" x2="${x(c.apex_d)}" y1="${top}" y2="${top + h}" stroke="var(--border)"/>`
+      + `<path d="${path(p.ref)}" fill="none" stroke="var(--d2)" stroke-width="2" stroke-linejoin="round"/><path d="${path(p.mine)}" fill="none" stroke="var(--d1)" stroke-width="2" stroke-linejoin="round"/>`;
+    y0 = top + h;
+  }
+  const H = y0 + b;
+  return `<svg viewBox="0 0 ${W} ${H}" data-trace="${c.n}" role="img" aria-label="Speed, throttle and brake through corner ${c.n}, you and the other">${s}
+    <text x="${x(c.apex_d)}" y="${H - 4}" text-anchor="middle">${c.apex_d} m</text>
+    <line class="cx" y1="${coX.gap}" y2="${y0}" stroke="var(--text-secondary)" visibility="hidden"/></svg><div class="coread" data-read="${c.n}">${coReadHint}</div>`;
 }
+const coReadHint = "The upright line is the slowest point. Point at the chart for the numbers.";
 function coTable(a){
   const o = document.getElementById("cotab"), v = (x, y, d = 0) => `${f1(x, d)}<span class="muted"> / ${f1(y, d)}</span>`;
   return `<details class="card" id="cotab"${o && o.open ? " open" : ""}><summary>Every corner (${a.corners.length})</summary><div class="tw"><table class="ov tight"><tr><th class="l">Corner</th><th>Time (s)</th><th class="np">Way in</th><th class="np">Way out</th><th>Slowest</th><th class="np">Brake from</th><th class="nm">Hardest brake</th><th class="nm">Full throttle from</th></tr>
@@ -2909,21 +2919,22 @@ function coTable(a){
       <td>${v(c.mine.apex_v, c.ref.apex_v)}</td><td class="np">${v(c.mine.brake_d, c.ref.brake_d)}</td><td class="nm">${v(c.mine.peak, c.ref.peak)}</td><td class="nm">${v(c.mine.full_d, c.ref.full_d)}</td></tr>`).join("")}</table></div>
     <p class="note">You / the other. Speeds in km/h, places in metres from the line. "Not certain": the difference is smaller than your own from lap to lap. The corners are the places where someone brakes, numbered from the line: not the track's official numbers.</p></details>`;
 }
+const coAdvOpen = () => { try { return localStorage.getItem("teamdash.coadvice") !== "0"; } catch (e) { return true; } };
 function coAiHtml(v, a){
   const s = v.advice;
   if (!s) return "";
   const rep = s.report;
-  let h = `<section class="card coai"><div class="cmphead"><div class="h3">Claude's advice</div>`;
-  if (!s.on) return rep ? h + `</div>${coReport(rep, s, a)}</section>` : "";
+  // open or closed: remembered in this browser
+  let h = `<details class="card coai" id="coadv"${coAdvOpen() ? " open" : ""}><summary>Advice</summary>`;
+  if (!s.on) return rep ? h + `${coReport(rep, s, a)}</details>` : "";
   const label = s.running ? "Claude is writing…" : rep ? "Write it again" : "Write my analysis";
   if (!rep || !s.current || s.running) h += `<button class="btn" id="cowrite"${s.running || s.busy || !s.left ? " disabled" : ""}>${label}</button>`;
-  h += `</div>`;
   if (s.running) h += `<div class="sub">This takes up to a minute or two. You can leave the page.</div>`;
   if (coFail || s.error) h += `<div class="err">${esc(coFail || s.error)}</div>`;
   if (!s.left) h += `<div class="sub">The team's reports for this month are used up.</div>`;
   if (rep) h += coReport(rep, s, a);
   else if (!s.running) h += `<div class="sub">Claude writes from the numbers on this page what to work on and a plan for your next practice. The hub sends those numbers to Anthropic, without names and without the telemetry. ${plural(s.left, "report")} left this month.</div>`;
-  return h + `</section>`;
+  return h + `</details>`;
 }
 function coReport(rep, s, a){
   const c = n => a.corners[n - 1];
@@ -3009,6 +3020,9 @@ function bindCoach(root){
       loadCoach();
     }
   });
+  root.addEventListener("toggle", e => {               // doesn't bubble, so caught on the way down
+    if (e.target.id === "coadv") try { localStorage.setItem("teamdash.coadvice", e.target.open ? "1" : "0"); } catch (err) {}
+  }, true);
   root.addEventListener("change", e => {
     const t = e.target;
     if (t.id === "cotrack") { const g = coView.options[Number(t.value)], s = coView.sel; coPick({track: g.track_path, car: g.car_path, driver: g.drivers.some(d => d.name === s.driver) ? s.driver : null, ref: null}); }
@@ -3023,7 +3037,7 @@ function bindCoach(root){
     const x = (e.clientX - b.left) / b.width * W, i = clamp(Math.round((x - l) / (W - l - r) * (t.d.length - 1)), 0, t.d.length - 1);
     const cx = svg.querySelector(".cx"), px = l + i / (t.d.length - 1) * (W - l - r);
     cx.setAttribute("x1", px); cx.setAttribute("x2", px); cx.setAttribute("visibility", "visible");
-    root.querySelector(`[data-read="${n}"]`).textContent = `At ${t.d[i]} m: you ${f1(t.mine[i], 0)} km/h, the other ${f1(t.ref[i], 0)} km/h`;
+    root.querySelector(`[data-read="${n}"]`).innerHTML = `At ${t.d[i]} m` + ["mine", "ref"].map(w => `<div><span class="dot" style="background:var(--d${w === "mine" ? 1 : 2})"></span>${w === "mine" ? "You" : "Other"}: ${f1(t[w][i], 0)} km/h, throttle ${f1(t.thr[w][i], 0)} %, brake ${f1(t.brk[w][i], 0)} %</div>`).join("");
   });
   root.addEventListener("dragover", e => { if ([...(e.dataTransfer.types || [])].includes("Files")) { e.preventDefault(); root.classList.add("drop"); } });
   root.addEventListener("dragleave", e => { if (e.target === root || !root.contains(e.relatedTarget)) root.classList.remove("drop"); });

@@ -15,7 +15,7 @@ import statistics
 
 from laps import STEP, _corner, _corner_zones, _metres, _reasons, brake_zones
 
-COACH_V = 2                    # bump when analyze() changes (part of its cache key)
+COACH_V = 3                    # bump when analyze() changes (part of its cache key)
 TYPICAL = 5                    # a driver's typical lap: from this many of their fastest
 POOL = 30                      # at most this many laps for the best corners and the spread
 NEAR = 1.03                    # laps slower than this times the best aren't at pace (traffic, rain, warming up)
@@ -299,7 +299,7 @@ def analyze(mine, ref=None, kind="driver", fuel=None):
                "grade": _grade(spread, (0.3, 0.6, 1.0, 1.5)) if len(M) >= 4 else None,
                "cost": round(statistics.median(times_m) - times_m[0], 2)}]
     traces = {}
-    line = lambda cs, i: round(statistics.median(c["v"][i] for c in cs), 1)
+    line = lambda cs, i, k="v": round(statistics.median(c[k][i] for c in cs), 1)
     for c in corners:
         if c["n"] in worst:
             w0, w1 = bounds[c["n"] - 1], min(bounds[c["n"]], n)
@@ -309,7 +309,8 @@ def analyze(mine, ref=None, kind="driver", fuel=None):
                 other = [min(zip(M, times_m), key=lambda x: _through(x[0], x[1], w0, bounds[k + 1], zones[k], n, w1)["time"])[0]]
             ix = range(w0, w1, 2)
             traces[c["n"]] = {"d": [round(i * STEP) for i in ix], "mine": [line(M[:nm], i) for i in ix],
-                              "ref": [line(other, i) for i in ix]}
+                              "ref": [line(other, i) for i in ix],
+                              **{k: {"mine": [line(M[:nm], i, k) for i in ix], "ref": [line(other, i, k) for i in ix]} for k in ("thr", "brk")}}
     lit = lambda ls: [fuel[x["id"]] for x in ls if fuel and fuel.get(x.get("id")) is not None]
     fm, fr = lit(mine[:nm]), lit(ref[:nr]) if ref else []
     known = lambda f, k: round(statistics.mean(f), 1) if len(f) == k else None       # only when known for all of them
