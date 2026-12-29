@@ -13,12 +13,13 @@ from __future__ import annotations
 import math
 import statistics
 
-from laps import STEP, _corner, _corner_zones, _reasons, brake_zones
+from laps import STEP, _corner, _corner_zones, _metres, _reasons, brake_zones
 
-COACH_V = 1                    # bump when analyze() changes (part of its ETag and of a report's basis)
+COACH_V = 2                    # bump when analyze() changes (part of its cache key)
 TYPICAL = 5                    # a driver's typical lap: from this many of their fastest
 POOL = 30                      # at most this many laps for the best corners and the spread
 NEAR = 1.03                    # laps slower than this times the best aren't at pace (traffic, rain, warming up)
+MAP_M = 10                     # the small maps: a point of the track's shape every so many metres
 MIN_LOSS = 0.03                # seconds: less isn't worth naming
 GRADES = "ABCDE"
 
@@ -314,6 +315,7 @@ def analyze(mine, ref=None, kind="driver", fuel=None):
     known = lambda f, k: round(statistics.mean(f), 1) if len(f) == k else None       # only when known for all of them
     return {"version": COACH_V, "kind": kind, "len_m": round(length), "corners": corners, "worst": worst, "better": better,
             "main": _main(corners, worst, kind), "grades": grades, "traces": traces,
+            "map": _outline(mine),
             "habits": _habits(M[:nm], R[:nr], zones) if kind != "self" else [],
             "mine": {"driver": lead["driver"], "laps": len(M), "typical_of": nm, "best": times_m[0], "typical": round(lap_s, 3),
                      "ideal": round(min(ideal_m, times_m[0]), 3), "fuel": known(fm, nm), "best_id": lead.get("id")},
@@ -324,6 +326,17 @@ def analyze(mine, ref=None, kind="driver", fuel=None):
                     "ideal": round(min(ideal_r, times_r[0]), 3) if kind == "driver" else None,
                     "fuel": known(fr, nr) if kind == "driver" else None,
                     "best_id": ref[0].get("id") if kind == "driver" else None}}
+
+
+def _outline(laps):
+    """The track's shape for the page's small maps: the fastest lap with GPS, a point every MAP_M m from
+    the line, in metres (x east, y north). None without GPS."""
+    for x in laps:
+        la, lo = x["ch"].get("lat"), x["ch"].get("lon")
+        if la and lo:
+            pts = _metres(la, lo, statistics.fmean(la), statistics.fmean(lo))[::round(MAP_M / STEP)]
+            return {"step": MAP_M, "points": [[round(px, 1), round(py, 1)] for px, py in pts]}
+    return None
 
 
 def _main(corners, worst, kind):

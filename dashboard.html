@@ -285,6 +285,20 @@ details.card[open] summary{margin-bottom:6px}
 .coai .hl{font-size:18px;font-weight:650}
 .coai ol{margin:6px 0 0;padding-left:20px}
 .coai li{margin:6px 0;max-width:46em}
+.comain.wmap{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 20px;align-items:center}
+.comap{display:block;max-width:100%;height:auto;margin:0 auto}
+.comap .trk{fill:none;stroke:var(--text-muted);stroke-width:4;stroke-linejoin:round;stroke-linecap:round;opacity:.55}
+.comap .hot{fill:none;stroke:var(--warn);stroke-width:6;stroke-linejoin:round;stroke-linecap:round}
+.comap .num{cursor:pointer}
+.comap .num circle{fill:var(--surface-1);stroke:var(--border)}
+.comap .num.w circle{stroke:var(--warn);stroke-width:2}
+.comap .num text{font-size:11px;fill:var(--text-secondary);text-anchor:middle}
+.comap .num.w text{fill:var(--text-primary);font-weight:700}
+.coflash{outline:2px solid var(--warn);outline-offset:-2px}
+.comini,.cocs svg.comini{float:right;width:auto;margin:0 0 4px 10px}
+.cocs [data-trace],.cocs .coread{clear:both}
+.coai li::after{content:"";display:block;clear:both}
+@media (max-width:700px){.comain.wmap{grid-template-columns:minmax(0,1fr)}.comain .comap{margin:6px auto 0}}
 .cograde{display:inline-block;min-width:1.6em;text-align:center;font-weight:700;font-size:16px;border:1px solid var(--border);border-radius:6px;padding:1px 4px}
 </style>
 </head>
@@ -2802,15 +2816,58 @@ function coPickHtml(v){
       ${opt("self", "Own best corners", s.ref === "self")}
       ${files.map(g => opt("ghost:" + g.id, `My lap file: ${g.name} · ${lapTime(g.lap_time)}`, s.ref === "ghost:" + g.id)).join("")}</select></label></div>`;
 }
+function coMap(a, W, Hmax, only){
+  // the track from above, north up (the driver's own GPS line). Whole: every corner numbered, the ones that
+  // cost most in orange; only: a thumbnail with just that corner marked
+  const M = a.map;
+  if (!M || M.points.length < 20) return "";
+  const P = M.points, N = P.length, xs = P.map(p => p[0]), ys = P.map(p => p[1]), pad = only ? 6 : 24;
+  const x0 = Math.min(...xs), y1 = Math.max(...ys), w = Math.max(...xs) - x0 || 1, h = y1 - Math.min(...ys) || 1;
+  const k = Math.min((W - 2 * pad) / w, (Hmax - 2 * pad) / h), w1 = Math.round(w * k + 2 * pad), h1 = Math.round(h * k + 2 * pad);
+  const S = P.map(([x, y]) => [pad + (x - x0) * k, pad + (y1 - y) * k]), at = d => clamp(Math.round(d / M.step), 0, N - 1);
+  const line = (i, j) => S.slice(i, j + 1).map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ");
+  const hot = c => {                                  // from the first brake point to the last full throttle, at least 60 m either side
+    const ds = [c.mine.brake_d, c.ref.brake_d, c.mine.full_d, c.ref.full_d].filter(d => d != null);
+    return `<polyline class="hot" points="${line(at(Math.max(c.from_d, Math.min(c.apex_d - 60, ...ds))), at(Math.min(c.to_d, Math.max(c.apex_d + 60, ...ds))))}"/>`;
+  };
+  const label = only ? `Where corner ${only} is on the track` : `Track map with the corners' numbers`;
+  let s = `<svg class="comap${only ? " comini" : ""}" viewBox="0 0 ${w1} ${h1}" width="${w1}" height="${h1}" role="img" aria-label="${label}"><title>${label}</title><polygon class="trk" points="${line(0, N - 1)}"/>`;
+  s += (only ? [only] : a.worst).map(n => hot(a.corners[n - 1])).join("");
+  const [p, q] = [S[0], S[Math.min(3, N - 1)]], dl = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, ux = (q[0] - p[0]) / dl, uy = (q[1] - p[1]) / dl, t = only ? 5 : 8;
+  s += `<line x1="${p[0] - uy * t}" y1="${p[1] + ux * t}" x2="${p[0] + uy * t}" y2="${p[1] - ux * t}" stroke="var(--text-primary)" stroke-width="2"/>`;
+  if (only) return s + `</svg>`;
+  // the way round: an arrowhead just after the line
+  const e = S[at(M.step * 8)], f = S[at(M.step * 6)], el = Math.hypot(e[0] - f[0], e[1] - f[1]) || 1, vx = (e[0] - f[0]) / el, vy = (e[1] - f[1]) / el;
+  s += `<polygon fill="var(--text-primary)" points="${[[7, 0], [-4, 5], [-4, -5]].map(([m, n]) => `${(e[0] + vx * m - vy * n).toFixed(1)},${(e[1] + vy * m + vx * n).toFixed(1)}`).join(" ")}"/>`;
+  // each number beside its corner, where it's clearest of the track and of the numbers before it (the costliest first)
+  const put = [];
+  for (const c of a.corners.slice().sort((x, y) => a.worst.includes(y.n) - a.worst.includes(x.n))) {
+    const o = S[at(c.apex_d)];
+    let best = null;
+    for (const r of [17, 23]) for (let i = 0; i < 16; i++) {
+      const x = o[0] + r * Math.cos(i * Math.PI / 8), y = o[1] + r * Math.sin(i * Math.PI / 8);
+      if (x < 11 || y < 11 || x > w1 - 11 || y > h1 - 11) continue;
+      const track = Math.min(...S.map(z => Math.hypot(z[0] - x, z[1] - y))), others = Math.min(99, ...put.map(z => Math.hypot(z[0] - x, z[1] - y)));
+      const v = Math.min(track, 16) + 2 * Math.min(others, 24) - r / 10;
+      if (!best || v > best[2]) best = [x, y, v];
+    }
+    best = best || [o[0], o[1]];
+    put.push(best);
+    s += `<g class="num${a.worst.includes(c.n) ? " w" : ""}" data-corner="${c.n}" transform="translate(${best[0].toFixed(1)},${best[1].toFixed(1)})"><title>Corner ${c.n}, at ${c.apex_d} m: ${c.loss >= 0 ? f1(c.loss, 2) + " s lost" : f1(-c.loss, 2) + " s gained"}</title><circle r="10"/><text y="4">${c.n}</text></g>`;
+  }
+  return s + `</svg>`;
+}
+const coMini = (a, n) => a.corners[n - 1] ? coMap(a, 92, 76, n) : "";
 function coBody(v, a){
   const m = a.mine, r = a.ref, other = coRefName(a), at = n => `corner ${n} (at ${a.corners[n - 1].apex_d} m)`;
-  let h = `<section class="card comain"><div class="sub">Work on this first</div>`;
+  const map = coMap(a, 300, 260);
+  let h = `<section class="card comain${map ? " wmap" : ""}"><div><div class="sub">Work on this first</div>`;
   if (a.main) {
     const c = a.corners[a.main.corner - 1];
     h += `<div class="big">Corner ${c.n}: ${coText(a.main.text)}</div><div>It costs ${f1(c.loss, 2)} s a lap, at ${c.apex_d} m from the line.</div>`;
   } else h += `<div class="big">No corner stands out.</div><div>The differences with ${esc(other)} are smaller than your own from lap to lap.</div>`;
   h += `<p class="note">From ${m.typical_of < 2 ? "one clean lap" : `your ${m.typical_of} fastest clean laps`}${a.kind === "driver" ? ` and ${esc(other)}'s ${r.typical_of < 2 ? "only one" : r.typical_of + " fastest"}` : ""}${m.typical_of < 3 ? ": drive more clean laps for a surer answer" : ""}.${
-    m.fuel != null && r.fuel != null ? ` Fuel at the start of those laps: you ${f1(m.fuel, 0)} L, ${esc(other)} ${f1(r.fuel, 0)} L; more fuel is slower, and that isn't taken off here.` : a.kind === "self" ? "" : " The fuel in the cars isn't known, and a lighter car is faster."}</p></section>`;
+    m.fuel != null && r.fuel != null ? ` Fuel at the start of those laps: you ${f1(m.fuel, 0)} L, ${esc(other)} ${f1(r.fuel, 0)} L; more fuel is slower, and that isn't taken off here.` : a.kind === "self" ? "" : " The fuel in the cars isn't known, and a lighter car is faster."}</p></div>${map ? `<div>${map}<div class="sub">${a.worst.length ? "Orange: where you lose most. " : ""}Tap a number for that corner.</div></div>` : ""}</section>`;
   h += `<div class="row">${tile("Your best lap", lapTime(m.best), `typically ${lapTime(m.typical)}`)}${tile("Your best corners in one lap", lapTime(m.ideal), `${f1(m.best - m.ideal, 2)} s under your best lap`)}${
     a.kind === "self" ? "" : tile(a.kind === "ghost" ? "Your lap file" : "Their best lap", lapTime(r.best), a.kind === "ghost" ? "one lap" : `typically ${lapTime(r.typical)}`)}</div>`;
   h += `<div id="coai">${coAiHtml(v, a)}</div>`;
@@ -2827,7 +2884,7 @@ function coBody(v, a){
 }
 function coCorner(a, c){
   const unsureHalf = Math.abs(c.entry - c.exit) < 0.03;
-  return `<section class="card"><div class="lost">Corner ${c.n}: ${f1(c.loss, 2)} s</div>
+  return `<section class="card" id="coc${c.n}">${coMini(a, c.n)}<div class="lost">Corner ${c.n}: ${f1(c.loss, 2)} s</div>
     <div class="sub">at ${c.apex_d} m · ${unsureHalf ? "lost on the way in and out" : c.entry > c.exit ? "lost mostly on the way in" : "lost mostly on the way out"}</div>
     ${c.todo.length ? `<ul>${c.todo.slice(0, 3).map(t => `<li>${coText(t[0].toUpperCase() + t.slice(1))}</li>`).join("")}</ul>` : `<div class="sub" style="margin-top:6px">Braking, speed and throttle are about the same: look at the line in Compare laps.</div>`}
     ${coTrace(a.traces[c.n], c)}</section>`;
@@ -2848,7 +2905,7 @@ function coTrace(t, c){
 function coTable(a){
   const o = document.getElementById("cotab"), v = (x, y, d = 0) => `${f1(x, d)}<span class="muted"> / ${f1(y, d)}</span>`;
   return `<details class="card" id="cotab"${o && o.open ? " open" : ""}><summary>Every corner (${a.corners.length})</summary><div class="tw"><table class="ov tight"><tr><th class="l">Corner</th><th>Time (s)</th><th class="np">Way in</th><th class="np">Way out</th><th>Slowest</th><th class="np">Brake from</th><th class="nm">Hardest brake</th><th class="nm">Full throttle from</th></tr>
-    ${a.corners.map(c => `<tr><td class="l"><b>${c.n}</b><div class="sub">at ${c.apex_d} m</div></td><td>${coPct(c.loss)}<div class="sub">${c.sure ? c.loss > 0 ? "lost" : "gained" : "not certain"}</div></td><td class="np">${coPct(c.entry)}</td><td class="np">${coPct(c.exit)}</td>
+    ${a.corners.map(c => `<tr data-row="${c.n}"><td class="l"><b>${c.n}</b><div class="sub">at ${c.apex_d} m</div></td><td>${coPct(c.loss)}<div class="sub">${c.sure ? c.loss > 0 ? "lost" : "gained" : "not certain"}</div></td><td class="np">${coPct(c.entry)}</td><td class="np">${coPct(c.exit)}</td>
       <td>${v(c.mine.apex_v, c.ref.apex_v)}</td><td class="np">${v(c.mine.brake_d, c.ref.brake_d)}</td><td class="nm">${v(c.mine.peak, c.ref.peak)}</td><td class="nm">${v(c.mine.full_d, c.ref.full_d)}</td></tr>`).join("")}</table></div>
     <p class="note">You / the other. Speeds in km/h, places in metres from the line. "Not certain": the difference is smaller than your own from lap to lap. The corners are the places where someone brakes, numbered from the line: not the track's official numbers.</p></details>`;
 }
@@ -2871,7 +2928,7 @@ function coAiHtml(v, a){
 function coReport(rep, s, a){
   const c = n => a.corners[n - 1];
   return `${s.current ? "" : `<div class="sub">Written before your latest laps.</div>`}<p class="hl">${coText(rep.headline)}</p><p>${coText(rep.summary)}</p>
-    ${rep.corners.length ? `<ul>${rep.corners.map(k => `<li><b>Corner ${k.corner}</b>${s.current && c(k.corner) ? ` <span class="muted">at ${c(k.corner).apex_d} m</span>` : ""}: ${coText(k.what)} <b>${coText(k.do)}</b></li>`).join("")}</ul>` : ""}
+    ${rep.corners.length ? `<ul>${rep.corners.map(k => `<li>${s.current ? coMini(a, k.corner) : ""}<b>Corner ${k.corner}</b>${s.current && c(k.corner) ? ` <span class="muted">at ${c(k.corner).apex_d} m</span>` : ""}: ${coText(k.what)} <b>${coText(k.do)}</b></li>`).join("")}</ul>` : ""}
     ${rep.strengths ? `<p>${esc(rep.strengths)}</p>` : ""}
     ${rep.plan.length ? `<div class="h3" style="margin-top:10px">Next practice</div><ol>${rep.plan.map(p => `<li>${coText(p.step)} <span class="muted">${coText(p.check)}</span></li>`).join("")}</ol>` : ""}
     ${(rep.unchecked || []).length ? `<p class="err">Not measured by the hub, so don't rely on it: ${esc(rep.unchecked.join(", "))}.</p>` : ""}
@@ -2932,6 +2989,15 @@ function bindCoach(root){
     const t = e.target, go = t.closest("[data-go]");
     if (go) { location.hash = "#" + go.dataset.go; return; }
     if (t.closest("#cowrite")) return coWrite();
+    const num = t.closest(".comap [data-corner]");
+    if (num) {                                       // to its card, else its row in Every corner
+      const n = num.dataset.corner, all = document.getElementById("cotab");
+      let to = document.getElementById("coc" + n);
+      if (!to) { all.open = true; to = all.querySelector(`[data-row="${n}"]`); }
+      to.scrollIntoView({behavior: "smooth", block: "center"});
+      to.classList.add("coflash"); setTimeout(() => to.classList.remove("coflash"), 2000);
+      return;
+    }
     const g = t.closest("[data-ghost]");
     if (g) { coPick({ref: "ghost:" + g.dataset.ghost}); window.scrollTo({top: 0, behavior: "smooth"}); return; }
     const del = t.closest("[data-ghostdel]");

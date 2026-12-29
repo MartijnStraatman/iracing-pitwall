@@ -2,6 +2,7 @@
 advice (advisor.py, the real SDK against a stand-in for Anthropic's API) and the endpoints."""
 import copy
 import json
+import math
 import os
 import random
 import sys
@@ -119,6 +120,22 @@ class Analysis(unittest.TestCase):
         a = coach.analyze(self.jim[:1], self.bas[:1])
         self.assertEqual(a["worst"][0], 1)
         self.assertIsNone(a["grades"][2]["grade"])
+
+    def test_the_map(self):
+        # make_lap drives a circle; a point every 10 m, so a corner's place is points[apex_d / step]
+        mine = drive("Jim", True)
+        a = coach.analyze(mine, drive("Bas", False))
+        m, r = a["map"], a["len_m"] / (2 * math.pi)
+        self.assertEqual((m["step"], len(m["points"])), (10, math.ceil(len(mine[0]["ch"]["t"]) / 5)))
+        for x, y in m["points"]:
+            self.assertAlmostEqual(math.hypot(x, y), r, delta=r * 0.02)
+        for p, q in zip(m["points"], m["points"][1:]):
+            self.assertAlmostEqual(math.dist(p, q), 10, delta=0.5)
+        self.assertNotIn("points", json.dumps(advisor.facts(a)))              # not for Claude
+        for x in mine:                                                       # laps without GPS: no map, the rest the same
+            del x["ch"]["lat"], x["ch"]["lon"]
+        b = coach.analyze(mine, drive("Bas", False))
+        self.assertEqual((b["map"], b["corners"]), (None, a["corners"]))
 
     def test_nothing_to_compare(self):
         for args in (([], self.bas), (self.jim, []), (self.jim, None)):
