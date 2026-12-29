@@ -96,6 +96,8 @@ class Hub:
         self.reports = Reports(data_dir)   # what Claude wrote for the Coach page (advisor.py)
         self.coached = {}                  # the Coach page's latest analyses (coach_view)
         self.agent_version = agent_version()
+        self.plan_nums = {}         # what the stint plans calculate with, until a lap or the plan changes
+        self.followed = {}          # car key -> the stint plan followed in its race (follow)
         self.wet_sent = {}          # track entry -> the wet factor last sent (wet_factor)
 
     # ---- persistence -------------------------------------------------------
@@ -178,6 +180,8 @@ class Hub:
             if extra is not None and extra not in shown:
                 shown.append(extra)
             views = [c.view(now) for c in shown]
+            for c, v in zip(shown, views):
+                v["stint_plan"] = self.follow(c, {**v["stats"], "laps": v["laps"]}, v["plan"], now)
             for v in views:
                 sub, num, _ = v["key"].split("_")
                 fs = self.field.get(f"{sub}_{num}")
@@ -418,17 +422,82 @@ class Hub:
         p = self.plans.get(pid)
         if p is None:
             return None
-        doc, cat = p["doc"], self.fuel.catalog
+        doc, now = p["doc"], time.time()
         with self.lock:
-            def same(m):
-                return (self._track_key(m.get("track"), m.get("track_path")) == doc["track"]
-                        and cat.car_key(m.get("car_path") or m.get("car_name") or "") == doc["car"])
-            nums = planner.numbers(list(self.cars.values()), same)
-            model = self.fuel.doc["models"].get(doc["car"]) or {}
-            nums = planner.fill_in(doc, nums, parse_fpl((self.fuel.doc["tracks"].get(doc["track"]) or {}).get(doc["car"])),
-                                   parse_fpl(model.get("usable_l") or model.get("tank_l")),
-                                   self.fuel.doc["defaults"].get("formation_fuel_laps"), self.settings.get("pit_loss_s", 55.0))
-        return {**p, "numbers": nums, **{c: planner.schedule(doc, nums, c) for c in planner.CONDITIONS}}
+            # while its race runs, the page keeps the plan as it was made; the Car page has what's left of it
+            race = next((c for c in self._shown(now) if self._plan_for(c, now) == pid and c.freshness(now)["state"] != "ended"), None)
+            nums = self._plan_numbers(pid, p["version"], doc, race)
+            last = self.followed.get(race.key) if race is not None and doc["live"] else None
+        live = {"car": race.key, "at": {c: last["at"] for c in planner.CONDITIONS} if last else None} if race is not None else None
+        return {**p, "numbers": nums, "race": live, **{c: planner.schedule(doc, nums, c) for c in planner.CONDITIONS}}
+
+    def _plan_same(self, doc, m):
+        """Is a session (its meta) at the plan's track, in its car."""
+        return (self._track_key(m.get("track"), m.get("track_path")) == doc["track"]
+                and self.fuel.catalog.car_key(m.get("car_path") or m.get("car_name") or "") == doc["car"])
+
+    def _plan_numbers(self, pid, version, doc, without=None):
+        """The numbers a plan is worked out with (the lock held); without: leave this car's laps out,
+        unless there'd be no lap time or fuel per lap for someone then (nobody practised here)."""
+        cars = [c for c in self.cars.values() if c is not without]
+        sig = (version, self.fuel.version, tuple((c.key, len(c.laps), len(c.stops), c.meta.get("track_path")) for c in cars))
+        kept = self.plan_nums.get((pid, without is None))
+        if kept and kept[0] == sig:
+            return kept[1]
+        nums = planner.numbers(cars, lambda m: self._plan_same(doc, m))
+        model = self.fuel.doc["models"].get(doc["car"]) or {}
+        nums = planner.fill_in(doc, nums, parse_fpl((self.fuel.doc["tracks"].get(doc["track"]) or {}).get(doc["car"])),
+                               parse_fpl(model.get("usable_l") or model.get("tank_l")),
+                               self.fuel.doc["defaults"].get("formation_fuel_laps"), self.settings.get("pit_loss_s", 55.0))
+        if without is not None and any(x["dry"][k]["v"] is None for x in nums["drivers"].values() for k in ("lap", "fpl")):
+            nums = self._plan_numbers(pid, version, doc)
+            sig = None                                   # not kept: it changes with every lap of the race
+        if len(self.plan_nums) > 2 * planner.MAX_PLANS:
+            self.plan_nums.clear()
+        self.plan_nums[pid, without is None] = (sig, nums)
+        return nums
+
+    def _plan_for(self, c, now):
+        """The id of the plan made for this car's race: at its track, in its car, about now. None: none."""
+        if not str(c.meta.get("session_type") or "").lower().startswith("race") or now - c.updated > planner.LIVE_AROUND:
+            return None
+        return next((pid for pid, p in self.plans.around(now) if self._plan_same(p["doc"], c.meta)), None)
+
+    def follow(self, c, st, fuel_plan, now):
+        """The stint plan in this car's race (the lock held): None without one or once it's over; {"live":
+        False} when nobody switched it on; else what's left of it (planner.follow). While the car is in
+        the pits it stays as it came in."""
+        pid = self._plan_for(c, now)
+        p = self.plans.get(pid) if pid and c.freshness(now)["state"] != "ended" else None
+        if p is None:
+            self.followed.pop(c.key, None)
+            return None
+        doc = p["doc"]
+        head = {"id": pid, "name": doc["name"], "live": doc["live"]}
+        if not doc["live"]:
+            self.followed.pop(c.key, None)
+            return head
+        last = self.followed.get(c.key)
+        if last and last["key"] != (pid, p["version"]):
+            last = {**last, "prefer": {}}
+        in_pits = any(x.get("t_out") is None for x in c.stops)
+        if not in_pits and (c.race or {}).get("our_prog") is None and ((c.race or {}).get("state") or 0) >= 4:
+            in_pits = bool(c.stops)                      # out of the world for a moment (a swap): still the same stop
+            if not in_pits:
+                return {**head, **(last["view"] if last else {})}
+        if in_pits:
+            return {**head, **last["view"], "in_pits": True} if last else {**head, "in_pits": True}
+        cond = "wet" if planner.on_wets(c) else "dry"
+        before = planner.schedule(doc, self._plan_numbers(pid, p["version"], doc, c), cond)
+        order = [s["driver"] for s in before.get("stints") or []]
+        view = planner.follow(doc, self._plan_numbers(pid, p["version"], doc), order, c, st, fuel_plan, last and last["prefer"])
+        if view is None or "missing" in view:
+            return {**head, **(view or {})}
+        planned = (before.get("stints") or [])[view["at"]:view["at"] + 1]
+        view["planned_last"] = planned[0]["last"] if planned else None
+        self.followed[c.key] = {"key": (pid, p["version"]), "view": view, "at": view["at"],
+                                "prefer": {s["n"] - 1: s["driver"] for s in view["stints"][1:]}}
+        return {**head, **view}
 
     def set_fuel(self, doc, base=None):
         with self.lock:
@@ -863,7 +932,7 @@ def make_handler(teams: Teams):
             if path == "/api/plans":                # Stint plan: every plan, and the drivers to pick from
                 return self._json(200, {"plans": hub.plans.list(), "names": hub.plan_names()})
             if path.startswith("/api/plans/"):
-                view = hub.plan_view(path[len("/api/plans/"):])
+                view = self._plan_json(who, path[len("/api/plans/"):])
                 return self._json(200, view) if view else self._send(404, '{"error": "no such plan"}')
             if path == "/api/ibt":                  # Compare laps: the telemetry files in the bucket
                 bucket = teams.bucket is not None
@@ -898,6 +967,19 @@ def make_handler(teams: Teams):
                 return self._coach_post(path)
             if path == "/api/plans":
                 return self._plan_save(None)
+            if path.startswith("/api/plans/") and path.endswith("/live"):       # follow it in the race: {on}
+                who = self._who(write=True)
+                args = self._args() if who else None
+                if args is None:
+                    return
+                pid = path[len("/api/plans/"):-len("/live")]
+                if not isinstance(args.get("on"), bool):
+                    return self._json(400, {"error": "on: true or false"})
+                try:
+                    who.hub.plans.set_live(pid, args["on"], who.user["name"] if who.user else None)
+                except KeyError as e:
+                    return self._json(404, {"error": e.args[0]})
+                return self._json(200, self._plan_json(who, pid))
             if path in ("/api/push", "/api/laps"):
                 who = self._who(write=True)
                 if who is None:
@@ -965,7 +1047,19 @@ def make_handler(teams: Teams):
                 return self._json(507, {"error": str(e)})
             except ValueError as e:
                 return self._json(400, {"error": str(e)})
-            return self._json(200, who.hub.plan_view(pid))
+            return self._json(200, self._plan_json(who, pid))
+
+        def _plan_json(self, who, pid):
+            """The plan's view, with who gets the message before their stint (`told`: the plan's drivers who
+            asked for it and can be reached)."""
+            view = who.hub.plan_view(pid)
+            if view and who.team:
+                note = teams.notifier
+                asked = [s["iracing"] or s["name"] for s in acc.subscribers(who.team["id"], "next_driver")
+                         if note and (("email" in s["channels"] and s["email"] and note.mailer)
+                                      or ("push" in s["channels"] and note.pusher and acc.push_subs(s["user"])))]
+                view["told"] = [d["name"] for d in view["doc"]["drivers"] if any(planner.same_name(d["name"], a) for a in asked)]
+            return view
 
         def _coach(self, who, q):
             """(what the Coach page shows, what Claude would write from or None). An agent key has no

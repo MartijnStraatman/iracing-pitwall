@@ -20,7 +20,7 @@ Never post the team key anywhere public.
 - [ ] Tailscale installed, signed in, the hub's invite accepted ([k8s/README.md](k8s/README.md), *Let your teammates in*).
 - [ ] `https://teamdash-hub.<tailnet>.ts.net/api/health` opens in your browser and says `{"ok": true}`.
 - [ ] Optional: your name in the menu → *Notifications*: tick what you want (e.g. *Someone
-      gets in the car* and *Drive report*), enter your iRacing name, turn push on for your phone
+      gets in the car*, *You drive next* and *Drive report*), enter your iRacing name, turn push on for your phone
       (iPhone: Share → *Add to Home Screen* first, then from the Home Screen) and send a test.
 - [ ] [uv](https://docs.astral.sh/uv/) installed, this repo cloned, `uv sync` done in its folder.
 - [ ] In that folder, once: `powershell -ExecutionPolicy Bypass -File .\start-agent.ps1 -Shortcut`
@@ -32,7 +32,9 @@ Never post the team key anywhere public.
 Join a team practice session together, everyone with the agent running.
 
 - [ ] Stint plan: make the race's plan (track, start, length, who can drive when) and agree on it. Look again
-      after the practice: by then its lap times and fuel per lap come from your own laps.
+      after the practice: by then its lap times and fuel per lap come from your own laps. To have the *Car*
+      page show who's next during the race, turn on *Follow in the race*; under it you see who gets a message
+      before their stint.
 - [ ] Start the agent (the shortcut pulls first). Its window says `you are DRIVING ...` on the driver's PC
       and `you are crew ...` on the others. No line starting with `!! this agent`.
 - [ ] Car page: a chip per PC, "· driving" for the driver and "· watching" for the others;

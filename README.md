@@ -185,7 +185,8 @@ do when something breaks) is in [`RACE_DAY.md`](RACE_DAY.md).
      owner the link. Every team sees only its own sessions, laps, fuel data and agents.
    - **Notifications**: under *Notifications* on the same page, tick what you want to hear
      about, by email and/or push: a session starts, someone gets in the car, a pit stop is done,
-     box this lap, the driving PC goes quiet, an incident, close to the incident limit (a
+     *You drive next* (about 15 minutes before your stint, when the team follows a stint plan), box this lap,
+     the driving PC goes quiet, an incident, close to the incident limit (a
      penalty or the limit one contact away, or reached), a drive report when a driver gets out,
      a session report at the end. Enter your email address, and your name as it shows in iRacing (then
      you aren't told when you get in the car yourself). *Turn on notifications on this device*
@@ -309,7 +310,14 @@ picture (one that saw the green flag); when that PC goes quiet, it switches to a
   many stints in a row or too few laps (limits you set). *One stop fewer* is the fuel per lap that would
   save a stop when everyone keeps to it all race. *Dry* and *Wet* are two plans; without wet laps at the
   track, the wet one estimates from the dry (laps 17 % slower, 5 % less fuel). The whole team sees and
-  edits the same plans. During the race the *Car* page counts: the plan doesn't follow the race yet.
+  edits the same plans.
+  *Follow in the race* is a switch, off until someone turns it on (on the plan or on the *Car* page). On, in
+  a race at the plan's track and in its car, from 3 hours before the plan's start to 3 hours after its end,
+  the *Car* page shows who's next, after which lap and in how many minutes, and the stints after that,
+  worked out all the time from the car's fuel, the pace and the time left. The box lap on the *Car* page
+  always wins. If a driver stays in at an extra stop (damage, a caution), the one whose turn it was is still
+  next. About 15 minutes before a swap the next driver gets a message, if they ticked *You drive next*; if
+  the plan changes after that, both drivers hear it.
 - **Driver stats** (every 10 s): every team race on the hub (or every session, practice
   included): a card per driver (laps, races, time driven, stints, team's fastest lap,
   incidents), each driver's best and average lap per track side by side with the gaps and
@@ -493,7 +501,7 @@ on the code with Claude Code.
 | `iracing_catalog.json`, `make_catalog.py` | iRacing's cars and tracks for the picklists, and the script that makes it |
 | `fieldreport.py` | on the hub: the report's numbers |
 | `board.py` | on the hub: the leaderboard (*Trackmap*) and track outlines |
-| `planner.py` | on the hub: the stint plans made before a race |
+| `planner.py` | on the hub: the stint plans, before a race and followed during it |
 | `laps.py` | on the hub: laps from telemetry files, and comparing two |
 | `coach.py` | on the hub: the Coach page's numbers |
 | `advisor.py` | on the hub: has Claude write the Coach page's advice, and checks its numbers |

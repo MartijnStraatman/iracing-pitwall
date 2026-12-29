@@ -5,6 +5,7 @@ A plan (PlanStore, <data>/plans.json) holds what people chose; everything they l
 is filled in each time it's shown, so a practice session after the plan was made still improves it:
   numbers()   each driver's lap time and fuel per lap at the track, from the team's own laps
   schedule()  the stints: as few stops as the fuel allows, the driving time shared out fairly
+  follow()    during the race, for a plan with `live` on: what's left of it from where the car is now
 Times are the hub's epoch seconds; fuel follows teamcore's plan: `reserve` laps left at each stop,
 `margin` laps more in the last fill, every other stop fills the tank."""
 from __future__ import annotations
@@ -26,6 +27,7 @@ SAME_PACE = 1.07          # a lap from an agent that didn't say wet or dry count
 SKIP_PCT = 15.0           # saving more than this to skip a stop isn't worth mentioning
 MAX_PLANS, MAX_DRIVERS, MAX_STINTS = 50, 12, 120
 CONDITIONS = ("dry", "wet")
+LIVE_AROUND = 3 * 3600.0  # a race this long before a plan's start or after its end can still be that plan's
 
 
 # ---- what the team's own laps say ------------------------------------------------------------
@@ -98,10 +100,11 @@ def fill_in(doc, nums, fuel_data=None, tank=None, formation=None, pit_loss=55.0)
 
 
 # ---- the stints ------------------------------------------------------------------------------
-def schedule(doc, nums, cond="dry"):
+def schedule(doc, nums, cond="dry", now=None):
     """The race stint by stint. nums: fill_in's. What the plan sets for a stint (its driver, its laps)
     stays, the rest is worked out. The race ends at our first crossing after the clock runs out, as the
-    agent counts it for the leader; `margin` covers a lap more."""
+    agent counts it for the leader; `margin` covers a lap more. now: the race so far (follow()); the
+    first stint is then the rest of the one being driven."""
     base = {k: v["v"] for k, v in nums["base"].items()}
     tank, full_loss, reserve, margin = base["tank"], base["pit_loss"], doc["reserve"], doc["margin"]
     names = [d["name"] for d in doc["drivers"]]
@@ -114,8 +117,15 @@ def schedule(doc, nums, cond="dry"):
     if missing:
         return {"missing": missing}
     length, start, given = doc["minutes"] * 60.0, doc["start"], doc["stints"][cond]
+    if now:
+        length, start, given = now["length"], now["start"], now["pins"]
+    number, before = (now["number"], now["before"]) if now else (0, [])
     avail = {d["name"]: (d["from"], d["to"]) for d in doc["drivers"]}
-    pins = [{"driver": g["driver"] if g["driver"] in lap else None, "laps": g["laps"]} for g in given]
+    pins = [{"driver": g["driver"] if g["driver"] in lap else None, "laps": g["laps"],
+             "prefer": [n for n in g.get("prefer") or () if n in lap]} for g in given]
+    if now:
+        pins[0]["driver"] = now["driver"]                # also someone who isn't in the plan
+        avail.setdefault(now["driver"], (None, None))
 
     def tank_laps(n, first):                             # laps on a full tank with the reserve left
         return max(1, math.floor((tank - (base["formation"] * fpl[n] if first else 0.0)) / fpl[n] - reserve + 1e-9))
@@ -130,12 +140,16 @@ def schedule(doc, nums, cond="dry"):
     def run(even):
         """even: how many stints to spread the laps over (None: as long as the tank lasts)."""
         t, done, out, issues, spent = 0.0, 0, [], [], {n: 0.0 for n in names}      # t: with a full tank's stop
+        if now:
+            t, done = now["t"], now["lap"]
+            spent.update({n: 0.0 for n in (now["driver"],)}, **now["spent"])
         ahead = {n: sum(1 for p in pins[1:] if p["driver"] == n) for n in names}
         for i in range(MAX_STINTS):
-            pin = pins[i] if i < len(pins) else {"driver": None, "laps": None}
+            pin = pins[i] if i < len(pins) else {"driver": None, "laps": None, "prefer": []}
             if i and pin["driver"]:
                 ahead[pin["driver"]] -= 1
-            last = [s["driver"] for s in out]
+            last = before + [s["driver"] for s in out]
+            here = now if now and i == 0 else None       # the stint being driven: from the car, not the plan
 
             def rank(n):
                 k = min(tank_laps(n, i == 0), max(1, math.ceil((length - t) / lap[n])))
@@ -146,44 +160,52 @@ def schedule(doc, nums, cond="dry"):
                 b = avail[n][1]
                 return (away(n, t, t + k * lap[n]) > 60, over, round(spent[n] + ahead[n] * tank_laps(n, False) * lap[n], -2),
                         b if b is not None else math.inf, bool(last) and last[-1] == n, names.index(n))
-            who = pin["driver"] or min(names, key=rank)
-            most, left = tank_laps(who, i == 0), max(1, math.ceil((length - t) / lap[who] - 1e-9))
+            who = pin["driver"] or next((n for n in pin["prefer"] if not any(rank(n)[:2])), None) or min(names, key=rank)
+            la, fu = (here["lap_s"], here["fpl"]) if here else (lap[who], fpl[who])
+            most, left = here["most"] if here else tank_laps(who, i == 0), max(1, math.ceil((length - t) / la - 1e-9))
+            if here and here["left"]:                    # the car's own fuel plan: it can finish on this tank ...
+                most = left = here["left"]
+            elif here and here["left"] == 0:             # ... or it can't
+                left = max(left, most + 1)
             want = most
             if even and i < even:                        # what's left, over the stints left
                 rest = pins[i + 1:even]
                 fixed = sum(p["laps"] or 0 for p in rest)
                 free = even - i - sum(1 for p in rest if p["laps"])
                 stops = (even - 1 - i) * full_loss
-                want = min(most, max(1, math.ceil(((length - t - stops) / lap[who] - fixed) / free)))
+                driven = here["driven"] if here else 0
+                want = min(most, max(1, math.ceil(((length - t - stops) / la - fixed + driven) / free) - driven))
             k = min(pin["laps"] or want, left)
+            if here:
+                k = min(k, most)
             if out:                                      # the fill before: the last one only to the flag and the margin,
                 a, add = out[-1], None                   # which is a shorter stop (and maybe a lap more)
                 if k >= left:
                     n = left
                     while n <= max(most, k) and add is None:
-                        fill = min(tank - a["left"], max(0.0, (n + margin) * fpl[who] - a["left"]))
+                        fill = min(tank - a["left"], max(0.0, (n + margin) * fu - a["left"]))
                         t2 = a["t1"] + loss(fill)
-                        need = max(1, math.ceil((length - t2) / lap[who] - 1e-9))
+                        need = max(1, math.ceil((length - t2) / la - 1e-9))
                         if need <= n:
                             t, k, left, add = t2, need, need, fill
                         n = max(need, n + 1)
                 add = tank - a["left"] if add is None else add
                 a["add"], a["stop_s"] = round(add, 1), round(loss(add), 0)
-            t1, used = t + k * lap[who], (base["formation"] if i == 0 else 0.0) * fpl[who] + k * fpl[who]
+            t1, used = t + k * la, (base["formation"] if i == 0 and not now else 0.0) * fu + k * fu
             final = k >= left
             s = {"driver": who, "driver_set": bool(pin["driver"]), "laps_set": pin["laps"] is not None, "laps": k, "most": most,
                  "first": done + 1, "last": done + k, "t0": round(t, 1), "t1": round(t1, 1), "used": round(used, 1), "add": None}
             if k > most:
-                issues.append({"stint": i, "text": f"Stint {i + 1}: {k} laps don't fit in the tank, {most} do."})
+                issues.append({"stint": i, "text": f"Stint {number + i + 1}: {k} laps don't fit in the tank, {most} do."})
             gone = away(who, t, t1)
             if gone > 60:
-                issues.append({"stint": i, "text": f"Stint {i + 1}: {who} isn't available for {round(gone / 60)} of its {round((t1 - t) / 60)} minutes."})
+                issues.append({"stint": i, "text": f"Stint {number + i + 1}: {who} isn't available for {round(gone / 60)} of its {round((t1 - t) / 60)} minutes."})
             out.append(s)
             spent[who] += t1 - t
             done += k
             if final:
                 break
-            s["left"] = max(0.0, tank - used)
+            s["left"] = max(0.0, (here["fuel"] if here else tank) - used)
             t = t1 + loss(tank - s["left"])
         else:
             issues.append({"stint": None, "text": f"More than {MAX_STINTS} stints: check the numbers."})
@@ -195,15 +217,16 @@ def schedule(doc, nums, cond="dry"):
         if len(even) <= len(out):
             out, issues, spent = even, i2, s2
     if doc["max_row"]:
-        row = 0
-        for i, s in enumerate(out):
-            row = row + 1 if i and out[i - 1]["driver"] == s["driver"] else 1
-            if row > doc["max_row"]:
-                issues.append({"stint": i, "text": f"Stint {i + 1}: {s['driver']} drives {row} stints in a row, the most is {doc['max_row']}."})
+        row, was = 0, None
+        for i, who in enumerate(before + [s["driver"] for s in out], -len(before)):
+            row, was = row + 1 if who == was else 1, who
+            if i >= 0 and row > doc["max_row"]:
+                s = out[i]
+                issues.append({"stint": i, "text": f"Stint {number + i + 1}: {s['driver']} drives {row} stints in a row, the most is {doc['max_row']}."})
     drivers = []
     for n in names:
-        laps = sum(s["laps"] for s in out if s["driver"] == n)
-        drivers.append({"name": n, "laps": laps, "stints": sum(1 for s in out if s["driver"] == n), "time_s": round(spent[n], 0)})
+        laps = sum(s["laps"] for s in out if s["driver"] == n) + (now["laps"].get(n, 0) if now else 0)
+        drivers.append({"name": n, "laps": laps, "stints": sum(1 for s in out if s["driver"] == n) + before.count(n), "time_s": round(spent[n], 0)})
         if doc["min_laps"] and laps < doc["min_laps"]:
             issues.append({"stint": None, "text": f"{n} drives {laps} laps, the least is {doc['min_laps']}."})
         elif not laps:
@@ -213,7 +236,7 @@ def schedule(doc, nums, cond="dry"):
             s["left"] = round(s["left"], 1)
         s["from"], s["to"] = round(start + s.pop("t0")), round(start + s.pop("t1"))
     return {"stints": out, "drivers": drivers, "issues": issues, "laps": out[-1]["last"], "stops": len(out) - 1,
-            "finish": out[-1]["to"], "skip": _skip(out, lap, fpl, base, reserve, length, loss)}
+            "finish": out[-1]["to"], "skip": None if now else _skip(out, lap, fpl, base, reserve, length, loss)}
 
 
 def _skip(out, lap, fpl, base, reserve, length, loss):
@@ -232,6 +255,106 @@ def _skip(out, lap, fpl, base, reserve, length, loss):
     while need > now * (1 - SKIP_PCT / 100) and reach(need) < laps:
         need = round(need - 0.01, 2)
     return {"stops": n - 1, "fpl": need, "now": round(now, 2), "pct": round(100 * (now - need) / now, 1)} if reach(need) >= laps else None
+
+
+# ---- during the race ---------------------------------------------------------------------------
+def on_wets(car):
+    r = car.race or {}
+    return bool(r.get("declared_wet")) and (r.get("compound") or 0) >= 1
+
+
+def place(stops, order):
+    """Which stint of the plan (`order`: its drivers) the car is in after these stops. One stop, one stint
+    further, but a driver who stays in where the plan has a swap (damage, a splash, a caution) keeps their
+    place: the driver whose turn it was is still next."""
+    at = 0
+    for x in stops:
+        nxt = order[at + 1] if at + 1 < len(order) else None
+        if x.get("driver_out") and not x.get("swap") and nxt and not same_name(nxt, x["driver_out"]):
+            continue
+        at += 1
+    return at
+
+
+def follow(doc, nums, order, car, st, fuel_plan, prefer=None):
+    """What's left of the plan from where the car is: the stint being driven (its end is the Car page's box
+    lap, `fuel_plan` = TeamCar.plan(), or earlier when the plan says so) and the ones after it. order: the
+    drivers as the plan had them before the race; prefer: {stint: driver} picked the last time, so an
+    automatic choice doesn't change every lap. None before there's anything to go by."""
+    r, cond = car.race or {}, "wet" if on_wets(car) else "dry"
+    names = {d["name"].casefold(): d["name"] for d in doc["drivers"]}
+    plan_name = lambda n: names.get(" ".join(str(n or "").split()).casefold(), n)
+    driver, stops = plan_name(car.meta.get("current_driver")), car.stint_stops()
+    if not driver or not names:
+        return {"missing": ["Add at least one driver."]} if not names else None
+    idx, at = len(stops), place(stops, order)
+    racing = (r.get("state") or 0) >= 4
+    prog = max(0.0, r.get("our_prog") or 0.0) if racing else 0.0
+    lap, since = int(prog), 0
+    if stops:
+        p = stops[-1].get("progress_out")
+        since = min(lap, round(p) if p is not None else stops[-1].get("lap") or lap)
+    own = (nums["drivers"].get(driver) or {}).get(cond) or {}
+    known = [x[cond] for x in nums["drivers"].values()]
+    pick = lambda v, key: v or (own.get(key) or {}).get("v") or next((x[key]["v"] for x in known if x[key]["v"]), None)
+    lap_s, fpl = pick(fuel_plan.get("lap_time"), "lap"), pick(fuel_plan.get("fpl"), "fpl")
+    if not lap_s or not fpl:
+        return {"missing": [f"{driver}: enter a lap time and fuel per lap."]}
+    tank, box = nums["base"]["tank"]["v"], fuel_plan.get("box_lap")
+    fuel, left = fuel_plan.get("fuel"), None
+    if fuel_plan.get("status") in ("box", "stop", "to_finish") and fuel is not None and racing:
+        fuel += (prog - lap) * fpl                       # as the lap started
+        if fuel_plan["status"] == "to_finish":
+            left = max(1, math.ceil(fuel_plan["finish"]) - lap)
+        elif fuel_plan.get("stops_needed"):
+            left = 0
+    else:                                                # no fuel plan yet (the first laps, a swap just now): a full tank
+        first = nums["base"]["formation"]["v"] * fpl if not idx else 0.0
+        fuel = tank - first - (lap - since) * fpl
+        box = since + max(1, math.floor((tank - first) / fpl - doc["reserve"] + 1e-9))
+    t = max(0.0, car.race_t - (r.get("green_t") or 0.0)) if racing else 0.0
+    rest = r.get("time_remain") if r.get("finish_kind") == "time" else r.get("finish_in_s")
+    if not racing or rest is None:
+        rest = max(0.0, doc["minutes"] * 60.0 - t)
+    start = car.race_wall - t if racing else doc["start"]
+    pins = doc["stints"][cond] or [{"driver": g["driver"], "laps": None} for g in doc["stints"]["dry"]]
+    pin = lambda i: pins[i] if i < len(pins) else {"driver": None, "laps": None}
+    fixed = pin(at)["laps"] if place(stops[:-1], order) < at or not idx else None      # not after an extra stop
+    togo = fixed - (lap - since) if fixed else None      # over the plan's laps already: until the box lap
+    ahead = [{"driver": None, "laps": togo if togo and togo > 0 else None}]
+    drove = [plan_name(x.get("driver_in")) for x in stops]
+    on_plan = all(same_name(a, order[place(stops[:i], order)] if place(stops[:i], order) < len(order) else None)
+                  for i, a in enumerate(drove + [driver]))
+    for i in range(1, MAX_STINTS - at):
+        g, planned = pin(at + i), order[at + i] if at + i < len(order) else None
+        old = (prefer or {}).get(idx + i)
+        ahead.append({**g, "prefer": [n for n in ((planned, old) if on_plan else (old, planned)) if n]})
+    spent, laps = {}, {}
+    for l in st["laps"]:
+        n = plan_name(l.get("driver"))
+        if n and l["lap"] <= lap:
+            laps[n] = laps.get(n, 0) + 1
+            spent[n] = spent.get(n, 0.0) + max(0.0, l.get("lap_time") or 0.0)
+    into = (prog - lap) * lap_s                          # since the line
+    out = schedule(doc, nums, cond, {
+        "t": t - into, "lap": lap, "length": t + rest, "start": start, "driver": driver, "number": idx, "pins": ahead,
+        "before": [n for n in drove if n], "spent": spent, "laps": laps, "driven": lap - since, "lap_s": lap_s, "fpl": fpl,
+        "fuel": fuel, "most": max(1, (box if box is not None else lap + 1) - lap), "left": left})
+    if "missing" in out:
+        return out
+    rows = [{"n": idx + i + 1, **{k: s.get(k) for k in ("driver", "driver_set", "first", "last", "laps", "from", "to", "add")}}
+            for i, s in enumerate(out["stints"])]
+    rows[0]["first"], rows[0]["laps"] = since + 1, rows[0]["last"] - since
+    nxt = None
+    if len(rows) > 1:
+        nxt = {"n": idx + 2, "driver": rows[1]["driver"], "lap": rows[0]["last"], "swap": rows[1]["driver"] != driver,
+               "in_s": round(max(0.0, rows[0]["to"] - start - t))}
+    return {"cond": cond, "at": at, "driver": driver, "in_plan": driver in names.values(), "stints": rows, "next": nxt,
+            "issues": [x["text"] for x in out["issues"]], "drivers": out["drivers"], "finish": out["finish"]}
+
+
+def same_name(a, b):
+    return bool(a and b) and " ".join(str(a).split()).casefold() == " ".join(str(b).split()).casefold()
 
 
 # ---- the plans people made ---------------------------------------------------------------------
@@ -265,7 +388,7 @@ def validate(doc):
            "tank": _num(doc.get("tank"), "Tank", 5, 500), "pit_loss": _num(doc.get("pit_loss"), "What a stop costs", 5, 600),
            "formation": _num(doc.get("formation"), "Formation lap", 0, 5),
            "max_row": _num(doc.get("max_row"), "Stints in a row", 1, 50, True), "min_laps": _num(doc.get("min_laps"), "Laps per driver", 1, 5000, True),
-           "split": "even" if doc.get("split") == "even" else "full", "drivers": [], "stints": {}}
+           "split": "even" if doc.get("split") == "even" else "full", "live": doc.get("live") is True, "drivers": [], "stints": {}}
     for key, default, what in (("reserve", 0.3, "Reserve"), ("margin", 1.0, "Spare laps")):
         v = _num(doc.get(key), what, 0, 10)
         out[key] = default if v is None else v
@@ -353,6 +476,27 @@ class PlanStore:
                     raise LookupError("the plan was changed in the meantime")
             self._write({**self.plans, pid: {"doc": clean, "version": version, "updated": time.time(), "by": by}})
             return pid, version
+
+    def set_live(self, pid, on, by=None):
+        """Follow this plan in the race, or not. On: any other plan for the same race goes off."""
+        with self.lock:
+            if pid not in self.plans:
+                raise KeyError("this plan was deleted")
+            me, plans = self.plans[pid]["doc"], dict(self.plans)
+            for k, p in self.plans.items():
+                d = p["doc"]
+                want = on if k == pid else d["live"] and not (on and (d["track"], d["car"]) == (me["track"], me["car"])
+                                                              and abs(d["start"] - me["start"]) < 2 * LIVE_AROUND)
+                if want != d["live"]:
+                    plans[k] = {**p, "doc": {**d, "live": want}, "version": p["version"] + 1, "updated": time.time(), "by": by}
+            self._write(plans)
+
+    def around(self, now):
+        """The plans whose race is about now, the ones to follow first, then the nearest start."""
+        with self.lock:
+            rows = [(k, p) for k, p in self.plans.items()
+                    if p["doc"]["start"] - LIVE_AROUND <= now <= p["doc"]["start"] + p["doc"]["minutes"] * 60 + LIVE_AROUND]
+        return sorted(rows, key=lambda x: (not x[1]["doc"]["live"], abs(x[1]["doc"]["start"] - now), -x[1]["updated"]))
 
     def delete(self, pid):
         with self.lock:

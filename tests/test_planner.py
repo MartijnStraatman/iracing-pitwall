@@ -7,6 +7,7 @@ import os
 import random
 import sys
 import tempfile
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -17,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import planner                                # noqa: E402
 import simulate_team as S                     # noqa: E402
 from hub import Hub                           # noqa: E402
+from notify import Detector, Event, Notifier  # noqa: E402
 from test_hub import drive, start_server      # noqa: E402
 
 T0 = 1_800_000_000
@@ -220,6 +222,224 @@ class OnTheHub(unittest.TestCase):
                 self.assertEqual(planner.PlanStore(d).list(), [])
             self.assertIn("kept as plans.json.bad", said.getvalue())
             self.assertTrue(os.path.exists(os.path.join(d, "plans.json.bad")))
+
+
+    def test_the_switch(self):
+        self.assertFalse(planner.validate({**self.doc, "live": "yes"})["live"])                       # only a real true
+        ids = [self.call("POST", "/api/plans", {"doc": {**self.doc, "start": T0 + d}})[1]["id"] for d in (0, 600, 86400 * 7)]
+        try:
+            live = lambda: [self.hub.plans.get(i)["doc"]["live"] for i in ids]
+            self.assertEqual(live(), [False] * 3)
+            self.assertEqual(self.call("POST", f"/api/plans/{ids[2]}/live", {"on": True})[0], 200)
+            code, p = self.call("POST", f"/api/plans/{ids[0]}/live", {"on": True})
+            self.assertEqual((code, p["doc"]["live"], p["version"]), (200, True, 2))
+            self.call("POST", f"/api/plans/{ids[1]}/live", {"on": True})                              # the same race: the other goes off
+            self.assertEqual(live(), [False, True, True])
+            self.call("POST", f"/api/plans/{ids[1]}/live", {"on": False})
+            self.assertEqual(live(), [False, False, True])
+            self.assertEqual(self.call("POST", f"/api/plans/{ids[1]}/live", {"on": 1})[0], 400)
+            self.assertEqual(self.call("POST", "/api/plans/nope/live", {"on": True})[0], 404)
+            self.assertEqual(self.call("POST", f"/api/plans/{ids[1]}/live", {"on": True}, key="wrong")[0], 401)
+        finally:
+            for i in ids:
+                self.hub.plans.delete(i)
+
+
+class Place(unittest.TestCase):
+    """Which stint of the plan the car is in after its stops."""
+
+    def test_place(self):
+        swap = lambda a, b: {"driver_in": a, "driver_out": b, "swap": a != b}
+        order = ["A", "B", "B", "A"]
+        self.assertEqual(planner.place([], order), 0)
+        self.assertEqual(planner.place([swap("A", "B")], order), 1)
+        self.assertEqual(planner.place([swap("A", "B"), swap("B", "B")], order), 2)           # B's second stint
+        self.assertEqual(planner.place([swap("A", "A")], order), 0)                           # an extra stop: B is still next
+        self.assertEqual(planner.place([swap("A", "A"), swap("A", "B")], order), 1)
+        self.assertEqual(planner.place([swap("A", "C")], order), 1)                           # someone else took B's turn
+        self.assertEqual(planner.place([{"driver_out": None}] * 5, order), 5)
+
+
+class InTheRace(unittest.TestCase):
+    """The simulated race with a plan followed from the start: what the Car page and the messages say, against
+    what happened. The plan's own numbers are off (fuel too high), so its stints end before the car's do."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.seen, cls.events, cls.hub_box, state = [], [], [None], {"t": -1e9}
+        real = S.Hub
+
+        class Watched(real):
+            def __init__(self, *a, **k):
+                super().__init__(*a, **k)
+                cls.hub_box[0], cls.det = self, Detector(self.data_dir)
+
+        def tick(race):
+            hub = cls.hub_box[0]
+            if race.t - state["t"] < 10 or not hub.cars:
+                return
+            state["t"] = race.t
+            if "pid" not in state:
+                m = next(iter(hub.cars.values())).meta
+                state["pid"], _ = hub.plans.put({
+                    "track": hub._track_key(m["track"], m["track_path"]), "car": hub.fuel.catalog.car_key(m.get("car_path") or m["car_name"]),
+                    "start": time.time(), "minutes": S.RACE_S / 60, "live": True,
+                    "drivers": [{"name": n, "dry": {"lap": 96.5, "fpl": 2.9}} for _, n in S.DRIVERS]})
+                cls.pid = state["pid"]
+            cls.events += [(race.t, e) for e in cls.det.scan(hub)]
+            cars = hub.state()["cars"]
+            if cars and not race.finished:
+                cls.seen.append((race.t, race.team.progress, len(race.truth_stops), cars[0]["stint_plan"], cars[0]["plan"], cars[0]["in_pits"]))
+        S.Hub = Watched
+        try:
+            cls.race, cls.hub, _ = S.run(fast=True, data_dir=os.path.join(cls.tmp.name, "hub"), tick=tick)
+        finally:
+            S.Hub = real
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.hub.close()
+        cls.tmp.cleanup()
+
+    def on_track(self):
+        return [x for x in self.seen if x[3] and x[3].get("stints") and not x[3].get("in_pits") and not x[5] and x[1] > 0]
+
+    def test_ends_at_the_box_lap(self):
+        rows = [x for x in self.on_track() if x[4].get("status") == "stop"]
+        self.assertGreater(len(rows), 300)
+        for t, prog, _, sp, pl, _ in rows:
+            self.assertEqual(sp["stints"][0]["last"], pl["box_lap"], f"at {t:.0f} s")
+        for t, prog, _, sp, pl, _ in self.on_track():
+            if pl.get("status") == "to_finish":
+                self.assertIsNone(sp["next"], f"at {t:.0f} s")
+
+    def test_who_is_next(self):
+        truth = [s["driver_out"] for s in self.race.truth_stops]
+        for t, prog, n, sp, _, _ in self.on_track():
+            laps = [(s["first"], s["last"]) for s in sp["stints"]]
+            self.assertTrue(all(a[1] + 1 == b[0] for a, b in zip(laps, laps[1:])), laps)
+            self.assertLessEqual(laps[0][0], prog + 1.1)
+            if sp["next"] and n < len(truth) and sp["stints"][0]["n"] == n + 1:
+                self.assertEqual((sp["next"]["driver"], sp["next"]["swap"]), (truth[n], True), f"at {t:.0f} s")
+            self.assertEqual(sp["issues"], [], f"at {t:.0f} s")
+
+    def test_messages(self):
+        got = [(t, e) for t, e in self.events if e.kind == "next_driver"]
+        self.assertEqual([e.about for _, e in got], [s["driver_out"] for s in self.race.truth_stops])
+        came_in = [x["t_in"] for x in next(iter(self.hub.cars.values())).stint_stops()]
+        for (t, e), stop, t_in in zip(got, self.race.truth_stops, came_in):
+            self.assertAlmostEqual(t_in - t, 15 * 60, delta=150)
+            self.assertIn(f"boxes at the end of lap {stop['lap']}", e.short)
+
+    def test_the_page_keeps_the_plan(self):
+        """Its stints are the plan's, not changed by the laps of the race itself."""
+        first = self.seen[0][3]
+        view = self.hub.plan_view(self.pid)
+        self.assertEqual([s["driver"] for s in view["dry"]["stints"]][:3], [s["driver"] for s in first["stints"]][:3])
+
+
+class Follow(unittest.TestCase):
+    """Changes during the race, on the simulated race driven to lap 20."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.hub = Hub("k", self.tmp.name)
+        self.addCleanup(self.hub.close)
+        drive(S.TeamRace(), self.hub, 20)
+        self.car = next(iter(self.hub.cars.values()))
+        m, now = self.car.meta, time.time()
+        self.a, self.b = [n for _, n in S.DRIVERS]
+        self.doc = {"track": self.hub._track_key(m["track"], m["track_path"]), "car": self.hub.fuel.catalog.car_key(m.get("car_path") or m["car_name"]),
+                    "start": now, "minutes": 180, "live": True, "drivers": [{"name": n} for n in (self.a, self.b, "Cas")]}
+
+    def plan(self, **kw):
+        for x in self.hub.plans.list():
+            self.hub.plans.delete(x["id"])
+        self.pid, _ = self.hub.plans.put({**self.doc, **kw})
+        return self.now()
+
+    def now(self):
+        return self.hub.state()["cars"][0]["stint_plan"]
+
+    def test_only_when_switched_on_and_only_its_race(self):
+        self.assertIsNone(self.now())
+        off = self.plan(live=False)
+        self.assertEqual((off["live"], "stints" in off), (False, False))
+        self.hub.plans.set_live(self.pid, True)
+        self.assertTrue(self.now()["stints"])
+        self.hub.plans.set_live(self.pid, False)
+        self.assertNotIn("stints", self.now())
+        self.assertIsNone(self.plan(start=time.time() + 86400))
+        self.assertIsNone(self.plan(track="spa 2024 up"))
+        self.assertIsNone(self.plan(car="porsche992rgt3"))
+        self.car.meta["session_type"] = "Practice"
+        self.assertIsNone(self.plan())
+
+    def test_what_is_set(self):
+        sp = self.plan(stints={"dry": [{"laps": 25}, {"driver": "Cas"}, {"driver": self.a, "laps": 12}]})
+        s = sp["stints"]
+        self.assertEqual((s[0]["driver"], s[0]["first"], s[0]["last"]), (self.a, 1, 25))      # earlier than the box lap: a swap
+        self.assertEqual([x["driver"] for x in s[1:3]], ["Cas", self.a])
+        self.assertEqual(s[2]["laps"], 12)
+        box = self.hub.state()["cars"][0]["plan"]["box_lap"]
+        self.assertEqual(self.plan(stints={"dry": [{"laps": 60}]})["stints"][0]["last"], box)  # the tank wins
+        self.assertEqual(self.plan(stints={"dry": [{"laps": 10}]})["stints"][0]["last"], box)  # over it already
+
+    def test_the_plan_page_without_practice(self):
+        self.plan()                                                              # its only laps here are the race's own
+        view = self.hub.plan_view(self.pid)
+        self.assertTrue(view["dry"]["stints"])
+        self.assertEqual(view["race"], {"car": self.car.key, "at": {"dry": 0, "wet": 0}})
+        self.assertEqual(self.now()["planned_last"], view["dry"]["stints"][0]["last"])
+
+    def test_who_is_there(self):
+        now = time.time()
+        t = self.car.race_t - self.car.race["green_t"]
+        gone = {"drivers": [{"name": self.a}, {"name": self.b, "to": now - t + 300}, {"name": "Cas"}]}
+        self.assertEqual(self.plan(**gone)["next"]["driver"], "Cas")
+
+    def test_a_driver_who_isnt_in_the_plan(self):
+        sp = self.plan(drivers=[{"name": self.b}, {"name": "Cas"}])
+        self.assertEqual((sp["driver"], sp["in_plan"]), (self.a, False))
+        self.assertIn(sp["next"]["driver"], (self.b, "Cas"))
+        self.assertEqual(self.plan(drivers=[])["missing"], ["Add at least one driver."])
+
+    def test_in_the_pits_it_stays(self):
+        before = self.plan()
+        self.car.stops.append({"id": 9, "t_in": self.car.race_t, "t_out": None, "driver_in": self.a})
+        sp = self.now()
+        self.assertTrue(sp["in_pits"])
+        self.assertEqual(sp["next"], before["next"])
+
+    def test_told_again_when_the_plan_changes(self):
+        det = Detector(self.tmp.name)
+        self.plan(stints={"dry": [{}, {"driver": self.b}]})
+        kinds = lambda: [(e.about, e.title) for e in det.scan(self.hub) if e.kind == "next_driver"]
+        self.assertEqual(kinds(), [])                                            # still more than 15 minutes
+        self.hub.plans.put({**self.doc, "stints": {"dry": [{"laps": 25}, {"driver": self.b}]}}, self.pid, 1)
+        got = kinds()
+        self.assertEqual([a for a, _ in got], [self.b])
+        self.assertIn("You drive next", got[0][1])
+        self.assertEqual(kinds(), [])
+        self.hub.plans.put({**self.doc, "stints": {"dry": [{"laps": 25}, {"driver": "Cas"}]}}, self.pid, 2)
+        self.assertEqual([a for a, _ in kinds()], [self.b, "Cas"])
+        self.assertEqual(Detector(self.tmp.name).seen[self.car.key]["@next"][1], "Cas")      # kept over a restart
+        self.hub.plans.put({**self.doc, "stints": {"dry": [{"laps": 25}, {"driver": self.b}]}}, self.pid, 3)
+        self.assertEqual([a for a, _ in kinds()], ["Cas", self.b])                            # back again: told again
+        self.hub.plans.set_live(self.pid, False)
+        self.assertEqual(kinds(), [])
+
+    def test_only_to_the_driver(self):
+        class Acc:
+            def subscribers(self, tid, kind):
+                return [{"user": 1, "name": "x", "iracing": "Cas", "email": "c@x", "url": "", "channels": {"email"}},
+                        {"user": 2, "name": "cas", "iracing": "", "email": "n@x", "url": "", "channels": {"email"}},
+                        {"user": 3, "name": "Bas", "iracing": "Bas", "email": "b@x", "url": "", "channels": {"email"}}]
+        n = Notifier(type("T", (), {"accounts": Acc()})(), mailer=object())
+        n.dispatch(1, self.hub, Event("next_driver", "k", "c", "t", "b", "s", about="Cas"))
+        self.assertEqual([s["email"] for s in n.jobs.get_nowait()[2]], ["c@x", "n@x"])
 
 
 if __name__ == "__main__":

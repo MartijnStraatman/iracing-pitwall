@@ -415,6 +415,13 @@ a.btn{text-decoration:none}
 .pbar{display:flex;gap:3px;height:34px;margin:4px 0 2px}
 .pbar div{min-width:3px;border-radius:2px;overflow:hidden;white-space:nowrap;font-size:12px;font-weight:600;color:#fff;padding:8px 7px;text-overflow:ellipsis}
 .pbar div i{font-style:normal;background:rgba(0,0,0,.55);border-radius:2px;padding:1px 5px}
+.switch{display:inline-flex;align-items:center;gap:8px;background:none;border:0;padding:4px 0;color:var(--text-primary);font:inherit;font-size:13px;font-weight:500;cursor:pointer;text-transform:none;letter-spacing:0}
+.switch i{width:34px;height:20px;border-radius:10px;background:var(--surface-2);border:1px solid var(--text-muted);position:relative;flex:none}
+.switch i::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:var(--text-secondary);transition:left .15s}
+.switch[aria-checked=true] i{background:var(--accent);border-color:var(--accent)}.switch[aria-checked=true] i::after{left:16px;background:#fff}
+h2.sw{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.nextup{font-size:20px;margin-bottom:8px}.nextup .sub{font-size:14px}.nextup .dot,#stintcard td .dot{margin-right:7px}
+.pfollow{margin-top:14px;padding-top:10px;border-top:1px solid var(--grid)}.pfollow .note{margin:4px 0 0}
 .pbart{display:flex;justify-content:space-between;font-size:12px;color:var(--text-muted)}
 table.pl td{vertical-align:middle}table.pl td .sub{font-size:12px;color:var(--text-muted);white-space:normal}
 table.pl select{max-width:150px;height:32px}table.pl select.auto{color:var(--text-secondary);border-color:var(--grid)}
@@ -764,14 +771,14 @@ function pickCar(cars){
   return c;
 }
 function render(data){
-  if (tab !== "team") return;
+  if (tab !== "team" || Date.now() - pressed < 1500) return;
   const cars = data.cars || [];
   const c = pickCar(cars);
   navLive(cars.some(isRunning));
   if (!c) { setStrip(""); homeShow(cars); return; }         // nothing running: Home, until a session starts
   navOn("team");
   const f = freshOf(c), m = c.meta || {};
-  const colors = driverColors(c.laps || [], [m.current_driver, ...(c.agents || []).map(a => a.name)]);
+  const colors = driverColors(c.laps || [], [m.current_driver, ...(c.agents || []).map(a => a.name), ...((c.stint_plan || {}).stints || []).map(s => s.driver)]);
   sessStrip(f.state, m.track, m.session_type, cars.map(x => ({key: x.key, label: [x.meta.track, x.meta.session_type, (x.fresh || {}).state === "ended" ? "ended " + atText(x.fresh.since) : ""].filter(Boolean).join(" · ")})), c.key);
   let h = connDiv();
   h += f.state === "ended" ? reviewPart(c, f, cars) : livePart(c, f, colors, data.agent_version);
@@ -780,7 +787,9 @@ function render(data){
     const pl = c.plan || {}, pa = c.priv_age != null ? c.priv_age + since(teamAt) : null;
     h += `<p class="muted" style="font-size:12px;margin-top:14px">Fuel data from ${esc(c.priv_from || "–")}'s PC${pa != null ? ` · ${agoText(pa)}` : ""}. Fuel per lap = average of the last 5 green laps (no pit, caution, swap or slow laps).${pl.pit_loss_s ? ` Finish lap allows ~${f1(pl.pit_loss_s, 0)} s per stop still to come.` : ""}</p>`;
   }
+  const onSwitch = document.activeElement && document.activeElement.matches("[data-follow]");
   app.innerHTML = h;
+  if (onSwitch) { const b = app.querySelector("[data-follow]"); if (b) b.focus(); }
 }
 // ---- Home: the last session, what to work on, the drivers at that track, recent sessions. From what the
 // other pages use too; one that fails only leaves its own card out.
@@ -937,6 +946,7 @@ function livePart(c, f, colors, want){
       `<span${hard ? ' class="warn"' : ""}>save ${f1(sv.save_l, 2)} L a lap (${f1(sv.pct, 0)}%)${hard ? ", a lot" : ""}</span> · gains ~${f1(sv.gain_s, 0)} s · worth it if it costs under ${f1(sv.pays_s, 1)} s a lap`, "w2");
   }
   h += `<div class="facts">${t.join("")}</div>`;
+  h += stintCard(c.stint_plan, colors, frozen);
   if (!frozen) h += rejoinCard(c.rejoin);
   if (c.rivals && c.rivals.length > 1) h += rivalsTable(c.rivals, pl);
   return h + `</div>`;
@@ -954,6 +964,47 @@ function incCell(inc, p){
   return `<div><div class="sub">incidents (team)</div><b${near ? ' class="warn"' : ""}>${n != null ? n + "x" : "–"}</b>
     ${lines.length ? `<div class="sub"><span${near ? ' class="warn"' : ""}>${lines.join(" · ")}</span></div>` : ""}${mine ? `<div class="sub">${mine}</div>` : ""}</div>`;
 }
+
+// the stint plan in this race (hub: Hub.follow): who's next and when, from where the car is; with its switch
+const planSwitch = (id, on) => `<button class="switch" role="switch" aria-checked="${!!on}" data-follow="${esc(id)}"><i></i>Follow in the race</button>`;
+function stintCard(sp, colors, frozen){
+  if (!sp) return "";
+  let h = `<h2 class="sw">Stint plan ${planSwitch(sp.id, sp.live)}</h2><div class="card" id="stintcard">`;
+  if (!sp.live) return h + `<span class="muted">There's a <a href="#plan" data-plan="${esc(sp.id)}">stint plan</a> for this race. Switch it on to see here who's next and when.</span></div>`;
+  const who = n => `<span class="nw"><span class="dot" style="background:${colors[n] || "var(--text-muted)"}"></span><b>${esc(n)}</b></span>`;
+  const n = sp.next, S = sp.stints || [];
+  if (sp.missing) h += sp.missing.map(x => `<div class="warn">${esc(x)}</div>`).join("");
+  else if (!S.length) h += `<span class="muted">${sp.in_pits ? "In the pits: back once the car is out again." : "Waiting for the car."}</span>`;
+  else {
+    const mins = n ? Math.max(0, Math.round(n.in_s / 60)) : 0, left = n && !frozen ? ` · in about ${mins < 1 ? "a minute" : `${mins} min`}` : "";
+    h += `<div class="nextup">${sp.in_pits ? (n ? (n.swap ? `In the pits: ${who(n.driver)} gets in` : `In the pits: ${who(n.driver)} stays in`) : "In the pits")
+      : !n ? `${who(sp.driver)} drives to the finish` : n.swap ? `Next: ${who(n.driver)}` : `${who(n.driver)} stays in at the next stop`}
+      ${n && !sp.in_pits ? `<span class="sub">after lap ${n.lap}${left}</span>` : ""}</div>`;
+    h += `<table class="pl"><thead><tr><th class="l">Stint</th><th class="l">Driver</th><th>Laps</th><th>Around</th></tr></thead><tbody>${S.map((s, i) =>
+      `<tr><td class="l">${s.n}${i ? "" : ` <span class="tag">${sp.in_pits ? "done" : "now"}</span>`}</td><td class="l">${who(s.driver)}</td><td class="nw">${s.first}–${s.last}</td><td class="nw">${i ? `${hm(s.from)}–` : "until "}${hm(s.to)}</td></tr>`).join("")}</tbody></table>`;
+    const off = sp.planned_last != null && S[0].last !== sp.planned_last && !sp.in_pits ? `The plan had this stint to lap ${sp.planned_last}. ` : "";
+    h += (sp.issues || []).map(x => `<div class="warn">${esc(x)}</div>`).join("")
+      + (sp.in_plan === false ? `<div class="warn">${esc(sp.driver)} isn't in the plan.</div>` : "")
+      + `<p class="note">${off}Worked out again all the time from the fuel and the pace. If the box lap above says something else, that one counts. <a href="#plan" data-plan="${esc(sp.id)}">Change the plan</a></p>`;
+  }
+  return h + `</div>`;
+}
+async function planFollow(id, on){
+  const a = await planSend("POST", `/api/plans/${encodeURIComponent(id)}/live`, {on});
+  if (!a) return;
+  if (a[0] !== 200) return toast(`Not saved: ${a[1].error || a[0]}`, "bad");
+  toast(on ? "The Car page follows this plan in the race." : "The plan is no longer followed.", "good");
+  if (tab === "plan") { planSig = ""; loadPlan(true); }
+  else loadTeam();
+}
+let pressed = 0;                                      // the Car page is drawn again every second: not under a finger on the switch
+document.addEventListener("pointerdown", e => { pressed = e.target.closest("[data-follow]") ? Date.now() : 0; });
+document.addEventListener("click", e => {
+  pressed = 0;
+  const b = e.target.closest("[data-follow]"), l = e.target.closest("[data-plan]");
+  if (b) planFollow(b.dataset.follow, b.getAttribute("aria-checked") !== "true");
+  else if (l) planPick(l.dataset.plan);
+});
 
 // where we'd come out of a stop (hub: TeamCar.rejoin): now and at the planned box lap
 function rejoinCard(rj){
@@ -3380,17 +3431,18 @@ function planHtml(list){
     <div class="card"><b style="font-size:15px">${esc(d.track_name || trackOf(d.track).name)}</b> <span class="muted">${esc(d.car_name || carOf(d.car).name)}</span>
     <div class="pfields" style="margin-top:8px"><label>Green flag (your time)<input class="txt" type="datetime-local" id="pstartat" value="${dtLocal(d.start)}"></label>
       <label>Race length (h:mm)<input class="num" id="plength" value="${lenText(d.minutes)}"></label>
-      <label>Stints<select id="psplit"><option value="full"${d.split === "full" ? " selected" : ""}>as long as the tank lasts</option><option value="even"${d.split === "even" ? " selected" : ""}>about equally long</option></select></label></div></div>`;
+      <label>Stints<select id="psplit"><option value="full"${d.split === "full" ? " selected" : ""}>as long as the tank lasts</option><option value="even"${d.split === "even" ? " selected" : ""}>about equally long</option></select></label></div>
+      <div class="pfollow">${planSwitch(plan.id, d.live)}<p class="note">${planTold(d)}</p></div></div>`;
   if (c.missing) h += `<div class="pwarn">${c.missing.map(x => `<div>${esc(x)}</div>`).join("")}</div>`;
   else {
-    const T = c.finish - d.start, sk = c.skip;
+    const T = c.finish - d.start, sk = c.skip, at = plan.race && plan.race.at ? plan.race.at[planCond] : null;
     h += `<div class="tiles t2">${tile("Laps", c.laps, `finish around ${hm(c.finish)}`)}${tile("Stops", c.stops, c.stops ? `${plan.numbers.base.pit_loss.v} s each with a full tank` : "one tank is enough")}
       ${sk ? tile("One stop fewer", `${f1(sk.fpl, 2)} <small>L a lap</small>`, sk.pct > 0 ? `${f1(sk.pct, 1)} % less than the ${f1(sk.now, 2)} planned, all race` : "the planned fuel is just enough for it") : ""}</div>`;
     if (c.issues.length) h += `<div class="pwarn">${c.issues.map(x => `<div>${esc(x.text)}</div>`).join("")}</div>`;
     h += `<h2>Stints</h2><div class="card"><div class="pbar" aria-hidden="true">${c.stints.map(s => `<div style="flex:${s.to - s.from} 0 0;background:${colors[s.driver]}" title="${esc(s.driver)}, laps ${s.first}–${s.last}">${s.to - s.from > T / 9 ? `<i>${esc(s.driver)}</i>` : ""}</div>`).join("")}</div>
       <div class="pbart"><span>${hm(d.start)}</span><span>${hm(c.finish)}</span></div>
       <table class="pl"><thead><tr><th class="l">Stint</th><th class="l">Time</th><th class="l">Driver</th><th>Laps</th><th class="np">Fuel at the stop</th></tr></thead><tbody>
-      ${c.stints.map((s, i) => `<tr class="${c.issues.some(x => x.stint === i) ? "bad" : ""}"><td class="l"><b>${i + 1}</b><div class="sub" style="white-space:nowrap">L${s.first}–${s.last}</div></td>
+      ${c.stints.map((s, i) => `<tr class="${c.issues.some(x => x.stint === i) ? "bad" : ""}"><td class="l"><b>${i + 1}</b>${at == null || i > at ? "" : ` <span class="tag">${i < at ? "done" : "now"}</span>`}<div class="sub" style="white-space:nowrap">L${s.first}–${s.last}</div></td>
         <td class="l">${hm(s.from)}–${hm(s.to)}<div class="sub">${Math.round((s.to - s.from) / 60)} min</div>${s.add != null ? `<div class="sub po">then +${Math.ceil(s.add)} L</div>` : ""}</td>
         <td class="l"><select data-who="${i}" class="${s.driver_set ? "" : "auto"}" aria-label="Driver of stint ${i + 1}"><option value="">${s.driver_set ? "Automatic" : esc(s.driver) + " (auto)"}</option>${d.drivers.map(x => `<option value="${esc(x.name)}"${s.driver_set && x.name === s.driver ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></td>
         <td><input class="num" inputmode="numeric" data-laps="${i}" aria-label="Laps of stint ${i + 1}" value="${s.laps_set ? s.laps : ""}" placeholder="${s.laps}"><div class="sub" style="white-space:nowrap">max ${s.most}</div></td>
@@ -3413,6 +3465,12 @@ function planHtml(list){
     ${f("max_row", "Most stints in a row", "", val0(d.max_row, 0), "any")}${f("min_laps", "Fewest laps per driver", "", val0(d.min_laps, 0), "any")}</div>
     <p class="note">What a stop costs against driving past: ${esc({you: "set by you", default: "the hub's setting"}[b.pit_loss.from] || "from " + b.pit_loss.from)}. Check iRacing's rule for the least each driver must drive: the hub doesn't know it. The race's last lap depends on the leader too: that's what the spare lap is for.</p></div>`;
   return h;
+}
+function planTold(d){                                 // what the switch does, and who hears it before their stint
+  if (!d.live) return "Off: this plan stays on paper. On: during the race, the Car page shows who's next and when, worked out from the real car.";
+  const told = plan.told || [], not = d.drivers.map(x => x.name).filter(x => !told.includes(x)), names = L => L.map(x => `<b>${esc(x)}</b>`).join(", ");
+  return `On: during the race, the Car page shows who's next and when. ${told.length ? `About 15 minutes before their stint, a message goes to ${names(told)}. ` : ""}${
+    not.length ? `No message for ${names(not)}: each driver ticks <i>You drive next</i> on <a href="#account">their own account page</a>, with the iRacing name as it is in the plan.` : ""}`;
 }
 function planFrom(n){                                 // where a driver's two numbers come from
   const t = x => ({you: "set by you"}[x.from] || x.from || "not known yet");

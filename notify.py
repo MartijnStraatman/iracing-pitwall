@@ -43,11 +43,13 @@ from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 from urllib.parse import urlparse
 
+from planner import same_name
 from teamcore import GONE_REJOIN_S, TeamCar
 
 EVENTS = {   # kind: (label, what it is)
     "session": ("A session starts", "The team car goes on track: practice, qualifying or the race."),
     "driving": ("Someone gets in the car", "At the start and at every driver swap (not when it's you)."),
+    "next_driver": ("You drive next", "About 15 minutes before your stint, when the team follows a stint plan in the race. Only to you."),
     "stop": ("Pit stop done", "Its lap, time in the pit lane, fuel added and who got in."),
     "box": ("Box this lap", "The car has to pit at the end of this lap (race)."),
     "silent": ("The driving PC goes quiet", "Its agent stopped sending: the fuel plan is an estimate."),
@@ -58,6 +60,8 @@ EVENTS = {   # kind: (label, what it is)
 }
 CHANNELS = ("email", "push")
 NOT_ABOUT_YOU = ("driving", "box", "silent", "incident", "incident_limit")   # not sent to the driver they're about (iRacing name)
+ONLY_TO_YOU = ("next_driver",)                         # ... and only to them (iRacing name, else the account's)
+NEXT_S = 15 * 60           # the next driver hears it this long before their stint
 PUSH_HOSTS = ("fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com")
 PUSH_DOMAINS = (".notify.windows.com",)
 CONTACT = "https://github.com/MartijnStraatman/iracing-pitwall"   # VAPID `sub`: who runs this sender
@@ -127,6 +131,7 @@ class Detector:
                 self.seen = json.load(f)
         except (OSError, ValueError):
             self.seen = {}
+        self.follow = None           # Hub.follow: the stint plan in a car's race
         self.primed = set()          # cars looked at since the hub started
         self.dirty = False
 
@@ -138,6 +143,7 @@ class Detector:
                 if now - c.updated > WATCH_S:
                     self.primed.add(c.key)      # old: nothing to send, ever
                     continue
+                self.follow = getattr(hub, "follow", None)
                 out += self._car(c, now)
             if self.dirty:
                 keep = {c.key for c in hub.cars.values() if now - c.updated < 86400}
@@ -231,6 +237,9 @@ class Detector:
                 yield f"box:{p['box_lap']}", Event("box", "", "", "Box this lap", f"{car}, {where}: {text}.",
                                                    text + ".", about=driver), True
 
+        if active and is_race and self.follow:
+            yield from self._next_driver(self.follow(c, st, c.plan(st, now), now), seen, driver, car, where)
+
         if active and is_race:
             yield from self._incidents(c, seen, car, where, driver, r)
 
@@ -275,6 +284,33 @@ class Detector:
         if ended and laps:
             title, body, short = self._session_text(c, st, stops, car, where, is_race)
             yield "session_report", Event("session_report", "", "", title, body, short, tab="sessions"), True
+
+    def _next_driver(self, plan, seen, driver, car, where):
+        """The stint plan's next driver, NEXT_S before they get in (only at a swap); when the plan changes
+        after that, the new one, and the one who heard it that it's off."""
+        nxt = (plan or {}).get("next")
+        if not nxt or plan.get("in_pits"):
+            return
+        told = seen.get("@next") or [None, None, 0]             # [stint, driver told, how many for this stint]
+        if told[0] != nxt["n"]:
+            told = [nxt["n"], None, 0]
+        who = nxt["driver"] if nxt["swap"] else None
+        if who == told[1] or (told[1] is None and nxt["in_s"] > NEXT_S):
+            return
+        n = told[2] + 1
+        seen["@next"] = [nxt["n"], who, n]
+        self.dirty = True
+        mins = max(1, round(nxt["in_s"] / 60))
+        if told[1]:
+            text = f"The stint plan changed: {f'{who} drives' if who else f'{driver} stays in for'} stint {nxt['n']}"
+            yield f"next_off:{nxt['n']}:{n}", Event("next_driver", "", "", "You're not next any more",
+                                                    f"{told[1]}: {text}. {car}, {where}.", text + ".", about=told[1]), True
+        if who:
+            s = plan["stints"][1]
+            text = (f"{driver or 'The driver'} boxes at the end of lap {nxt['lap']}, in about {mins} minute{'s' if mins != 1 else ''}. "
+                    f"Your stint: laps {s['first']}–{s['last']}")
+            yield f"next:{nxt['n']}:{n}", Event("next_driver", "", "", f"You drive next, in about {mins} min",
+                                                f"{who}: {text}. {car}, {where}.", text + ".", about=who), True
 
     def _incidents(self, c, seen, car, where, driver, r):
         """A new incident (one event per count the team reaches), one contact (INC_NEAR) from a penalty
@@ -578,13 +614,9 @@ class Pusher:
 
 
 # ---- the notifier ----------------------------------------------------------------------------
-URGENT = {"box": (120, "high"), "driving": (900, "high"), "silent": (600, "high"), "stop": (1800, "normal"),
+URGENT = {"box": (120, "high"), "next_driver": (900, "high"), "driving": (900, "high"), "silent": (600, "high"), "stop": (1800, "normal"),
           "incident": (600, "normal"), "incident_limit": (900, "high"),
           "session": (3600, "normal"), "drive_report": (86400, "normal"), "session_report": (86400, "normal")}
-
-
-def same_name(a, b):
-    return bool(a and b) and " ".join(str(a).split()).casefold() == " ".join(str(b).split()).casefold()
 
 
 class Notifier:
@@ -644,6 +676,8 @@ class Notifier:
         mails, pushes = [], []
         for s in self.acc.subscribers(tid, ev.kind):
             if ev.kind in NOT_ABOUT_YOU and same_name(ev.about, s["iracing"]):
+                continue
+            if ev.kind in ONLY_TO_YOU and not same_name(ev.about, s["iracing"] or s["name"]):
                 continue
             if "email" in s["channels"] and s["email"] and self.mailer:
                 mails.append(s)
