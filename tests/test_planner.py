@@ -268,6 +268,7 @@ class InTheRace(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.seen, cls.events, cls.hub_box, state = [], [], [None], {"t": -1e9}
+        cls.pits = []
         real = S.Hub
 
         class Watched(real):
@@ -275,8 +276,17 @@ class InTheRace(unittest.TestCase):
                 super().__init__(*a, **k)
                 cls.hub_box[0], cls.det = self, Detector(self.data_dir)
 
+            def push(self, msgs):
+                """In a stop, look after each PC's messages: a page can ask between the two."""
+                out, race = super().push(msgs), state.get("race")
+                if msgs and race and race.team.state in ("stall", "lane_out") and self.cars:
+                    v = self.state()["cars"][0]
+                    cls.pits.append((race.t, race.team.state, len(race.truth_stops), v["stint_plan"], v["race"].get("our_prog"),
+                                     v["race"].get("on_pit_road"), v["in_pits"], v["meta"].get("current_driver")))
+                return out
+
         def tick(race):
-            hub = cls.hub_box[0]
+            hub, state["race"] = cls.hub_box[0], race
             if race.t - state["t"] < 10 or not hub.cars:
                 return
             state["t"] = race.t
@@ -323,6 +333,14 @@ class InTheRace(unittest.TestCase):
             if sp["next"] and n < len(truth) and sp["stints"][0]["n"] == n + 1:
                 self.assertEqual((sp["next"]["driver"], sp["next"]["swap"]), (truth[n], True), f"at {t:.0f} s")
             self.assertEqual(sp["issues"], [], f"at {t:.0f} s")
+
+    def test_all_through_a_stop(self):
+        """From the pit entry to the exit, the swap in between too: who gets in stays what it was."""
+        truth, rows = [s["driver_out"] for s in self.race.truth_stops], self.pits
+        self.assertGreater(len(rows), 200)
+        wrong = [(round(t, 1), where, sp.get("in_pits"), sp.get("next"), *more) for t, where, n, sp, *more in rows
+                 if not sp.get("in_pits") or sp["next"]["driver"] != truth[n - 1]]
+        self.assertEqual(wrong[:5], [], f"{len(wrong)} of {len(rows)}")
 
     def test_messages(self):
         got = [(t, e) for t, e in self.events if e.kind == "next_driver"]

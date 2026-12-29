@@ -40,7 +40,7 @@ from laps import IbtFiles, LapStore, compare as compare_laps
 from notify import CHANNELS, EVENTS, Mailer, Notifier, Pusher, check_subscription
 from olap import MAX_FILE as MAX_GHOST, GhostStore
 from s3 import Bucket
-from teamcore import TeamCar, car_key, driver_stats
+from teamcore import GONE_REJOIN_S, TeamCar, car_key, driver_stats
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MAX_BODY = 1_000_000
@@ -480,11 +480,14 @@ class Hub:
         last = self.followed.get(c.key)
         if last and last["key"] != (pid, p["version"]):
             last = {**last, "prefer": {}}
-        in_pits = any(x.get("t_out") is None for x in c.stops)
-        if not in_pits and (c.race or {}).get("our_prog") is None and ((c.race or {}).get("state") or 0) >= 4:
-            in_pits = bool(c.stops)                      # out of the world for a moment (a swap): still the same stop
-            if not in_pits:
-                return {**head, **(last["view"] if last else {})}
+        r, sstops = c.race or {}, c.stint_stops()
+        racing = (r.get("state") or 0) >= 4
+        # a swap ends the visit on the outgoing driver's PC while the car is still in its stall: the stop is
+        # over once the car is off pit road, seen leaving it (else GONE_REJOIN_S after it left the world)
+        in_pits = any(x.get("t_out") is None for x in c.stops) or racing and bool(r.get("on_pit_road")) or bool(
+            sstops and sstops[-1].get("progress_out") is None and c.race_t - (sstops[-1].get("t_out") or 0) < GONE_REJOIN_S)
+        if not in_pits and racing and r.get("our_prog") is None:
+            return {**head, **(last["view"] if last else {})}
         if in_pits:
             return {**head, **last["view"], "in_pits": True} if last else {**head, "in_pits": True}
         cond = "wet" if planner.on_wets(c) else "dry"
