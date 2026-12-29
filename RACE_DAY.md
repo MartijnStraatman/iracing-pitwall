@@ -11,7 +11,7 @@ the agent on your PC and open the dashboard.
   ```
 - Dashboard (any browser, phone too): `https://teamdash-hub.<tailnet>.ts.net`, log in with your name
   and password; it stays logged in, so bookmark it. No account yet? Ask a team owner for an invite
-  link. Instead of the team key, the agent can use your own key (*Sessions → Team and account*).
+  link. Instead of the team key, the agent can use your own key (your name in the menu).
 
 Never post the team key anywhere public.
 
@@ -19,7 +19,7 @@ Never post the team key anywhere public.
 
 - [ ] Tailscale installed, signed in, the hub's invite accepted ([k8s/README.md](k8s/README.md), *Let your teammates in*).
 - [ ] `https://teamdash-hub.<tailnet>.ts.net/api/health` opens in your browser and says `{"ok": true}`.
-- [ ] Optional: *Sessions → Team and account → Notifications*: tick what you want (e.g. *Someone
+- [ ] Optional: your name in the menu → *Notifications*: tick what you want (e.g. *Someone
       gets in the car* and *Drive report*), enter your iRacing name, turn push on for your phone
       (iPhone: Share → *Add to Home Screen* first, then from the Home Screen) and send a test.
 - [ ] [uv](https://docs.astral.sh/uv/) installed, this repo cloned, `uv sync` done in its folder.
@@ -33,39 +33,39 @@ Join a team practice session together, everyone with the agent running.
 
 - [ ] Start the agent (the shortcut pulls first). Its window says `you are DRIVING ...` on the driver's PC
       and `you are crew ...` on the others. No line starting with `!! this agent`.
-- [ ] Team car tab: a chip per PC, "· driving" for the driver and "· watching" for the others;
+- [ ] Car page: a chip per PC, "· driving" for the driver and "· watching" for the others;
       none says "old agent".
 - [ ] After 3 clean laps: *Fuel per lap* has a number and *Fuel* counts down every lap.
 - [ ] Crew chief: a teammate who isn't driving joins as spotter and clicks *Become Crew Chief*
       in the black box. They set the fuel for the next stop, and the driver checks that
       their own pit menu shows the same amount. Every PC's dashboard shows it too, within a
-      second or two: in a practice session as the *Pit menu* tile, in a race under *Next stop*
+      second or two: in a practice session as the *Pit menu* panel, in a race under *Next stop*
       (*pit menu: X L*). Change it once more and see the dashboard follow.
 - [ ] Pit with fuel and a driver swap. Then: the chips change roles, *Pit stops* shows the stop
       with "driver swap" and about the fuel you added, and the line at the bottom says the fuel
       data now comes from the new driver's PC.
-- [ ] Field tab: our car is marked "(us)" on every PC's dashboard.
-- [ ] Race tab: the leaderboard shows every car in the session at once, with the makes' logos,
+- [ ] Rival stops: our car is marked "(us)" on every PC's dashboard.
+- [ ] Track & gaps: the leaderboard shows every car in the session at once, with the makes' logos,
       and iRacing's map of the track (with turn numbers). After the driver's first clean lap
       (no pit lane, not off track) every car moves round it, on the track. Hover or tap a car:
       its team, drivers and pit stops. A plain grey outline instead of iRacing's map, or the
       dots beside the track: tell the hub owner (the race works without it).
-- [ ] Drivers tab: the practice laps show under *All sessions*.
-- [ ] Team car tab, *incidents (team)*: the same count on every PC's dashboard, also after the
+- [ ] Driver stats: the practice laps show under *All sessions*.
+- [ ] Car page, *incidents (team)*: the same count on every PC's dashboard, also after the
       swap (it comes from the driver's PC and, on the others, from iRacing's session info), and
       the session's limit if it has one (a practice often has none: then the count alone).
 - [ ] Telemetry files: record your practice run (**Alt+L** in the car), then get out of the car.
       Within a minute the agent's window says `ibt: … laps of … on the hub` (and, when the hub
-      has a bucket, `… in the bucket`). Drivers tab → *Practice* → *Compare laps* on the track's
+      has a bucket, `… in the bucket`). *Driver stats* → *Practice* → *Compare laps* on the track's
       card: your best against a teammate's. Nothing in the agent's window: tell the hub owner.
 - [ ] Anything odd: note the time and what you saw, and tell the hub owner. The hub keeps
       everything, so it can be looked at afterwards.
 
 ## The day before the race
 
-- [ ] Fuel data tab: Saturday's track has a fuel per lap (from VRS) for every car in our class,
+- [ ] Fuel data: Saturday's track has a fuel per lap (from VRS) for every car in our class,
       and every car has its tank. In a session at that track, its card lists the cars that
-      still need a number ("no fuel per lap yet", in orange).
+      still need a number ("no fuel per lap yet", in yellow).
 - [ ] No more changes to the hub from the evening before (every update restarts it).
 
 ## 30 minutes before the start
@@ -84,23 +84,23 @@ Join a team practice session together, everyone with the agent running.
 
 ## During the race
 
-- **Crew** watch the Team car tab and call it on voice:
-  - *Box at end of lap N*: when to come in. On that lap it turns into a red **BOX THIS LAP**.
-  - *Next stop (lap N)*: how much fuel to add (`+42 L`, or *Fill*). The dashboard doesn't set it:
+- **Crew** watch the Car page and call it on voice:
+  - *Box in N laps*, at the end of lap N: when to come in. On that lap a red bar says **BOX THIS LAP**.
+  - *Next stop*: how much fuel to add (`+42 L`). The dashboard doesn't set it:
     the crew chief puts it in iRacing's pit menu before the stop (the driver, if nobody is
-    crew chief). Under it, *pit menu: 42 L* is what the menu is set to now. It turns orange
+    crew chief). Under it, *pit menu: 42 L* is what the menu is set to now. It turns yellow
     when that's *too little*, *more than needed* or *fuel not ticked*: fix it in the menu
     before the stop. After every stop iRacing sets the menu back to a full tank, so on the
     last stop it says *more than needed* until the crew chief sets it.
   - *If you stop now*: what to add if we pit early (damage, caution).
   - *One stop fewer* / *Skip the last stop*: the fuel per lap from now on that drops a stop. Tell
     the driver the number; worth it if lifting costs them less than the seconds a lap it says.
-    Orange above 10 % less: probably too much. When they're under it for a few laps, *Fuel to
+    Yellow above 10 % less: probably too much. When they're under it for a few laps, *Fuel to
     finish* shows a stop fewer.
   - *Where we come out of a stop*: the position and the cars around us if we stopped now or at
-    the box lap (the Race tab shows it as a dashed *pit* ghost). An estimate: the pit loss is
+    the box lap (*Track & gaps* shows it as a dashed *pit* ghost). An estimate: the pit loss is
     the hub's setting until our first stop, and the others' own stops aren't in it.
-  - *incidents (team)*: how many to the next penalty or the race's limit; orange when one
+  - *incidents (team)*: how many to the next penalty or the race's limit; yellow when one
     contact would reach it. Tell the driver.
 - **Driver swap**: nothing to do; the new driver's PC takes over the fuel data by itself.
 - Banner *No fuel data from the car ... is X's agent running?*: the driver's agent isn't
@@ -124,9 +124,9 @@ only works if that PC was shared with the team in Tailscale beforehand
       the car: the agent then sends your telemetry file's laps to the hub and the file to the
       bucket (`ibt: … in the bucket` in its window, a minute or two). Then Ctrl+C. Stopped too
       early: the next start sends it.
-- [ ] Team car tab (the race, from *Sessions* once it's over): *How the advice held up*: the box
+- [ ] Car page (the race, from *Sessions* once it's over): *How the advice held up*: the box
       lap, the fuel and where we came out of each stop against what the dashboard said, and the
       fuel left at the flag. Also in the session report email.
-- [ ] Report tab: how good the predictions of the opponents' stops were.
-- [ ] Drivers tab → *Races* → *Compare laps* on the track's card: the laps from the race are there.
+- [ ] Rival stops, *How accurate*: how good the predictions of the opponents' stops were.
+- [ ] *Driver stats* → *Races* → *Compare laps* on the track's card: the laps from the race are there.
 - [ ] Tell the hub owner what worked and what didn't.

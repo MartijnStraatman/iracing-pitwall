@@ -80,6 +80,24 @@ class ImageFiles(unittest.TestCase):
         for name, _ in hubmod.STATIC.values():      # what the hub serves from it is there
             self.assertTrue(os.path.isfile(os.path.join(root, "static", name)), name)
 
+    def test_the_dashboard_has_every_file_and_page_that_is_linked(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "dashboard.html"), encoding="utf-8") as f:
+            page = f.read()
+        fonts = re.findall(r"url\((/[^)]+)\)", page)
+        self.assertEqual(len(fonts), 3)
+        for path in fonts:                           # its fonts come from the hub, no font CDN
+            self.assertIn(path, hubmod.STATIC)
+        tabs = re.search(r"const TABS = \{(.*?)\};", page, re.S).group(1)
+        pages = set(re.findall(r"(\w+): \{every", tabs))
+        with open(os.path.join(root, "notify.py"), encoding="utf-8") as f:
+            text = f.read()
+        linked = set(re.findall(r'tab(?:: str)?\s*=\s*"(\w+)"', text)) | set(re.findall(r"/#(\w+)", text))
+        self.assertLessEqual({"team", "drivers", "sessions", "account"}, linked)
+        linked |= {"race", "field", "report", "compare", "coach", "fuel"}          # bookmarks from before the menu
+        linked |= set(re.findall(r'href="#(\w+)"', page))
+        self.assertLessEqual(linked, pages)
+
 
 class IracingMap(unittest.TestCase):
     def test_the_race_says_where_iracings_map_can_be(self):

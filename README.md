@@ -21,39 +21,44 @@ PC takes over by itself, and everyone keeps seeing the same picture.
 These come from the simulated race (`uv run simulate_team.py --live --track vir`), about an hour before
 the end. Jim and Bas share the Ferrari, and four other cars make their own stops.
 
-**Team car**: who's driving, the fuel, when to box (red: this lap) and how much to add, how much fuel
+**Home**, when nothing is running: the last session, what to work on, the drivers' times at that track
+and the sessions before it. When a session starts, the page goes over to the car by itself.
+
+![Home: the last session at VIR with the track's outline, the corner to work on, the drivers' best laps and recent sessions, with the menu on the left](docs/screenshots/home.png)
+
+**Car**: who's driving, the fuel, when to box (red: this lap) and how much to add, how much fuel
 to save to drop a stop, where we'd come out of a stop, the team's incidents against the race's limit, the rivals' next stops, fuel per
 lap and lap times per driver, stints and pit stops.
 
-![Team car tab: incidents against the limit, fuel, box this lap, next stop, where we come out of a stop, rivals in our class, lap charts, stints and pit stops](docs/screenshots/team.png)
+![Car page: the red Box this lap bar with the fuel to add, fuel, incidents against the limit, where we come out of a stop, rivals in our class, lap charts, stints and pit stops](docs/screenshots/team.png)
 
-**On a phone** the same tab is one column:
+**On a phone** the same page is one column, with the menu at the bottom:
 
-<img src="docs/screenshots/phone.png" width="300" alt="The Team car tab on a phone, with the red Box this lap tile">
+<img src="docs/screenshots/phone.png" width="300" alt="The Car page on a phone, with the red Box this lap bar">
 
-**Race**: the leaderboard, and every car on iRacing's own map of the track, with a ghost of us
+**Track & gaps**: the leaderboard, and every car on iRacing's own map of the track, with a ghost of us
 after a stop now.
 
-![Race tab: the leaderboard with gaps, best and average laps and a row for us after a stop now, beside iRacing's map of VIR with the cars and our pit ghost on it](docs/screenshots/race.png)
+![Track & gaps: the leaderboard with gaps, best and average laps and a row for us after a stop now, beside iRacing's map of VIR with the cars and our pit ghost on it](docs/screenshots/race.png)
 
-**Field**: every opponent's next pit stop, worked out from its fuel, and how good the predictions have
+**Rival stops**: every opponent's next pit stop, worked out from its fuel, and how good the predictions have
 been so far.
 
-![Field tab: the field with each car's fuel estimate, next stop and window, and the latest stops scored](docs/screenshots/field.png)
+![Rival stops: the field with each car's fuel estimate, next stop and window, and the latest stops scored](docs/screenshots/field.png)
 
-**Report**: every prediction scored against the real stop.
+**Rival stops, How accurate**: every prediction scored against the real stop.
 
-![Report tab: mean error, bias and accuracy per type of stop](docs/screenshots/report.png)
+![Rival stops, How accurate: mean error, bias and accuracy per type of stop](docs/screenshots/report.png)
 
-**Drivers**: each driver's laps, time driven and incidents, with the best and average lap per track.
+**Driver stats**: each driver's laps, time driven and incidents, with the best and average lap per track.
 
-![Drivers tab: a card per driver and the best lap per track with every green lap as a dot](docs/screenshots/drivers.png)
+![Driver stats: a card per driver and the best lap per track with every green lap as a dot](docs/screenshots/drivers.png)
 
 **Coach**: what to work on first, where it is on the track, and speed, throttle and brake in the corners
 that cost most. In this example, Bas's laps are copies of a real lap at VIR, and Jim's were made slower
 in three corners.
 
-![Coach: corner 8 costs Jim 0.74 s a lap, a track map with the three costliest corners in orange, and speed, throttle and brake through each of them against Bas](docs/screenshots/coach.png)
+![Coach: corner 8 costs Jim 0.74 s a lap, a track map with the three costliest corners in yellow, and speed, throttle and brake through each of them against Bas](docs/screenshots/coach.png)
 
 **Compare laps**: two laps from iRacing's telemetry files, which the agents send by themselves. It
 shows where one lap loses time, corner by corner on iRacing's map, and along the lap: gap, speed,
@@ -89,8 +94,10 @@ slower in three corners.
   carries on where it was), keeps the fuel data and serves the dashboard. Plain Python, no
   extra packages, almost no CPU.
 - The **dashboard** refreshes by itself: the team car and the race every second, the field
-  every 2 seconds, the report and the drivers every 10 seconds. It has seven tabs: *Team car*,
-  *Race*, *Field*, *Report*, *Drivers*, *Sessions*, *Fuel data*.
+  every 2 seconds, the report and the drivers every 10 seconds. The menu (on the left; on a phone at
+  the bottom) has *Home*; under *Race*: *Car*, *Track & gaps*, *Rival stops*; under *Improve*: *Coach*,
+  *Compare laps*, *Driver stats*; under *Team*: *Sessions*, *Fuel data*; and your name, for the
+  team and your account.
 
 ## Install (every teammate)
 
@@ -159,10 +166,10 @@ do when something breaks) is in [`RACE_DAY.md`](RACE_DAY.md).
    password, or don't open it for 180 days), so bookmark the address. Accounts:
    - **The first time** nobody has one: the dashboard asks for the team key, your name and a
      password. That account owns the team and is the hub's admin.
-   - **Teammates** get an invite link from a team owner (*Sessions → Team and account → Make an
+   - **Teammates** get an invite link from a team owner (your name in the menu → *Make an
      invite link*, send it in the team chat). They choose their name and password with it.
      Someone who already has an account (in another team) enters its name and password, and is
-     then in both teams: a picker at the right of the tabs switches between them.
+     then in both teams: a picker above your name in the menu switches between them.
    - **Forgotten password**: a team owner makes a *Password link* next to the name. If nobody
      can, on the hub: `uv run hub.py --data <folder> --reset-link <name>` (on the cluster: see
      [k8s/README.md](k8s/README.md)).
@@ -180,7 +187,7 @@ do when something breaks) is in [`RACE_DAY.md`](RACE_DAY.md).
      on every phone or PC that should get push; on an iPhone or iPad first Share → *Add to Home
      Screen*, then open teamdash from the Home Screen and turn them on there. *Send me a test*
      shows that it works.
-4. **Fuel data** - open the *Fuel data* tab, pick the **track** and the **car** from the lists
+4. **Fuel data** - open *Fuel data*, pick the **track** and the **car** from the lists
    (iRacing's own names; type a few letters, e.g. `spa` or `296`), enter the car's **fuel per
    lap** from its VRS datapack for that track, and *Add*. The tank goes with the car and counts
    at every track, so after a few races only the fuel per lap is new. It is saved at once (with
@@ -189,24 +196,28 @@ do when something breaks) is in [`RACE_DAY.md`](RACE_DAY.md).
    that still need a number. Works without a session too, e.g. the week before the race.
 
 Practice, qualifying and race are kept apart. The dashboard follows the newest session by
-itself; earlier sessions of the last 12 hours stay clickable at the top. The tab you are on is
+itself; the strip above the *Race* pages says which one you see, and lists the other sessions of the
+last 12 hours. The page you are on is
 in the address (`#field`, `#report`), so a second screen can stay on the field.
 
 ## What you see
 
+- **Home** (when nothing is running, or from the menu): the last session, what to work on, the
+  drivers' times at that track, recent sessions. *Car* shows the same until a session starts.
 - **Header**: time left, lap / estimated finish lap, position (and class position), live dot.
 - **Driver row**: who's driving now, this stint (laps, time), team incidents (with the race's
-  limits: how many to the next penalty or the limit, orange when one contact would reach it; and
+  limits: how many to the next penalty or the limit, yellow when one contact would reach it; and
   the driver's own), damage (repair time left), and which teammates' agents are online and who's
   driving.
-- **Fuel tiles**: fuel (% of the usable tank, BoP fuel limit included) · fuel per lap ·
-  laps of fuel · **Box at end of lap N** (turns red: *BOX THIS LAP*) or *Fuel to the
-  finish OK* · fuel to the finish with stops left and the pit window · next stop: *Fill*
-  or *+X L* (fuel to the finish + 1 lap), with what iRacing's pit menu is set to now
-  (orange when it's too little, more than needed or fuel isn't ticked; without a planned stop,
-  e.g. in practice, a *Pit menu* tile of its own) · *If you stop now* (caution, damage) ·
-  *One stop fewer* / *Skip the last stop*: the fuel per lap from now on that drops a stop, how
-  much less that is (orange above 10 %), what it gains and the lap time it may cost a lap and
+- **The big panels**: *Fuel* (the bar: how full the usable tank is, BoP fuel limit included) with the
+  laps it lasts · **Box in N laps**, with the lap and the pit window, or *To the finish OK* · *Next
+  stop*: *+X L* (a full tank, or fuel to the finish + 1 lap), with what iRacing's pit menu is set to
+  now (yellow when it's too little, more than needed or fuel isn't ticked; without a planned stop,
+  e.g. in practice, a *Pit menu* panel of its own). On the last lap the fuel allows, a red bar over
+  the full width: **BOX THIS LAP**, with the fuel to add; under it where we'd come out.
+- **The small figures**: fuel per lap · lap time · fuel to finish with the stops left · *If you stop
+  now* (caution, damage) · *One stop fewer* / *Skip the last stop*: the fuel per lap from now on that drops a stop, how
+  much less that is (yellow above 10 %), what it gains and the lap time it may cost a lap and
   still pay.
 - **Where we come out of a stop** (in a race): stopping now and at the planned box lap, each
   with what the stop costs, the position it gives (overall and in our class) and the cars of
@@ -257,18 +268,18 @@ Stall times must be timed to a tenth of a second, which only works next to iRaci
 agent runs the model itself and sends its results to the hub. The dashboard shows one agent's
 picture (one that saw the green flag); when that PC goes quiet, it switches to another.
 
-- **Field** tab (refreshes every 2 s): how good the predictions have been so far, and the field:
+- **Rival stops** (*Now*, refreshes every 2 s): how good the predictions have been so far, and the field:
   each car's fuel estimate, next stop, window and laps to go, and how far off the predictions
   of its last stop were 10, 5 and 1 laps before. Our class is shown by default; the buttons
   switch class. A car marked *known after a stop* could not be estimated yet, e.g.
   because the agents started after the green flag. Below: the latest stops.
-- **Report** tab (every 10 s): the scoring in full: per type of stop, per how far ahead,
+- **Rival stops**, *How accurate* (every 10 s): the scoring in full: per type of stop, per how far ahead,
   per car, every stop, a fuel check on our own car (estimated against real fuel at the line,
   over every driver's laps) and per car a chart of the predicted stop lap and window. It
   grows during the race; after the flag it is the final report. *download the events* gives
   the raw events for pitpredict's `analyze.py`.
-- **Team car** tab: *Rivals in our class*, two positions ahead and two behind, with their next stop.
-- **Race** tab (every second): the leaderboard and the track map. Per car: position, gap to
+- **Car**: *Rivals in our class*, two positions ahead and two behind, with their next stop.
+- **Track & gaps** (every second): the leaderboard and the track map. Per car: position, gap to
   the leader and the car ahead (overall or in our class), last, best, average and last-5
   average lap, top speed and pit stops, with the make's logo, the driver and car model under
   the team. The map is iRacing's own (turn numbers, pit road, start/finish), with every car on
@@ -283,15 +294,15 @@ picture (one that saw the green flag); when that PC goes quiet, it switches to a
   the room, beside a compact leaderboard; *Smaller map* (under the map) gives the board its
   full width back, and the browser remembers it. In a race a dashed *pit* ghost on the map and
   a row *us after a stop now* in the board show where we'd be had we stopped this moment.
-- **Drivers** tab (every 10 s): every team race on the hub (or every session, practice
+- **Driver stats** (every 10 s): every team race on the hub (or every session, practice
   included): a card per driver (laps, races, time driven, stints, team's fastest lap,
   incidents), each driver's best and average lap per track side by side with the gaps and
   every green lap as a dot, and per race each driver's laps, fastest and average lap.
-- **Coach** (a switch at the top of the Drivers tab): what to work on, from the same clean laps. It
+- **Coach**: what to work on, from the same clean laps. It
   sets your typical lap (your 5 fastest) against a teammate's, against your own best run through
   each corner, or against a lap file of your own (*Compare with*). You see:
   - the one thing to fix first, with a small track map: every corner numbered from the
-    start/finish line (not the official numbers), the ones that cost you most in orange; tap a
+    start/finish line (not the official numbers), the ones that cost you most in yellow; tap a
     number to go to that corner;
   - the three corners that cost most: what to do there, and both drivers' speed, throttle and
     brake along the same metres;
@@ -309,12 +320,12 @@ picture (one that saw the green flag); when that PC goes quiet, it switches to a
   under *Compare with*. It has to be the same car and track layout as clean laps of your own. Only
   you see your lap files. They have speed, throttle and brake, but no steering or driving line,
   and the fuel in that car isn't known.
-- **Compare laps** (a switch at the top of the Drivers tab): your lap against a teammate's,
+- **Compare laps**: your lap against a teammate's,
   from iRacing's telemetry files. Record with **Alt+L** in the car (the files go to
   `Documents\iRacing\telemetry`). Once you're out of the car (in a race: after the flag), the
   agent sends the clean laps of each new file to the hub, a minute later they're here, and the
   whole file goes to the team's S3 bucket, gzipped (*Telemetry files*, with a download link).
-  On the Drivers tab, a track with such laps has a *Compare laps* button. A file the agent
+  In *Driver stats*, a track with such laps has a *Compare laps* button. A file the agent
   didn't send (an older one): *Add .ibt files* (or drop them on the page); the page reads it on
   your PC and uploads only the laps you tick (the clean ones are ticked). Pick a track and two
   laps (each driver's best by default) to see:
@@ -327,11 +338,11 @@ picture (one that saw the green flag); when that PC goes quiet, it switches to a
   - along the lap: the gap, speed, speed difference, throttle, brake, acceleration and gear of
     both laps, with a crosshair that shows both laps' values and where both cars are;
   - every corner in a table. *Laps on the hub* lists the laps, to delete a wrong one.
-- **Sessions** tab: every session on the hub, newest first (the other tabs list only the last
+- **Sessions**: every session on the hub, newest first (the other pages list only the last
   12 hours): when, where, car, drivers, laps, stops and best lap. Open one (or *open* on a race
-  in the Drivers tab) to see it in Team car, Race, Field and Report as it ended; a banner on
-  each says it's an earlier session, with *Back to now*.
-- **Fuel data** tab: add fuel per lap by picking a track and a car (see *Race day*); a card per
+  in *Driver stats*) to see it on the three *Race* pages as it ended; the strip above them says
+  *REVIEW* and has *Back to now*.
+- **Fuel data**: add fuel per lap by picking a track and a car (see *Race day*); a card per
   track with each car's fuel per lap, tank and laps per tank (change a number in place, × to
   remove it); the tanks per car model (tank, usable, fill rate); and the
   model's settings (reserve, fill rate, caution burn, formation lap, last stop: middle or
@@ -360,12 +371,12 @@ uv run simulate_team.py --live --speed 20
 ```
 and open `http://localhost:8765/` (log in as `demo`, password `demodemo`): a 3-hour race at Misano, two drivers who swap at
 every stop, and a collision on lap 15 that makes the car thirstier. Four opponents make their
-own fuel stops (one is a car model without fuel data), so the Field and Report tabs fill too.
+own fuel stops (one is a car model without fuel data), so *Rival stops* fills too.
 Without `--live` it runs the whole race in a few seconds and checks the hub's laps, stops and
 fuel against the simulated truth (`--field` adds the opponents); `--http` does the same with
 the agents talking to the hub over HTTP.
 
-Misano's track is a made-up shape there, so the Race tab draws it on its own. To see iRacing's
+Misano's track is a made-up shape there, so *Track & gaps* draws it on its own. To see iRacing's
 own map with the cars on it, run the same race on Virginia International Raceway (the track as
 the agent drew it from a real lap there; the browser loads iRacing's map, so it needs internet):
 ```
@@ -418,10 +429,10 @@ spend limit. Optional: `TEAMDASH_AI_MONTHLY` (60 reports per team per month) and
   per lap in the wet comes from our own car, and the model learns more carefully. Re-scored on
   that race's logs, they are no longer too early on average (they were by 1.4 laps), but each is
   still about 2.3 laps off on average, because cars differ by about 8 % either way: in the wet,
-  take them as a rough guide. Check on the Field tab that our car is marked *(us)* on every PC.
+  take them as a rough guide. Check in *Rival stops* that our car is marked *(us)* on every PC.
 - **Not checked in a live race yet**:
   - the rain changes above;
-  - whether iRacing shows other cars' black flags on every PC (penalties in the Field tab);
+  - whether iRacing shows other cars' black flags on every PC (penalties in *Rival stops*);
   - whether the crew chief's pit-menu fuel shows on the driver's PC (the *Pit menu* tile);
   - the incident limits: whether a hosted race's session info has the penalty steps, what a
     penalty costs, and whether a crew PC sees the team's count (the driving PC's always counts);
@@ -465,7 +476,7 @@ on the code with Claude Code.
 | `fieldstore.py` | on the hub: the predictions per agent, the fuel data, iRacing's car and track names |
 | `iracing_catalog.json`, `make_catalog.py` | iRacing's cars and tracks for the picklists, and the script that makes it |
 | `fieldreport.py` | on the hub: the report's numbers |
-| `board.py` | on the hub: the Race tab's leaderboard and track outlines |
+| `board.py` | on the hub: the leaderboard (*Track & gaps*) and track outlines |
 | `laps.py` | on the hub: laps from telemetry files, and comparing two |
 | `coach.py` | on the hub: the Coach page's numbers |
 | `advisor.py` | on the hub: has Claude write the Coach page's advice, and checks its numbers |

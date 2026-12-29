@@ -76,7 +76,7 @@ The pod waits until the secret exists, then starts. The log shows `team hub runn
 
 The first time, open the dashboard and enter the team key, your name and a password: that account
 owns the team (and the data that was on the hub before accounts) and is the hub's admin. Then
-invite your teammates from *Sessions → Team and account*.
+invite your teammates from *Team and account* (your name in the menu).
 
 **Notifications** (optional). Web push works as it is (the hub makes its key in `/data/vapid.pem`
 once). Email needs an SMTP account, e.g. Gmail with an app password (Google Account → Security
@@ -135,7 +135,7 @@ first request takes a few seconds: the proxy gets its certificate then.
    uv run agent.py --hub https://teamdash-hub.<your tailnet>.ts.net --key <team key> --name Bas
    ```
    Dashboard: `https://teamdash-hub.<your tailnet>.ts.net`, with the invite link you made for him
-   (*Sessions → Team and account*); after that he logs in with his name and password (on a phone:
+   (your name in the menu → *Team and account*); after that he logs in with his name and password (on a phone:
    install Tailscale there and sign in with the same account).
 
 Everyone uses the same address, you included. Always `https://`: over plain HTTP the key

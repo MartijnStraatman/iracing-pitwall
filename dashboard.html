@@ -2,23 +2,27 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer"><!-- iRacing's maps and logos: not told the hub's address -->
-<meta name="theme-color" content="#121211">
+<meta name="theme-color" content="#000000">
 <link rel="manifest" href="/manifest.webmanifest"><!-- an app on the Home Screen: web push on an iPhone -->
 <link rel="apple-touch-icon" href="/icon-192.png">
 <title>Team dashboard</title>
 <style>
-:root{color-scheme:light;--surface-0:#f4f3f0;--surface-1:#fcfcfb;--text-primary:#0b0b0b;--text-secondary:#52514e;
---text-muted:#8a8984;--grid:#e6e5e1;--border:#dddcd7;--good:#008300;--warn:#b77d00;--bad:#d03b3a;
---d1:#2a78d6;--d2:#eb6834;--d3:#1baf7a;--d4:#eda100;--box:#d03b3a;--box-ink:#fff}
-@media (prefers-color-scheme:dark){:root{color-scheme:dark;--surface-0:#121211;--surface-1:#1a1a19;--text-primary:#f0efec;
---text-secondary:#c3c2b7;--text-muted:#8f8e86;--grid:#2c2c2a;--border:#33332f;--good:#0ca30c;--warn:#c98500;--bad:#e66767;
---d1:#3987e5;--d2:#d95926;--d3:#199e70;--d4:#c98500;--box:#c83030}}
+/* The team's colours: black and orange (--accent: what's selected, the menu, buttons, the key figures' edge).
+   Drivers and laps have colours of their own (--d1..--d4, none of them orange, told apart when colour-blind);
+   red is only for BOX and problems, yellow for warnings (always with words). Dark only. */
+@font-face{font-family:"Barlow Condensed";font-weight:500;font-display:swap;src:url(/barlow-condensed-500.woff2) format("woff2")}
+@font-face{font-family:"Barlow Condensed";font-weight:600;font-display:swap;src:url(/barlow-condensed-600.woff2) format("woff2")}
+@font-face{font-family:"Barlow Condensed";font-weight:700;font-display:swap;src:url(/barlow-condensed-700.woff2) format("woff2")}
+:root{color-scheme:dark;--surface-0:#0a0a0a;--surface-1:#151515;--surface-2:#1f1f1f;--text-primary:#f5f4f2;
+--text-secondary:#bdbab4;--text-muted:#8d8a84;--grid:#292827;--border:#302f2d;--good:#2fb457;--warn:#f2c230;--bad:#ff6257;
+--accent:#d9631e;--accent-ink:#120700;--d1:#3987e5;--d2:#e66aa8;--d3:#0f8f6a;--d4:#a3a31e;--box:#d4121f;--box-ink:#fff;
+--cond:"Barlow Condensed","Arial Narrow",system-ui,sans-serif;--nav:212px;--bar:0px}
 *{box-sizing:border-box}
-body{margin:0;padding:18px 22px 40px;background:var(--surface-0);color:var(--text-primary);
+body{margin:0;background:var(--surface-0);color:var(--text-primary);
 font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
-h2{font-size:14px;font-weight:600;margin:22px 0 8px;color:var(--text-secondary);text-transform:uppercase;letter-spacing:.04em}
+h2{font:600 17px/1.2 var(--cond);margin:24px 0 8px;color:var(--text-primary);text-transform:uppercase;letter-spacing:.05em}
 .top{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px;margin-bottom:10px}
 .top .team{font-size:22px;font-weight:700}
 .top .sub{color:var(--text-secondary)}
@@ -31,8 +35,8 @@ h2{font-size:14px;font-weight:600;margin:22px 0 8px;color:var(--text-secondary);
 .top .nums{display:flex;gap:16px;align-items:baseline;flex-wrap:wrap}
 .frozen{opacity:.45;filter:grayscale(1)}
 .linkbtn{background:none;border:0;padding:0;color:inherit;font:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:2px}
-.card{background:var(--surface-1);border:1px solid var(--border);border-radius:10px;padding:12px 14px}
-.banner{border-radius:10px;padding:10px 14px;margin:8px 0;border:1px solid var(--bad);color:var(--bad);background:var(--surface-1)}
+.card{background:var(--surface-1);border:1px solid var(--border);border-radius:3px;padding:12px 14px}
+.banner{border-radius:3px;padding:10px 14px;margin:8px 0;border:1px solid var(--bad);color:var(--bad);background:var(--surface-1)}
 .banner.info{border-color:var(--border);color:var(--text-secondary)}
 .row{display:grid;gap:10px}
 .drv{display:flex;flex-wrap:wrap;gap:10px 28px;align-items:center}
@@ -64,18 +68,15 @@ th,td{padding:4px 7px;border-bottom:1px solid var(--grid);text-align:right;white
 th{color:var(--text-secondary);font-weight:500;font-size:12px}
 td.l,th.l{text-align:left}
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
-.tag{font-size:11px;padding:0 6px;border-radius:8px;border:1px solid var(--border);color:var(--text-secondary)}
+.tag{font-size:11px;padding:0 6px;border-radius:3px;border:1px solid var(--border);color:var(--text-secondary)}
 .muted{color:var(--text-muted)}
 .tw{overflow-x:auto}
 .cars{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap}
-.cars button{border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);border-radius:8px;padding:4px 10px;cursor:pointer}
-.cars button.on{border-color:var(--d1);box-shadow:0 0 0 1px var(--d1) inset}
-.tabs{display:flex;gap:2px;margin:-6px 0 14px;border-bottom:1px solid var(--border);flex-wrap:wrap}
-.tabs a{padding:8px 13px;color:var(--text-secondary);text-decoration:none;border-bottom:2px solid transparent;margin-bottom:-1px;font-weight:500}
-.tabs a.on{color:var(--text-primary);border-bottom-color:var(--d1)}
+.cars button{border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);border-radius:3px;padding:4px 10px;cursor:pointer}
+.cars button.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
 .seg{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
-.seg button{border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);border-radius:8px;padding:3px 10px;cursor:pointer;font:inherit;font-size:12px}
-.seg button.on{border-color:var(--d1);box-shadow:0 0 0 1px var(--d1) inset}
+.seg button{border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);border-radius:3px;padding:3px 10px;cursor:pointer;font:inherit;font-size:12px}
+.seg a.on,.seg button.on{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
 .good{color:var(--good)}.warn{color:var(--warn)}.bad{color:var(--bad)}
 .tag.c{border-color:var(--warn);color:var(--warn)}
 .banner.warn{border-color:var(--warn);color:var(--warn)}
@@ -83,7 +84,7 @@ tr.us td{font-weight:650}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(360px,100%),1fr));gap:10px}
 .note{color:var(--text-secondary);font-size:12px;margin:6px 0 0}
 .note a,.banner a{color:inherit}
-input.num{width:84px;padding:3px 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface-0);color:var(--text-primary);text-align:right;font:inherit}
+input.num{width:84px;padding:3px 6px;border:1px solid var(--border);border-radius:2px;background:var(--surface-0);color:var(--text-primary);text-align:right;font:inherit}
 input.num.bad{border-color:var(--bad)}
 input.num.need:placeholder-shown{border-color:var(--warn)}
 .addgrid{display:grid;grid-template-columns:minmax(240px,3fr) minmax(220px,3fr) auto auto auto;gap:10px 14px;align-items:end}
@@ -93,11 +94,11 @@ input.num.need:placeholder-shown{border-color:var(--warn)}
 .addgrid input.num{width:90px;padding:6px 8px}
 .addgrid button{height:34px;min-width:90px}
 #addhint{margin-top:8px}
-@media (max-width:900px){.addgrid{grid-template-columns:1fr 1fr}.addgrid button{grid-column:1/-1}}
+@media (max-width:1110px){.addgrid{grid-template-columns:1fr 1fr}.addgrid button{grid-column:1/-1}}
 .combo{position:relative}
 .combo input{width:100%;padding:6px 9px}
 .combo-list{position:absolute;left:0;right:0;top:calc(100% + 4px);z-index:30;max-height:340px;overflow:auto;background:var(--surface-1);
-border:1px solid var(--border);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:4px 0;color:var(--text-primary);font-size:14px}
+border:1px solid var(--border);border-radius:3px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:4px 0;color:var(--text-primary);font-size:14px}
 .combo-list .cg{position:sticky;top:-4px;background:var(--surface-1);font-size:11px;font-weight:600;text-transform:uppercase;
 letter-spacing:.04em;color:var(--text-muted);padding:7px 10px 3px}
 .combo-list .ci{display:flex;justify-content:space-between;gap:10px;padding:5px 10px 5px 14px;cursor:pointer}
@@ -112,14 +113,14 @@ letter-spacing:.04em;color:var(--text-muted);padding:7px 10px 3px}
 .tcard .venue{font-weight:650;font-size:15px}
 .tcard .layout{color:var(--text-secondary);font-size:13px}
 .tcard .meta{display:flex;gap:8px;align-items:center;font-size:12px;white-space:nowrap}
-.tcard.now{border-color:var(--d1);box-shadow:0 0 0 1px var(--d1) inset}
-.tag.nowtag{border-color:var(--d1);color:var(--d1)}
+.tcard.now{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.tag.nowtag{border-color:var(--accent);color:var(--accent)}
 table.ov td{vertical-align:middle}
 table.ov td.l{white-space:normal}
 table.tanks{width:auto;min-width:min(100%,640px)}
 table.tanks td,table.tanks th{padding-left:14px}
 .po{display:none}
-@media (max-width:900px){.nm{display:none}}
+@media (max-width:1110px){.nm{display:none}}
 .carc{display:flex;align-items:flex-start}
 .carc .dot{flex:none;margin-top:6px}
 .carc + .sub{margin-left:14px}
@@ -142,21 +143,20 @@ button.x{border:0;background:none;color:var(--text-muted);font-size:17px;cursor:
 button.x:hover{color:var(--bad)}
 .empty{color:var(--text-secondary)}
 .toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;transition:opacity .2s,transform .2s;
-background:var(--text-primary);color:var(--surface-1);padding:9px 16px;border-radius:10px;font-size:13px;z-index:50;
+background:var(--text-primary);color:var(--surface-1);padding:9px 16px;border-radius:3px;font-size:13px;z-index:50;
 pointer-events:none;display:flex;gap:12px;align-items:center;max-width:90vw}
 .toast.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 .toast.bad{background:var(--bad);color:#fff}
 .toast .linkbtn{color:inherit;font-weight:600}
 code{font-size:12px}
-input.txt,select{padding:4px 7px;border:1px solid var(--border);border-radius:6px;background:var(--surface-0);color:var(--text-primary);font:inherit}
-button.primary{background:var(--d1);color:#fff;border:0;border-radius:8px;padding:7px 16px;cursor:pointer;font:inherit;font-weight:600}
+input.txt,select{padding:4px 7px;border:1px solid var(--border);border-radius:2px;background:var(--surface-0);color:var(--text-primary);font:inherit}
+button.primary{background:var(--accent);color:var(--accent-ink);border:0;border-radius:3px;padding:7px 16px;cursor:pointer;font:inherit;font-weight:600}
 button.primary:disabled{opacity:.5;cursor:default}
 .keyform{max-width:420px;margin:60px auto}
-.keyform input{width:100%;padding:8px;font-size:16px;border-radius:8px;border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);margin:4px 0}
+.keyform input{width:100%;padding:8px;font-size:16px;border-radius:3px;border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);margin:4px 0}
 .keyform + .keyform{margin-top:16px}
-#teamsel{margin-left:auto;align-self:center;padding:3px 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface-0);color:var(--text-primary);font:inherit;font-size:13px}
 .secret{display:flex;gap:6px;align-items:center;margin:6px 0}
-.secret input{flex:1;min-width:0;font-family:ui-monospace,Menlo,monospace;font-size:13px;padding:6px 8px;border:1px solid var(--border);border-radius:6px;background:var(--surface-0);color:var(--text-primary)}
+.secret input{flex:1;min-width:0;font-family:ui-monospace,Menlo,monospace;font-size:13px;padding:6px 8px;border:1px solid var(--border);border-radius:2px;background:var(--surface-0);color:var(--text-primary)}
 .acct form{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0}
 .acct h3{margin:0 0 6px}
 .card.acct{margin-bottom:10px}
@@ -170,7 +170,7 @@ button.primary:disabled{opacity:.5;cursor:default}
 .rgrid{display:grid;gap:10px}
 .rgrid .rmap{order:-1;min-width:0}
 .btn.rsz{display:none;margin-left:auto;font-size:12px;padding:2px 10px}
-@media (min-width:1200px){.rgrid{grid-template-columns:minmax(0,1fr) clamp(380px,34vw,640px)}
+@media (min-width:1360px){.rgrid{grid-template-columns:minmax(0,1fr) clamp(380px,34vw,640px)}
   .rgrid.big{grid-template-columns:clamp(400px,30vw,600px) minmax(0,1fr)}
   .rgrid .rmap{order:2;position:sticky;top:10px;align-self:start}
   .btn.rsz{display:inline-block}}
@@ -197,7 +197,7 @@ button.primary:disabled{opacity:.5;cursor:default}
 tr.ghost td{color:var(--text-secondary);border-top:1px dashed var(--border);border-bottom:1px dashed var(--border)}
 tr.ghost .dot{background:transparent;border:2px dashed var(--text-secondary);box-sizing:border-box;width:10px;height:10px}
 #rmap .cd text{font-size:11px;font-weight:700;fill:var(--text-primary);stroke:var(--surface-1);stroke-width:3;paint-order:stroke;pointer-events:none}
-.carcard{position:absolute;z-index:20;width:230px;background:var(--surface-1);border:1px solid var(--border);border-radius:10px;
+.carcard{position:absolute;z-index:20;width:230px;background:var(--surface-1);border:1px solid var(--border);border-radius:3px;
 box-shadow:0 8px 24px rgba(0,0,0,.18);padding:9px 11px;font-size:12px;pointer-events:none}
 .carcard .h{font-weight:650;font-size:14px}
 img.logo{width:26px;height:16px;object-fit:contain;vertical-align:-3px;margin-right:6px}
@@ -206,8 +206,6 @@ img.logo.big{width:34px;height:22px;vertical-align:-5px}
 .carcard table td:first-child{color:var(--text-secondary);text-align:left;padding-right:10px;white-space:nowrap}
 .carcard table td:last-child{text-align:right}
 @media (max-width:560px){.carcard{position:static;width:auto;box-shadow:none;margin-top:8px}}
-@media (max-width:560px){.tabs a{padding:8px 6px}}
-@media (max-width:440px){.tabs{gap:0}.tabs a{padding:8px 3px;font-size:13px}}   /* 7 tabs on one line down to 360 px */
 .dcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:10px}
 .dcard .h{font-weight:650;font-size:15px;display:flex;align-items:center;gap:7px}
 .dcard .h .dot{margin:0}
@@ -229,8 +227,8 @@ img.logo.big{width:34px;height:22px;vertical-align:-5px}
 #compare .card{margin:10px 0}
 #compare .h3{font-weight:650;font-size:15px;margin-bottom:2px}
 #compare .sub{font-size:12px;color:var(--text-muted)}
-#compare.drop{outline:2px dashed var(--d1);outline-offset:6px;border-radius:10px}
-.btn{display:inline-block;border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);border-radius:8px;padding:4px 12px;cursor:pointer;font:inherit;font-size:13px}
+#compare.drop{outline:2px dashed var(--accent);outline-offset:6px;border-radius:3px}
+.btn{display:inline-block;border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);border-radius:3px;padding:4px 12px;cursor:pointer;font:inherit;font-size:13px}
 .btn[hidden]{display:none}
 .cmpadd{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:8px 0 2px;font-size:13px}
 .upf{border-top:1px solid var(--grid);margin-top:10px;padding-top:8px}
@@ -241,7 +239,7 @@ img.logo.big{width:34px;height:22px;vertical-align:-5px}
 .cmppick label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--text-secondary);min-width:0;max-width:100%}
 .cmppick .k{display:flex;align-items:center;gap:6px}
 .cmppick .k .dot{margin:0}
-.cmppick select{font:inherit;font-size:13px;padding:4px 6px;border:1px solid var(--border);border-radius:6px;background:var(--surface-0);color:var(--text-primary);max-width:min(440px,calc(100vw - 70px))}
+.cmppick select{font:inherit;font-size:13px;padding:4px 6px;border:1px solid var(--border);border-radius:2px;background:var(--surface-0);color:var(--text-primary);max-width:min(440px,calc(100vw - 70px))}
 .cmpsum .big{font-size:20px;font-weight:650;margin-top:6px}
 .where{margin:6px 0 0;padding-left:22px;font-size:13px}
 .where li{margin:5px 0}
@@ -255,7 +253,7 @@ img.logo.big{width:34px;height:22px;vertical-align:-5px}
 .cn.w rect{stroke:var(--text-primary);stroke-width:1.6}
 .cmpcharts{position:relative}
 #cmpsvg{display:block;touch-action:pan-y}
-.cmpread{position:absolute;top:22px;z-index:5;background:var(--surface-1);border:1px solid var(--border);border-radius:8px;padding:6px 9px;
+.cmpread{position:absolute;top:22px;z-index:5;background:var(--surface-1);border:1px solid var(--border);border-radius:3px;padding:6px 9px;
 font-size:12px;box-shadow:0 6px 18px rgba(0,0,0,.16);pointer-events:none;white-space:nowrap}
 .cmpread table td{border:0;padding:1px 4px;text-align:right}
 .cmpread table td:first-child{text-align:left;color:var(--text-secondary);padding-left:0}
@@ -269,7 +267,7 @@ details.card[open] summary{margin-bottom:6px}
 #coach .card{margin:10px 0}
 #coach .h3{font-weight:650;font-size:15px;margin-bottom:2px}
 #coach .sub{font-size:12px;color:var(--text-muted)}
-#coach.drop{outline:2px dashed var(--d1);outline-offset:6px;border-radius:10px}
+#coach.drop{outline:2px dashed var(--accent);outline-offset:6px;border-radius:3px}
 #coach .row{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 #coach .row .card{margin:0}
 .comain .big{font-size:24px;font-weight:700;line-height:1.25;margin:4px 0 6px;max-width:34em}
@@ -300,14 +298,124 @@ details.card[open] summary{margin-bottom:6px}
 .cocs [data-trace],.cocs .coread{clear:both}
 .coai li::after{content:"";display:block;clear:both}
 @media (max-width:700px){.comain.wmap{grid-template-columns:minmax(0,1fr)}.comain .comap{margin:6px auto 0}}
-.cograde{display:inline-block;min-width:1.6em;text-align:center;font-weight:700;font-size:16px;border:1px solid var(--border);border-radius:6px;padding:1px 4px}
+.cograde{display:inline-block;min-width:1.6em;text-align:center;font-weight:700;font-size:16px;border:1px solid var(--border);border-radius:2px;padding:1px 4px}
+
+/* ---- the shell: the menu (a sidebar; below 900 px a bar at the bottom and a sheet), the session strip */
+a{color:inherit}
+main{padding:18px 22px 48px;min-width:0}
+body.in main{margin-left:var(--nav)}
+#side{display:none;position:fixed;inset:0 auto 0 0;width:var(--nav);background:#000;border-right:1px solid var(--border);
+flex-direction:column;overflow-y:auto;z-index:40;padding:0 0 10px}
+body.in #side{display:flex}
+#side .brand{display:block;padding:18px 16px 14px;text-decoration:none;font:700 25px/1 var(--cond);letter-spacing:.02em;text-transform:uppercase;
+overflow-wrap:anywhere;border-bottom:3px solid var(--accent);margin-bottom:8px}
+#side .brand small{display:block;font:500 13px/1.3 var(--cond);letter-spacing:.12em;color:var(--accent);margin-top:5px}
+.navg{font:600 13px/1 var(--cond);letter-spacing:.14em;text-transform:uppercase;color:var(--text-muted);padding:16px 16px 6px}
+.navl{display:flex;align-items:center;gap:10px;padding:8px 16px 8px 13px;border-left:3px solid transparent;color:var(--text-secondary);
+text-decoration:none;font-weight:500;font-size:14.5px}
+.navl svg{width:17px;height:17px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.navl:hover{color:var(--text-primary);background:var(--surface-1)}
+.navl.on{color:var(--text-primary);border-left-color:var(--accent);background:var(--surface-2)}
+.navl.on svg{color:var(--accent)}
+.navl .lv{margin-left:auto;width:8px;height:8px;border-radius:50%;background:var(--good)}
+.navu{margin-top:auto;border-top:1px solid var(--border);padding-top:8px}
+.navu select{margin:4px 16px 8px;width:calc(100% - 32px)}
+a:focus-visible,button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#bar,#sheet{display:none}
+@media (max-width:899px){:root{--bar:calc(58px + env(safe-area-inset-bottom))}
+  body.in main{margin-left:0;padding:14px 14px calc(var(--bar) + 24px)}
+  body.in #side{display:none}
+  body.in #bar{display:flex;position:fixed;left:0;right:0;bottom:0;height:var(--bar);padding-bottom:env(safe-area-inset-bottom);background:#000;border-top:1px solid var(--border);z-index:41}
+  #bar a,#bar button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:0;border-top:3px solid transparent;
+    background:none;color:var(--text-secondary);font:600 13px/1 var(--cond);letter-spacing:.04em;text-decoration:none;cursor:pointer;padding:0;position:relative}
+  #bar svg{width:21px;height:21px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  #bar .on{color:var(--text-primary);border-top-color:var(--accent)}#bar .on svg{color:var(--accent)}
+  #bar .lv{position:absolute;top:7px;left:calc(50% + 11px);width:8px;height:8px;border-radius:50%;background:var(--good)}
+  body.in #sheet.open{display:block;position:fixed;left:0;right:0;bottom:var(--bar);max-height:calc(100dvh - var(--bar) - 40px);overflow:auto;background:var(--surface-1);border-top:3px solid var(--accent);z-index:40;padding:0 0 12px;box-shadow:0 -400px 0 400px rgba(0,0,0,.55)}
+  #sheet .navl{padding-top:12px;padding-bottom:12px;font-size:16px}
+  .toast{bottom:calc(var(--bar) + 14px)}}
+#strip:empty{display:none}
+#strip{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin:-18px -22px 16px;padding:8px 22px;background:var(--surface-1);border-bottom:1px solid var(--border);font-size:13px;color:var(--text-secondary)}
+@media (max-width:899px){#strip{margin:-14px -14px 14px;padding:8px 14px}}
+#strip .st{font:700 14px/1 var(--cond);letter-spacing:.1em;padding:4px 8px 3px;background:var(--surface-2);color:var(--text-primary)}
+#strip .st.live{background:var(--good);color:#041a0a;display:inline-block}#strip .st.review{background:var(--accent);color:var(--accent-ink)}#strip .st.nodata{background:var(--bad);color:#200}
+#strip b{color:var(--text-primary);font-weight:600}
+#strip select{max-width:min(330px,100%);font-size:13px}
+#strip .bk{margin-left:auto}
+/* headings and figures */
+.top{align-items:center;margin-bottom:12px}
+.top .team{font:700 32px/1 var(--cond);text-transform:uppercase;letter-spacing:.01em}
+.top .big{font:700 27px/1 var(--cond)}
+.top .right .sub{font-size:12px}.top .big .sub{font-size:19px}
+.card{padding:13px 15px}
+.tile .v{font:700 34px/1.05 var(--cond);margin:3px 0}
+.tile .v small{font:600 18px/1 var(--cond)}
+.chip{border-radius:2px}
+.drv .now{font:700 30px/1.05 var(--cond)}.drv .now small{font:500 13px/1.4 system-ui,sans-serif}
+.dcard .big,.comain .big,.cocs .lost,.cmpsum .big{font-family:var(--cond)}
+.dcard .big{font-size:33px}.comain .big{font-size:28px;line-height:1.1}.cocs .lost{font-size:23px}
+.btn{border-radius:2px}.btn.go{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:650;text-decoration:none}
+a.btn{text-decoration:none}
+/* Car: what matters now (three panels, or the BOX bar with two), then the rest small */
+.keyp{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(195px,100%),1fr));gap:10px}
+.kp{background:var(--surface-1);border:1px solid var(--border);border-top:3px solid var(--accent);padding:13px 17px 14px;border-radius:0 0 3px 3px;min-width:0}
+.kp .k{font:600 16px/1 var(--cond);text-transform:uppercase;letter-spacing:.08em;color:var(--text-secondary)}
+.kp .v{font:700 clamp(50px,5.2vw,68px)/.95 var(--cond);margin:9px 0 8px;white-space:nowrap}
+.kp .v small{font:600 27px/1 var(--cond);color:var(--text-secondary);margin-left:2px}
+.kp .s{font-size:13px;color:var(--text-secondary)}
+.kp.pmwarn{border-color:var(--warn)}
+.fbar{height:9px;background:var(--surface-2);margin:0 0 9px;position:relative}
+.fbar i{display:block;height:100%;background:var(--text-primary)}
+.fbar.low i{background:var(--bad)}
+.pm{display:block;margin-top:2px}.pm.warn{color:var(--warn);font-weight:600}
+.boxbar{background:var(--box);color:var(--box-ink);display:flex;flex-wrap:wrap;align-items:center;gap:4px 26px;padding:14px 20px;margin-bottom:10px;border-radius:3px}
+.boxbar .t{font:700 58px/.95 var(--cond);letter-spacing:.01em}
+.boxbar .d{font-size:15px}.boxbar .d b{font:700 23px/1.1 var(--cond);display:block}
+.boxbar .r{margin-left:auto}
+.facts{display:flex;flex-wrap:wrap;gap:1px;background:var(--border);border:1px solid var(--border);margin-top:10px;border-radius:3px;overflow:hidden}
+.facts>div{flex:1 1 140px;min-width:0;background:var(--surface-1);padding:9px 14px 10px}
+.facts .k{font-size:12px;color:var(--text-secondary)}.facts .v{font:700 25px/1.1 var(--cond);margin:1px 0}
+.facts .v small{font:600 15px/1 var(--cond);color:var(--text-secondary)}.facts .s{font-size:12px;color:var(--text-secondary)}
+.facts .w2{flex:2 1 281px}
+.dstrip{display:flex;flex-wrap:wrap;gap:8px 30px;align-items:center;margin:10px 0 0}
+.dstrip .sub{font-size:12px;color:var(--text-secondary)}
+.dstrip .who{font:700 28px/1 var(--cond)}
+@media (max-width:560px){.keyp{grid-template-columns:1fr 1fr}.kp{padding:11px 12px}.kp .v{font-size:50px}.kp .v small{font-size:20px}.kp.wide{grid-column:1/-1}
+  .boxbar .t{font-size:50px}.boxbar .r{margin-left:0}.top .right{margin-left:0;width:100%}.top .team{font-size:28px}}
+@media (max-width:560px){.kp.wide{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 18px;align-items:center}.kp.wide .k{grid-column:1/-1}.kp.wide .v{margin-bottom:0}#strip{flex-wrap:nowrap}#strip>span:not(.st){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}#strip select{min-width:0;flex:1}#strip .bk{white-space:nowrap}}
+/* Home */
+.hst{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;color:var(--text-secondary);font-size:13px}
+.golive{display:flex;flex-wrap:wrap;align-items:center;gap:6px 22px;background:var(--accent);color:var(--accent-ink);padding:15px 20px;margin-bottom:12px;text-decoration:none;border-radius:3px}
+.golive .t{font:700 34px/1 var(--cond);text-transform:uppercase}.golive .go2{margin-left:auto;font:700 21px/1 var(--cond)}
+.hero{position:relative;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,44%);background:var(--surface-1);border:1px solid var(--border);border-left:5px solid var(--accent);border-radius:3px;min-height:290px}
+.hero .in{padding:24px 26px;display:flex;flex-direction:column;align-items:flex-start;min-width:0}
+.hero .ey{font:600 16px/1 var(--cond);text-transform:uppercase;letter-spacing:.12em;color:var(--accent)}
+.hero .tr{font:700 50px/.98 var(--cond);text-transform:uppercase;margin:9px 0 7px;overflow-wrap:anywhere}
+.hero .nums2{display:flex;flex-wrap:wrap;gap:10px 32px;margin:20px 0 22px}
+.hero .nums2 b{display:block;font:700 34px/1 var(--cond)}.hero .nums2 span{font-size:12px;color:var(--text-secondary)}
+.hero .ac{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}.hero .ac .btn{padding:8px 17px;font-size:14px}
+.hero .mp{background:repeating-linear-gradient(115deg,#1b1a19 0 2px,transparent 2px 15px);display:flex;align-items:center;justify-content:center;padding:18px;min-width:0}
+.hero .mp svg{max-width:100%;height:auto;display:block}
+.hgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr));gap:10px;margin-top:10px}
+.hc h3{font:600 17px/1.2 var(--cond);text-transform:uppercase;letter-spacing:.05em;margin:0 0 8px}
+.hc .cost{font:700 48px/1 var(--cond)}.hc .cost small{font:600 19px/1 var(--cond);color:var(--text-secondary)}
+.hc .what{font-size:15px;margin:7px 0 11px;max-width:34em}
+.hc .mini{float:right;margin:0 0 6px 14px}
+.lead{display:grid;grid-template-columns:auto minmax(0,1fr) auto auto;gap:7px 13px;align-items:center}
+.lead .p{font:700 21px/1 var(--cond);color:var(--text-muted)}.lead .tm{font:700 21px/1 var(--cond);text-align:right}.lead .gp{color:var(--text-secondary);text-align:right;font-size:13px}
+.rs{display:grid;grid-template-columns:62px minmax(0,1fr) auto;gap:0 13px}
+.rs button{all:unset;cursor:pointer;display:grid;grid-template-columns:subgrid;grid-column:1/-1;align-items:center;padding:9px 6px;border-top:1px solid var(--grid)}
+.rs button:hover{background:var(--surface-2)}.rs button:focus-visible{outline:2px solid var(--accent)}
+.rs .d{font:600 17px/1 var(--cond);color:var(--text-secondary)}.rs .b{font:700 19px/1 var(--cond);text-align:right}.rs .sub{font-size:12px;color:var(--text-muted)}
+.steps{counter-reset:n;list-style:none;margin:0;padding:0;display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}
+.steps li{counter-increment:n}.steps li::before{content:counter(n);font:700 42px/1 var(--cond);color:var(--accent);display:block;margin-bottom:6px}
+@media (max-width:700px){.hero{grid-template-columns:1fr}.hero .in{padding:18px}.hero .tr{font-size:38px}.hero .mp{order:-1;padding:14px}.hero .mp svg{max-height:170px}.golive .go2{margin-left:0}}
 </style>
 </head>
 <body>
-<nav id="tabs" class="tabs" style="display:none">
-  <a href="#team" data-tab="team">Team<span class="np"> car</span></a><a href="#race" data-tab="race">Race</a><a href="#field" data-tab="field">Field</a><a href="#report" data-tab="report">Report</a><a href="#drivers" data-tab="drivers">Drivers</a><a href="#sessions" data-tab="sessions">Sessions</a><a href="#fuel" data-tab="fuel">Fuel<span class="np"> data</span></a>
-</nav>
-<div id="app"><div class="banner info">Connecting to the hub…</div></div>
+<nav id="side" aria-label="Menu"></nav>
+<main><div id="strip"></div><div id="app"><div class="banner info">Connecting to the hub…</div></div></main>
+<div id="sheet"></div><nav id="bar" aria-label="Menu"></nav>
 <script>
 "use strict";
 // Login (accounts.py): a name and password once per browser; the hub then keeps the browser logged
@@ -366,7 +474,7 @@ async function hubGet(path, ms = 6000){
 function stopPolling(){ gen++; clearTimeout(timer); }
 function loginPage(html){
   loginShown = true; stopPolling();
-  document.getElementById("tabs").style.display = "none";
+  document.body.classList.remove("in"); setStrip("");
   app.innerHTML = html;
 }
 function onForm(form, send){
@@ -392,7 +500,7 @@ function askLogin(setup, key){
   ME = null;
   const setupForm = setup ? `<form class="keyform card" id="setup"><h3>Set up this hub</h3>
     <p class="muted">Nobody has an account here yet. Enter the team key (the hub's <code>--key</code>, the one the agents use),
-    your name and a password: you'll own the team and can invite your teammates (<i>Sessions → Team and account</i>).</p>
+    your name and a password: you'll own the team and can invite your teammates (<i>Team and account</i>).</p>
     <input id="skey" type="password" autocomplete="off" placeholder="team key" value="${esc(key || "")}">
     <input id="sname" autocomplete="username" placeholder="your name">
     <input id="spw" type="password" autocomplete="new-password" placeholder="a password (8 characters or more)">
@@ -446,12 +554,7 @@ function setMe(d){
   try { saved = localStorage.getItem("teamdash.team"); } catch (e) {}
   const t = d.teams.find(x => String(x.id) === saved) || d.teams[0];
   TEAM = t ? t.id : null;
-  const nav = document.getElementById("tabs");
-  let sel = document.getElementById("teamsel");
-  if (d.teams.length < 2) { if (sel) sel.remove(); return; }
-  if (!sel) { sel = document.createElement("select"); sel.id = "teamsel"; sel.className = "np"; sel.title = "Team"; nav.appendChild(sel);
-              sel.onchange = () => switchTeam(sel.value); }
-  sel.innerHTML = teamOptions();
+  navDraw();
 }
 const teamOptions = () => ME.teams.map(t => `<option value="${t.id}"${t.id === TEAM ? " selected" : ""}>${esc(t.name)}</option>`).join("");
 function switchTeam(id){
@@ -480,21 +583,90 @@ async function boot(){
   start();
 }
 
-// ---- tabs: each one polls its own endpoint, only while it is shown (and the page is visible)
-const TABS = {team: {every: 1000, load: loadTeam}, race: {every: 1000, load: loadRace}, field: {every: 2000, load: loadField},
-              report: {every: 10000, load: loadReport}, drivers: {every: 10000, load: loadDrivers},
+// ---- the pages: each one polls its own endpoint, only while it is shown (and the page is visible)
+const TABS = {home: {every: 5000, load: loadHome}, team: {every: 1000, load: loadTeam}, race: {every: 1000, load: loadRace}, field: {every: 2000, load: loadField},
+              report: {every: 10000, load: loadReport, nav: "field"}, drivers: {every: 10000, load: loadDrivers},
               sessions: {every: 30000, load: loadSessions}, fuel: {every: 5000, load: loadFuel},
-              compare: {every: 30000, load: loadCompare, nav: "drivers"},     // Compare laps: under Drivers
-              coach: {every: 30000, load: loadCoach, nav: "drivers"},         // Coach: under Drivers
-              account: {every: 30000, load: loadAccount, nav: "sessions"}};   // Team and account: under Sessions
+              compare: {every: 30000, load: loadCompare},
+              coach: {every: 30000, load: loadCoach},
+              account: {every: 30000, load: loadAccount}};
 let tab = "team", gen = 0, timer = null;
+// ---- the menu: the same pages in the sidebar and, on a phone, in the bar and its sheet
+const ICON = {home: '<path d="M3 11l9-8 9 8M5 9.5V21h14V9.5M10 21v-6h4v6"/>', team: '<path d="M4 19a10 10 0 1 1 16 0M12 14l5-6"/><circle cx="12" cy="14" r="1.6"/>',
+  race: '<path d="M7 20c-4 0-4-5-1-6l9-3c3-1 2-3 0-3H9C5 8 6 4 9 4h8c5 0 5 8 1 9l-6 2c-2 1-1 3 1 3h5"/>', field: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M10 2h4"/>',
+  coach: '<path d="M4 20V4M4 5h13l-3 4 3 4H4"/>', compare: '<path d="M3 16c4 0 4-9 8-9s4 7 10 7M3 11c5 0 5 8 9 8s4-11 9-11"/>', drivers: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-9 16-9 16 0"/>',
+  sessions: '<path d="M4 5h16v16H4zM4 10h16M8 2v5M16 2v5"/>', fuel: '<path d="M4 21V4h9v17M3 21h11M4 10h9M13 8l4 3v6a2 2 0 0 0 4 0V9l-3-3"/>', account: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-9 16-9 16 0"/>',
+  more: '<path d="M4 6h16M4 12h16M4 18h16"/>'};
+const MENU = [["", ["home"]], ["Race", ["team", "race", "field"]], ["Improve", ["coach", "compare", "drivers"]], ["Team", ["sessions", "fuel"]]];
+const PAGE = {home: "Home", team: "Car", race: "Track & gaps", field: "Rival stops", coach: "Coach", compare: "Compare laps", drivers: "Driver stats",
+              sessions: "Sessions", fuel: "Fuel data", account: "Team and account"};
+const STRIP_TABS = ["team", "race", "field", "report"];       // the pages about one session
+const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
+let carLive = false, liveAt = 0;
+const isRunning = c => ["live", "frozen"].includes((c.fresh || {}).state);
+function navDraw(){
+  const link = k => `<a class="navl" href="#${k}" data-tab="${k}">${icon(k)}<span>${esc(PAGE[k])}</span></a>`, t = myTeam();
+  const groups = MENU.map(([g, ks]) => (g ? `<div class="navg">${g}</div>` : "") + ks.map(link).join("")).join("");
+  const user = `<div class="navu">${ME.teams.length > 1 ? `<select class="teamsel" aria-label="Team">${teamOptions()}</select>` : ""}
+    <a class="navl" href="#account" data-tab="account">${icon("account")}<span>${esc(ME.user.name)}</span></a></div>`;
+  document.getElementById("side").innerHTML = `<a class="brand" href="#home">${esc(t ? t.name : "teamdash")}<small>TEAMDASH</small></a>` + groups + user;
+  document.getElementById("sheet").innerHTML = groups + user;
+  document.getElementById("bar").innerHTML = [["home", "Home"], ["team", "Car"], ["race", "Race"], ["coach", "Coach"]].map(([k, n]) =>
+    `<a href="#${k}" data-tab="${k}">${icon(k)}${n}</a>`).join("") + `<button id="more" aria-expanded="false" aria-controls="sheet">${icon("more")}More</button>`;
+  document.querySelectorAll(".teamsel").forEach(x => x.onchange = () => switchTeam(x.value));
+  document.getElementById("more").onclick = () => sheetOpen(!document.getElementById("sheet").classList.contains("open"));
+}
+function sheetOpen(on){
+  document.getElementById("sheet").classList.toggle("open", on);
+  document.getElementById("more").setAttribute("aria-expanded", on);
+}
+document.addEventListener("click", e => { if (document.getElementById("more") && !e.target.closest("#more") && !e.target.closest("#sheet .teamsel")) sheetOpen(false); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && document.getElementById("more")) sheetOpen(false); });
+function navOn(t){
+  t = TABS[t].nav || t;
+  document.querySelectorAll("#side [data-tab],#bar [data-tab],#sheet [data-tab]").forEach(a => {
+    const on = a.dataset.tab === t;
+    a.classList.toggle("on", on); on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"); });
+  document.getElementById("more").classList.toggle("on", !["home", "team", "race", "coach"].includes(t));
+}
+function navLive(on){                                 // a green dot at Car while a session runs
+  if (on === carLive && document.querySelectorAll("[data-tab=team] .lv").length === (on ? 3 : 0)) return;
+  carLive = on;
+  document.querySelectorAll("[data-tab=team]").forEach(a => { const d = a.querySelector(".lv"); if (d) d.remove(); if (on) a.insertAdjacentHTML("beforeend", `<i class="lv" title="a session is running"></i>`); });
+}
+// ---- the session strip above Car, Track & gaps and Rival stops: which session it is, the others of the
+// last 12 hours, and the way back to now. Rewritten only when it changes (a redraw would close the list).
+let stripSig = "";
+function setStrip(h){ if (h !== stripSig) { stripSig = h; document.getElementById("strip").innerHTML = h; } }
+function sessStrip(state, track, type, list, cur){
+  const old = !!archived || pinned || !!fieldSel, st = old && state !== "live" ? ["review", "REVIEW"] : {live: ["live", "LIVE"], frozen: ["nodata", "NO DATA"]}[state] || ["", "ENDED"];
+  const pick = list.length > 1 ? `<select id="stripsel" aria-label="Session">${list.map(x => `<option value="${esc(x.key)}"${x.key === cur ? " selected" : ""}>${esc(x.label)}</option>`).join("")}</select>` : "";
+  setStrip(`<span class="st ${st[0]}">${st[1]}</span>` + (pick || `<span><b>${esc(track || "")}</b> · ${esc(type || "")}</span>`)
+    + (archived ? `<span>${esc(archived.label.split(" · ").pop())}</span>` : "") + (old ? `<button class="btn go bk" id="backnow">Back to now</button>` : ""));
+}
+function stripNone(){                                 // nothing to show here for this session: only the way back
+  if (!archived) return setStrip("");
+  const [track, type] = archived.label.split(" · ");
+  sessStrip("ended", track, type, [], null);
+}
+document.getElementById("strip").addEventListener("change", e => {
+  if (e.target.id !== "stripsel") return;
+  const key = e.target.value, first = e.target.options[0].value === key;
+  archived = null; reportEtag = null;
+  if (key.split("_").length > 2) { selected = key; pinned = !first; fieldSel = first ? null : fieldKeyOf(key); }
+  else { fieldSel = first ? null : key; if (first) { selected = null; pinned = false; } }
+  restart();
+});
+document.getElementById("strip").addEventListener("click", e => { if (e.target.closest("#backnow")) backToNow(); });
+function backToNow(){ archived = null; selected = null; pinned = false; fieldSel = null; reportEtag = null; setStrip(""); restart(); }
 function start(){
   loginShown = false;                   // the tabs are up: a 401 shows the login form again
   if (!ME || /^#(invite|reset)=/.test(location.hash)) return boot();
   tab = TABS[location.hash.slice(1)] ? location.hash.slice(1) : "team";
-  const nav = document.getElementById("tabs");
-  nav.style.display = "flex";
-  nav.querySelectorAll("a").forEach(a => a.classList.toggle("on", a.dataset.tab === (TABS[tab].nav || tab)));
+  document.body.classList.add("in");
+  if (!STRIP_TABS.includes(tab)) setStrip("");
+  navOn(tab);
+  scrollTo(0, 0);
   app.innerHTML = `<div class="banner info">Loading…</div>`;
   restart();
 }
@@ -502,6 +674,10 @@ function restart(){ gen++; clearTimeout(timer); loop(gen); }
 async function loop(g){
   try { if (document.visibilityState !== "hidden") await TABS[tab].load(); }
   catch (e) { console.error(e); }                     // a drawing error must not stop the polling
+  if (g === gen && !loginShown && !["home", "team"].includes(tab) && Date.now() - liveAt > 30000 && document.visibilityState !== "hidden") {
+    liveAt = Date.now();                              // the menu's green dot: Home and Car see it by themselves
+    api("/api/state").then(r => r.json()).then(d => navLive((d.cars || []).some(isRunning))).catch(() => {});
+  }
   if (g === gen && !loginShown) timer = setTimeout(() => loop(g), TABS[tab].every);
 }
 window.addEventListener("hashchange", start);
@@ -553,7 +729,7 @@ function driverColors(laps, extra){
   return map;
 }
 
-// ---- Team car tab. Every session the hub lists is live, frozen (no data for > 10 s but it may
+// ---- Car page. Every session the hub lists is live, frozen (no data for > 10 s but it may
 // still be running: the last values stay, greyed out and timed) or ended (a review of its laps).
 function freshOf(c){
   const f = c.fresh || {state: "live", age: 0};
@@ -574,13 +750,13 @@ function render(data){
   if (tab !== "team") return;
   const cars = data.cars || [];
   const c = pickCar(cars);
-  if (!c) { app.innerHTML = connDiv() + landing(cars); bindCars(data, cars); return; }
+  navLive(cars.some(isRunning));
+  if (!c) { setStrip(""); homeShow(cars); return; }         // nothing running: Home, until a session starts
+  navOn("team");
   const f = freshOf(c), m = c.meta || {};
   const colors = driverColors(c.laps || [], [m.current_driver, ...(c.agents || []).map(a => a.name)]);
-  let h = connDiv() + archDiv(pinned && archived && c.key === archived.key);
-  if (cars.length > 1) {
-    h += `<div class="cars">` + cars.map(x => `<button data-k="${esc(x.key)}" class="${x.key === selected ? "on" : ""}">#${esc(x.meta.car_number)} ${esc(x.meta.team || "")} · ${esc(x.meta.session_type || "")}${(x.fresh || {}).state === "ended" ? ` <span class="muted">· ended ${esc(atText(x.fresh.since))}</span>` : ""}</button>`).join("") + `</div>`;
-  }
+  sessStrip(f.state, m.track, m.session_type, cars.map(x => ({key: x.key, label: [x.meta.track, x.meta.session_type, (x.fresh || {}).state === "ended" ? "ended " + atText(x.fresh.since) : ""].filter(Boolean).join(" · ")})), c.key);
+  let h = connDiv();
   h += f.state === "ended" ? reviewPart(c, f, cars) : livePart(c, f, colors, data.agent_version);
   h += lapsPart(c, colors);
   if (f.state !== "ended") {
@@ -588,27 +764,83 @@ function render(data){
     h += `<p class="muted" style="font-size:12px;margin-top:14px">Fuel data from ${esc(c.priv_from || "–")}'s PC${pa != null ? ` · ${agoText(pa)}` : ""}. Fuel per lap = average of the last 5 green laps (no pit, caution, swap or slow laps).${pl.pit_loss_s ? ` Finish lap allows ~${f1(pl.pit_loss_s, 0)} s per stop still to come.` : ""}</p>`;
   }
   app.innerHTML = h;
-  bindCars(data, cars);
 }
-function bindCars(data, cars){
-  app.querySelectorAll("[data-k]").forEach(b => b.onclick = () => {
-    const active = cars.find(x => (x.fresh || {}).state !== "ended");
-    selected = b.dataset.k; pinned = !active || selected !== active.key; render(data); });
-  const home = document.getElementById("home");
-  if (home) home.onclick = () => { selected = null; pinned = false; render(data); };
+// ---- Home: the last session, what to work on, the drivers at that track, recent sessions. From what the
+// other pages use too; one that fails only leaves its own card out.
+let home = {at: 0}, homeTry = 0;
+async function loadHome(){
+  let d;
+  try { d = await (await api("/api/state")).json(); }
+  catch (e) { if (!offline(e)) return; d = teamData || {cars: []}; }
+  const cars = d.cars || [];
+  teamData = d; teamAt = Date.now();
+  navLive(cars.some(isRunning));
+  await homeShow(cars);
 }
-
-function landing(cars){
-  let h = `<div class="banner info">Hub is running. Waiting for agents – start <b>agent.py</b> on each teammate's PC and join the session.</div>`;
-  if (!cars.length) return h + `<p class="note">Earlier sessions: see <a href="#sessions">Sessions</a>.</p>`;
-  const rows = cars.map(x => {
-    const f = freshOf(x), m = x.meta || {}, laps = x.laps || [];
-    return `<tr><td class="l"><button class="linkbtn" data-k="${esc(x.key)}">${esc(m.session_type || "Session")}</button>
-      <div class="sub">${esc([`${m.team || ""} #${m.car_number || "?"}`, m.car_name, m.track].filter(Boolean).join(" · "))}</div></td>
-      <td>${laps.length ? laps[laps.length - 1].lap : "–"}</td><td>${(x.stops || []).length}</td><td class="l"><span class="nw">${atText(f.since)}</span><div class="sub">${agoText(f.age)}</div></td></tr>`;
-  }).join("");
-  return h + `<h2>Recent sessions</h2><div class="card tw"><table class="ov tight"><tr><th class="l">Session</th><th>Laps</th><th>Stops</th><th class="l">Last data</th></tr>${rows}</table>
-    <p class="note">Sessions of the last 12 hours. Earlier ones stay saved on the hub: see <a href="#sessions">Sessions</a>.</p></div>`;
+async function homeFetch(){
+  if (Date.now() - home.at < 30000 || Date.now() - homeTry < 5000) return;
+  homeTry = Date.now();
+  const get = async (p, ms) => { try { const x = await api(p, {}, ms); return x.ok ? await x.json() : null; } catch (e) { return null; } };
+  const [ss, drv, co] = await Promise.all([get("/api/sessions", 10000), get("/api/drivers?kind=all", 10000), get("/api/coach", 15000)]);
+  if (!ss) return;
+  const last = (ss.sessions || []).find(x => x.state === "ended") || null;
+  const tr = last && drv ? (drv.tracks || []).find(t => t.track === last.track && t.car === last.car) : null;
+  const key = last ? last.track : null, map = key && home.mapKey === key ? home.map
+    : key ? await get(`/api/trackmap?path=${encodeURIComponent((tr && tr.track_path) || "")}&track=${encodeURIComponent(key)}`, 8000) : null;
+  home = {at: Date.now(), ss: ss.sessions || [], last, tr, co, map, mapKey: map ? key : null};
+}
+async function homeShow(cars){
+  const g = gen;
+  if (tab === "team") navOn("home");
+  await homeFetch();
+  if (g !== gen || !["home", "team"].includes(tab)) return;
+  const h = connDiv() + homeHtml(cars);
+  if (app.dataset.home !== h || !document.getElementById("home")) { app.innerHTML = h; app.dataset.home = h; }
+}
+function outlineSvg(m, W, Hmax){
+  // the track's outline with the line where a lap starts
+  const P = (m && m.points) || [];
+  if (P.length < 20) return "";
+  const xs = P.map(p => p[0]), ys = P.map(p => p[1]), x0 = Math.min(...xs), y1 = Math.max(...ys), pad = 14;
+  const w = Math.max(...xs) - x0 || 1, h = y1 - Math.min(...ys) || 1, k = Math.min((W - 2 * pad) / w, (Hmax - 2 * pad) / h);
+  const w1 = Math.round(w * k + 2 * pad), h1 = Math.round(h * k + 2 * pad), S = P.map(p => [pad + (p[0] - x0) * k, pad + (y1 - p[1]) * k]);
+  const line = S.map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" "), [p, q] = [S[0], S[1]], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+  const ux = (q[0] - p[0]) / l, uy = (q[1] - p[1]) / l;
+  return `<svg viewBox="0 0 ${w1} ${h1}" width="${w1}" height="${h1}" role="img" aria-label="Track map"><polygon points="${line}" fill="none" stroke="#000" stroke-width="13" stroke-linejoin="round"/>
+    <polygon points="${line}" fill="none" stroke="var(--text-primary)" stroke-width="5" stroke-linejoin="round"/>
+    <line x1="${p[0] - uy * 11}" y1="${p[1] + ux * 11}" x2="${p[0] + uy * 11}" y2="${p[1] - ux * 11}" stroke="var(--accent)" stroke-width="5"/></svg>`;
+}
+function homeHtml(cars){
+  const run = cars.find(x => (x.fresh || {}).state !== "ended"), ss = home.ss || [], x = home.last, tr = home.tr, a = home.co && home.co.analysis;
+  let h = `<div id="home"><div class="top"><span class="team">Home</span><span class="right hst">${run ? "" : hubDown ? "" : `<span class="live ended"><i></i>No session running. The Car page starts by itself when an agent sends one.</span>`}</span></div>`;
+  if (run) { const m = run.meta || {}, r = run.race || {};
+    h += `<a class="golive" href="#team"><span class="t">${(run.fresh || {}).state === "live" ? "Live now" : "Session running, no data"}</span><span>${esc([m.track, m.session_type, m.current_driver ? m.current_driver + " driving" : "", r.pos > 0 ? "P" + r.pos : ""].filter(Boolean).join(" · "))}</span><span class="go2">Open Car →</span></a>`; }
+  if (!home.at) return h + `<div class="banner info">Loading…</div></div>`;
+  if (!ss.length) return h + `<h2>Get started</h2><ol class="steps"><li class="card"><b>Start the agent on each PC</b><p class="note">It runs next to iRacing and sends the car's data here. Everyone needs an agent key: <a href="#account">Team and account</a>.</p></li>
+      <li class="card"><b>Invite your teammates</b><p class="note">Make them a link under <a href="#account">Team and account</a>: they choose their own name and password.</p></li>
+      <li class="card"><b>Drive a lap</b><p class="note">This page then shows your last session, and Coach where you lose time.</p></li></ol></div>`;
+  if (x) {
+    const num = (v, t) => `<div><b>${v}</b><span>${t}</span></div>`, race = !isPractice(x), map = outlineSvg(home.map, 470, 270);
+    h += `<section class="hero"${map ? "" : ` style="grid-template-columns:1fr"`}><div class="in"><div class="ey">Last session · ${esc(atText(x.when))}</div><div class="tr">${esc((x.track || "?").split(" - ")[0])}</div>
+      <div class="muted">${esc([(x.track || "").split(" - ")[1], x.session_type, x.car, (x.drivers || []).join(", ")].filter(Boolean).join(" · "))}</div>
+      <div class="nums2">${num(x.best ? lapTime(x.best) : "–", "best lap")}${num(x.laps, "laps")}${num(x.stops, "pit stops")}</div>
+      <div class="ac">${openBtn(x.key, x.session_type, x.track, x.when, race ? "Open the race" : "Open the session").replace("linkbtn", "btn go")}${race && x.field ? openBtn(x.key, x.session_type, x.track, x.when, "Rival stops", "report").replace("linkbtn", "btn") : ""}<button class="btn" data-cmp="${esc(x.track)}" data-kind="${race ? "race" : "practice"}">Compare drivers</button></div></div>
+      ${map ? `<div class="mp">${map}</div>` : ""}</section>`;
+  }
+  const cards = [];
+  if (a && a.main && a.corners[a.main.corner - 1]) {
+    const c = a.corners[a.main.corner - 1], s = home.co.sel, o = home.co.options.find(g => g.track_path === s.track);
+    cards.push(`<section class="card hc">${coMap(a, 150, 120, c.n).replace("comap comini", "comap mini")}<h3>${home.co.mine ? "Work on this" : esc(s.driver) + " can work on this"}</h3><div class="muted">${esc(o ? o.track : "")}, corner ${c.n}</div>
+      <div class="cost">${f1(c.loss, 2)} s <small>a lap</small></div><div class="what">${coText(a.main.text)}</div><a class="btn go" href="#coach">Open Coach</a></section>`);
+  }
+  if (tr && tr.drivers.length) cards.push(`<section class="card hc"><h3>Drivers at ${esc(tr.track.split(" - ")[0])}</h3><div class="lead">${tr.drivers.slice(0, 5).map((d, i) =>
+      `<span class="p">${i + 1}</span><span>${esc(d.driver)}<div class="sub muted" style="font-size:12px">${plural(d.laps, "lap")}</div></span><span class="tm">${lapTime(d.best)}</span><span class="gp">${d.gap_best ? "+" + f1(d.gap_best, 3) : i ? "" : "fastest"}</span>`).join("")}</div>
+      <p class="note"><a href="#drivers">Driver stats</a></p></section>`);
+  if (cards.length) h += `<div class="hgrid">${cards.join("")}</div>`;
+  h += `<section class="card hc" style="margin-top:10px"><h3>Recent sessions</h3><div class="rs">${ss.slice(0, 5).map(y =>
+    `<button data-open="${esc(y.key)}" data-to="team" data-label="${esc(sessLabel(y.session_type, y.track, y.when))}"><span class="d">${esc(dayShort(y.when))}</span><span>${esc(y.track || "")}<div class="sub">${esc([y.session_type, plural(y.laps, "lap"), (y.drivers || []).join(", ")].filter(Boolean).join(" · "))}</div></span><span class="b">${lapTime(y.best)}</span></button>`).join("")}</div>
+    <p class="note"><a href="#sessions">All sessions</a></p></section>`;
+  return h + `</div>`;
 }
 
 function livePart(c, f, colors, want){
@@ -616,8 +848,8 @@ function livePart(c, f, colors, want){
   const frozen = f.state === "frozen";
   // ---- header
   const finishLap = pl.finish != null ? pl.finish : r.finish != null ? Math.round(r.finish) : null;
-  let h = `<div class="top"><span class="team">${esc(m.team || "Team")} #${esc(m.car_number || "?")}</span>
-    <span class="sub">${esc(m.car_name || "")} · ${esc(m.track || "")} · ${esc(m.session_type || "")}</span>
+  let h = `<div class="top"><span class="team">Car #${esc(m.car_number || "?")}</span>
+    <span class="sub">${esc(m.car_name || "")}</span>
     <span class="right"><span class="nums${frozen ? " frozen" : ""}">
       ${r.time_remain != null ? `<span><span class="sub">time left</span> <span class="big">${clock(r.time_remain)}</span></span>` : ""}
       <span><span class="sub">lap</span> <span class="big">${r.our_prog != null ? lapOf(r.our_prog) : "–"}${finishLap ? ` <span class="sub">/ ~${finishLap}</span>` : ""}</span></span>
@@ -646,56 +878,48 @@ function livePart(c, f, colors, want){
   const outdated = [...new Set((c.agents || []).filter(old).map(a => a.name))];
   if (outdated.length && !frozen) h += `<div class="banner warn">Update the agent on ${outdated.map(n => `<b>${esc(n)}</b>'s`).join(" and ")} PC${outdated.length > 1 ? "s" : ""}: it isn't the version the hub runs. Stop it (Ctrl+C), run <code>git pull</code> in the iracing-pitwall folder and start it again. Until then it keeps working, without the latest fixes.</div>`;
   const dmg = (p.repair_s || 0) > 0 || (p.opt_repair_s || 0) > 0, cond = condText(r);
-  h += `<div class="card drv">
-    <div class="now"><small>${frozen ? "last seen driving" : "driving now"}</small><span class="dot" style="width:12px;height:12px;background:${colors[m.current_driver] || "var(--text-muted)"}"></span>${esc(m.current_driver || "–")}</div>
-    <div><div class="sub">this stint</div><b>${plural(curLaps.length, "lap")}</b>${sn.time_s != null ? ` · ${clock(sn.time_s)}` : ""}${curLaps.length ? ` · since lap ${curLaps[0].lap}` : ""}</div>
+  const driver = `<div class="card dstrip">
+    <div><div class="sub">${frozen ? "last seen driving" : "driving now"}</div><span class="who"><span class="dot" style="width:12px;height:12px;background:${colors[m.current_driver] || "var(--text-muted)"}"></span>${esc(m.current_driver || "–")}</span></div>
+    <div><div class="sub">this stint</div><b>${plural(curLaps.length, "lap")}</b>${sn.time_s != null ? ` · ${clock(sn.time_s)}` : ""}${curLaps.length ? `<div class="sub">since lap ${curLaps[0].lap}</div>` : ""}</div>
     ${incCell(c.incidents, p)}
     ${dmg ? `<span class="chip warn">damage: ${f1(p.repair_s, 0)} s repair${(p.opt_repair_s || 0) > 0 ? ` + ${f1(p.opt_repair_s, 0)} s optional` : ""}</span>` : ""}
     ${cond ? `<span class="chip" title="what iRacing says about the weather">${esc(cond)}</span>` : ""}
     <div class="chips" style="margin-left:auto">${agents}</div></div>`;
-  // ---- tiles
-  const t = [];
-  const usable = pl.usable || p.usable;
-  t.push(tile("Fuel", pl.fuel != null ? `${pl.estimated ? "~" : ""}${f1(pl.fuel)} <small>L</small>` : "–",
-    pl.estimated ? `estimate · last reading ${f1(pl.est_laps, 1)} laps ago`
-      : usable && pl.fuel != null ? `${Math.round(100 * pl.fuel / usable)}% of ${f1(usable, 0)} L usable` : (pl.status === "no_fuel_data" ? "no data from the car" : "")));
-  t.push(tile("Fuel per lap", pl.fpl ? `${f1(pl.fpl, 2)} <small>L</small>` : "–",
-    pl.fpl ? `${esc(pl.fpl_source || "")}${st.fpl_race ? ` · race avg ${f1(st.fpl_race, 2)}` : ""}` : "after 2 green laps"));
-  t.push(tile("Laps of fuel", pl.laps_left != null ? f1(pl.laps_left, 1) : "–", pl.lap_time ? `at ${lapTime(pl.lap_time)} per lap` : ""));
-  if (pl.status === "to_finish") {
-    t.push(tile("Fuel to the finish", "OK", `${f1(pl.margin_laps, 1)} laps spare · finish after lap ${finishLap ?? "?"}`));
-  } else if (pl.box_lap != null) {
-    const boxNow = pl.status === "box" && !frozen;          // a frozen "box this lap" may be long gone
-    t.push(tile(boxNow ? "BOX THIS LAP" : "Box at end of lap", `${pl.box_lap}`,
-      `${boxNow ? "last lap the fuel allows" : `in ${plural(Math.max(0, Math.floor(pl.box_in_laps)), "lap")}${pl.box_in_s ? ` · ~${clock(pl.box_in_s)}` : ""}`}`, boxNow ? "box" : ""));
-  }
-  if (pl.fuel_to_finish != null) t.push(tile("Fuel to finish", `${f1(pl.fuel_to_finish, 0)} <small>L</small>`,
-    `${pl.stops_needed ? `${pl.stops_needed} stop${pl.stops_needed > 1 ? "s" : ""} left` : "no stop needed"}${pl.window && pl.window[0] != null ? ` · window L${pl.window[0]}–L${pl.window[1]}` : ""}`));
-  if (pl.add_at_box != null) {
-    // what's set in iRacing's pit menu now (the crew chief or the driver sets it; read on the driving PC)
-    const pm = !frozen && pl.pit_menu, bad = pm && pm.check !== "ok";
-    const pmText = !pm ? "" : pm.check === "off" ? "pit menu: fuel not ticked"
-      : `pit menu: ${f1(pm.l, 0)} L${pm.check === "low" ? ", too little" : pm.check === "high" ? ", more than needed" : ""}`;
-    t.push(tile(`Next stop (lap ${pl.box_lap})`,
-      pl.add_at_box_kind === "fill up" ? `Fill <small>+${f1(pl.add_at_box, 0)} L</small>` : `+${f1(pl.add_at_box, 0)} <small>L</small>`,
-      (pl.add_at_box_kind === "fill up" ? "full tank" : `fuel to the finish + ${plural(pl.margin_setting ?? 1, "lap")}`)
-        + (pm ? `<span class="pm${bad ? " warn" : ""}">${pmText}</span>` : ""), bad ? "pmwarn" : ""));
-  } else if (pl.pit_menu && !frozen) {
-    // no stop planned (practice, or no stop needed): what a stop would add as the menu is set now
-    const pm = pl.pit_menu;
-    t.push(tile("Pit menu", pm.check === "off" ? "No fuel" : `+${f1(pm.l, 0)} <small>L</small>`,
-      pm.check === "off" ? "fuel isn't ticked in iRacing's pit menu" : "what a stop adds, as set in iRacing"));
-  }
-  if (pl.add_now != null) t.push(tile("If you stop now", `+${f1(pl.add_now, 0)} <small>L</small>`,
-    pl.stops_after_now ? `then ${pl.stops_after_now} more stop${pl.stops_after_now > 1 ? "s" : ""}` : "enough to finish"));
+  // ---- what matters now: fuel, when to box, what the stop adds (as BOX THIS LAP: the bar, and where we'd come out)
+  const usable = pl.usable || p.usable, boxNow = pl.status === "box" && !frozen;       // a frozen "box this lap" may be long gone
+  const kp = (k, v, s, cls = "", mid = "") => `<div class="kp ${cls}"><div class="k">${k}</div><div class="v">${v}</div>${mid}<div class="s">${s}</div></div>`;
+  const pct = usable && pl.fuel != null ? Math.max(0, Math.min(100, 100 * pl.fuel / usable)) : null;
+  // what's set in iRacing's pit menu now (the crew chief or the driver sets it; read on the driving PC)
+  const pm = !frozen && pl.pit_menu, pmBad = pm && pl.add_at_box != null && pm.check !== "ok";
+  const pmText = !pm ? "" : pm.check === "off" ? "pit menu: fuel not ticked" : `pit menu: ${f1(pm.l, 0)} L${pm.check === "low" ? ", too little" : pm.check === "high" ? ", more than needed" : ""}`;
+  const addText = pl.add_at_box_kind === "fill up" ? "full tank" : `fuel to the finish + ${plural(pl.margin_setting ?? 1, "lap")}`;
+  if (boxNow) h += `<div class="boxbar" role="alert"><span class="t">BOX THIS LAP</span><span class="d"><b>Lap ${pl.box_lap}</b>last lap the fuel allows</span>${
+    pl.add_at_box != null ? `<span class="d r"><b>${pl.add_at_box_kind === "fill up" ? "Fill up, " : ""}+${f1(pl.add_at_box, 0)} L</b>${pmText || addText}</span>` : ""}</div>`;
+  const K = [kp("Fuel", pl.fuel != null ? `${pl.estimated ? "~" : ""}${f1(pl.fuel)}<small>L</small>` : "–",
+    pl.estimated ? `estimate · last reading ${f1(pl.est_laps, 1)} laps ago` : pl.laps_left != null ? `<b>${f1(pl.laps_left, 1)} laps</b> · ${f1(pl.fpl, 2)} L a lap` : pl.status === "no_fuel_data" ? "no data from the car" : "", "",
+    pct != null ? `<div class="fbar${pl.laps_left != null && pl.laps_left < 2 ? " low" : ""}"><i style="width:${pct.toFixed(1)}%"></i></div>` : "")];
+  if (pl.status === "to_finish") K.push(kp("To the finish", "OK", `${f1(pl.margin_laps, 1)} laps spare · finish after lap ${finishLap ?? "?"}`));
+  else if (pl.box_lap != null && !boxNow) { const n = Math.max(0, Math.floor(pl.box_in_laps));
+    K.push(kp("Box in", `${n}<small>${n === 1 ? "lap" : "laps"}</small>`, `at the end of <b>lap ${pl.box_lap}</b>${pl.box_in_s ? ` · ~${clock(pl.box_in_s)}` : ""}${pl.window && pl.window[0] != null ? `<div>window L${pl.window[0]}–L${pl.window[1]}</div>` : ""}`)); }
+  if (pl.add_at_box != null) { if (!boxNow) K.push(kp("Next stop", `+${f1(pl.add_at_box, 0)}<small>L</small>`, addText + (pm ? `<span class="pm${pmBad ? " warn" : ""}">${pmText}</span>` : ""), "wide" + (pmBad ? " pmwarn" : ""))); }          // the bar says it
+  else if (pm) K.push(kp("Pit menu", pm.check === "off" ? "Off" : `+${f1(pm.l, 0)}<small>L</small>`, pm.check === "off" ? "fuel isn't ticked in iRacing's pit menu" : "what a stop adds, as set in iRacing", "wide"));
+  const rn = !frozen && c.rejoin && c.rejoin.now;
+  if (boxNow && rn) { const mc = c.rejoin.classes > 1;
+    K.push(kp("Come out", `P${mc ? rn.cpos : rn.pos}`, `now P${mc ? rn.cpos_now : rn.pos_now}${mc ? " in class" : ""}${rn.ahead ? ` · ${f1(rn.ahead.gap_s, 1)} s behind #${esc(rn.ahead.num ?? "?")}` : ""}`)); }
+  h += `<div class="keyp">${K.join("")}</div>` + driver;
+  // ---- the rest, small
+  const t = [], fact = (k, v, s, cls = "") => t.push(`<div class="${cls}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s || ""}</div></div>`);
+  fact("Fuel per lap", pl.fpl ? `${f1(pl.fpl, 2)} <small>L</small>` : "–", pl.fpl ? `${esc(pl.fpl_source || "")}${st.fpl_race ? ` · race avg ${f1(st.fpl_race, 2)}` : ""}` : "after 2 green laps");
+  if (pl.lap_time) fact("Lap time", lapTime(pl.lap_time), "pace in the plan");
+  if (pl.fuel_to_finish != null) fact("Fuel to finish", `${f1(pl.fuel_to_finish, 0)} <small>L</small>`, pl.stops_needed ? `${plural(pl.stops_needed, "stop")} left` : "no stop needed");
+  if (pl.add_now != null) fact("If you stop now", `+${f1(pl.add_now, 0)} <small>L</small>`, pl.stops_after_now ? `then ${plural(pl.stops_after_now, "more stop")}` : "enough to finish");
   if (pl.save) {
     // saving fuel from now on: the fuel per lap that drops a stop, and what that gains (TeamCar._saving)
     const sv = pl.save, hard = sv.pct > 10;
-    t.push(tile(sv.stops ? "One stop fewer" : "Skip the last stop", `${f1(sv.fpl, 2)} <small>L/lap</small>`,
-      `<span${hard ? ' class="warn"' : ""}>save ${f1(sv.save_l, 2)} L a lap (${f1(sv.pct, 0)}%)${hard ? ", a lot" : ""}</span> from now`
-      + ` · gains ~${f1(sv.gain_s, 0)} s · worth it if it costs under ${f1(sv.pays_s, 1)} s a lap`));
+    fact(sv.stops ? "One stop fewer" : "Skip the last stop", `${f1(sv.fpl, 2)} <small>L/lap</small>`,
+      `<span${hard ? ' class="warn"' : ""}>save ${f1(sv.save_l, 2)} L a lap (${f1(sv.pct, 0)}%)${hard ? ", a lot" : ""}</span> · gains ~${f1(sv.gain_s, 0)} s · worth it if it costs under ${f1(sv.pays_s, 1)} s a lap`, "w2");
   }
-  h += `<div class="tiles t2">${t.join("")}</div>`;
+  h += `<div class="facts">${t.join("")}</div>`;
   if (!frozen) h += rejoinCard(c.rejoin);
   if (c.rivals && c.rivals.length > 1) h += rivalsTable(c.rivals, pl);
   return h + `</div>`;
@@ -738,7 +962,7 @@ function rejoinCard(rj){
   const how = lf.stops ? `from our ${plural(lf.stops, "stop")} (pit lane time minus that stretch at race pace), changed for the fuel at ${f1(lf.fill_lps, 1)} L/s${lf.fill_from === "measured" ? " (measured in the stall)" : " (not measured yet)"}`
     : `the hub's setting until our first stop`;
   return `<h2>Where we come out of a stop</h2><div class="card tw"><table class="ov tight"><tr><th class="l">Stop</th><th class="np">Pit loss</th><th>Position</th><th class="l">Around us${multi ? " (our class)" : ""}</th></tr>${rows}</table>
-    <p class="note">Pit loss: ${how}. The others at their pace of the last 5 green laps; their own stops aren't in it. The ghost on the <a href="#race">Race</a> tab shows it on the map.</p></div>`;
+    <p class="note">Pit loss: ${how}. The others at their pace of the last 5 green laps; their own stops aren't in it. <a href="#race">Track & gaps</a> shows it on the map.</p></div>`;
 }
 
 // After a race: what the dashboard advised at each stop (as the car came in) against what happened.
@@ -811,16 +1035,15 @@ function reviewPart(c, f, cars){
   const m = c.meta || {}, r = c.race || {}, st = c.stats || {}, laps = c.laps || [], stops = c.stops || [];
   const last = laps.length ? laps[laps.length - 1].lap : null;
   const when = `${atText(f.since)} (${agoText(f.age)})`;
-  let h = `<div class="top"><span class="team">${esc(m.team || "Team")} #${esc(m.car_number || "?")}</span>
-    <span class="sub">${esc(m.car_name || "")} · ${esc(m.track || "")} · ${esc(m.session_type || "")}</span>
+  let h = `<div class="top"><span class="team">Car #${esc(m.car_number || "?")}</span>
+    <span class="sub">${esc(m.car_name || "")}</span>
     <span class="right"><span class="nums">
       ${r.pos > 0 ? `<span><span class="sub">${f.ended_by === "flag" ? "finished" : "last known"}</span> <span class="big">P${r.pos}</span>${r.class_pos > 0 && r.class_pos !== r.pos ? ` <span class="sub">class P${r.class_pos}</span>` : ""}</span>` : ""}
       <span><span class="sub">laps</span> <span class="big">${last ?? "–"}</span></span>
     </span>${dot(f)}</span></div>`;
   const why = {flag: `Session over (chequered flag), last data ${when}`,
                clock: `Session over: the race clock ran out after the last data, ${when}`}[f.ended_by] || `Session over: no data since ${when}`;
-  const home = !cars.some(x => (x.fresh || {}).state !== "ended");
-  h += `<div class="banner info">${why}. These are its saved laps and stops.${home ? ` <button class="linkbtn" id="home">All recent sessions</button>` : ""}</div>`;
+  h += `<div class="banner info">${why}. These are its saved laps and stops.</div>`;
   // ---- summary tiles
   const green = laps.filter(l => l.green), valid = laps.filter(l => l.valid), drivers = st.drivers || [];
   const best = drivers.filter(d => d.lap_best).sort((a, b) => a.lap_best - b.lap_best)[0];
@@ -977,26 +1200,16 @@ async function loadField(){
   fieldData = d; fieldAt = Date.now();
   renderField(d);
 }
-function sessionButtons(sessions, current){
-  if (!sessions || sessions.length < 2) return "";
-  return `<div class="cars">` + sessions.map(x => `<button data-s="${esc(x.key)}" class="${x.key === current ? "on" : ""}">${esc(x.track || x.key)} · ${esc(x.session_type || "")}</button>`).join("") + `</div>`;
-}
-function bindSessions(sessions){
-  app.querySelectorAll(".cars button[data-s]").forEach(b => b.onclick = () => {
-    fieldSel = b.dataset.s === sessions[0].key ? null : b.dataset.s;
-    reportEtag = null;
-    restart();
-  });
-}
 function renderField(data){
   if (tab !== "field") return;
   const v = data.view, arch = !!archived && fieldSel === archived.field;
-  let h = connDiv() + archDiv(arch);
+  let h = connDiv();
   if (!v) {
+    stripNone();
+    h += pageTop("field");
     app.innerHTML = h + (arch ? `<div class="banner info">The opponents' pit stops weren't predicted in this session.</div>` : `<div class="banner info">No predictions yet. The agents predict the opponents' pit stops once a race session starts (practice too when <b>Track practice</b> is on under <a href="#fuel">Fuel data</a>).</div>`);
     return;
   }
-  h += sessionButtons(data.sessions, v.session);
   const f = v.field || {}, src = v.source || {}, sm = v.summary || {};
   // live: a table in the last 10 s (as the hub said, plus the time it hasn't answered); ended: none
   // since the race clock ran out (+10 min), for 15 min, or none since the hub started; frozen in
@@ -1006,7 +1219,8 @@ function renderField(data){
               state: src.live && !hubDown && age != null && age <= 10 ? "live"
                 : age == null || age > (f.time_remain != null ? f.time_remain + 600 : 900) ? "ended" : "frozen"};
   const frozen = v.field && fs.state === "frozen";
-  h += `<div class="top"><span class="team">Field</span><span class="sub">${esc(v.track || "")} · ${esc(v.session_type || "")}</span>
+  sessStrip(fs.state, v.track, v.session_type, (data.sessions || []).map(x => ({key: x.key, label: `${x.track || x.key} · ${x.session_type || ""}`})), v.session);
+  h += `<div class="top"><span class="team">Rival stops</span>${fieldSwitch("field")}
     <span class="right"><span class="nums${frozen ? " frozen" : ""}">
       ${f.time_remain != null ? `<span><span class="sub">time left</span> <span class="big">${clock(f.time_remain)}</span></span>` : ""}
       ${f.leader_finish ? `<span><span class="sub">leader finishes after lap</span> <span class="big">${f.leader_finish}</span></span>` : ""}
@@ -1052,7 +1266,6 @@ function renderField(data){
   const others = (v.sources || []).filter(x => !x.primary).map(x => esc(x.name));
   h += `<p class="note">Predictions from ${esc(src.name || "–")}'s PC${others.length ? ` (also predicting: ${others.join(", ")})` : ""} · ${v.events} events · <a href="#report">report</a> · <a href="/api/field/events?session=${encodeURIComponent(v.session)}&team=${encodeURIComponent(TEAM)}">download the events</a> (for pitpredict's analyze.py)</p>`;
   app.innerHTML = h;
-  bindSessions(data.sessions);
   app.querySelectorAll(".seg button[data-c]").forEach(b => b.onclick = () => {
     fieldClass = b.dataset.c;
     try { sessionStorage.setItem("teamdash.class", fieldClass); } catch (e) {}
@@ -1148,7 +1361,7 @@ function raceRows(d){
 }
 function renderRace(d){
   if (tab !== "race") return;
-  if (!d.session) { app.innerHTML = connDiv() + `<div class="banner info">No session yet: the leaderboard shows once an agent joins one.</div>`; return; }
+  if (!d.session) { setStrip(""); app.innerHTML = connDiv() + pageTop("race") + `<div class="banner info">No session yet: the leaderboard shows once an agent joins one.</div>`; return; }
   let root = document.getElementById("race");
   if (!root || root.dataset.s !== d.session) {
     app.innerHTML = `${connDiv()}<div id="race" data-s="${esc(d.session)}"><div id="rhead"></div>
@@ -1159,16 +1372,15 @@ function renderRace(d){
   const m = d.meta || {}, r = d.race || {}, f = raceFresh(d), frozen = f.state === "frozen", race = isRace(d);
   const {rows, classes, cls, shown} = raceRows(d), lead = rows[0], mk = raceMarks(rows, cls);
   // ---- header
-  let h = archDiv(!!archived && d.session === archived.key);
-  if ((d.sessions || []).length > 1)
-    h += `<div class="cars">` + d.sessions.map(x => `<button data-rk="${esc(x.key)}" class="${x.key === d.session ? "on" : ""}">${esc(x.track || "")} · ${esc(x.session_type || "")}${x.state === "ended" ? ` <span class="muted">· ended</span>` : ""}</button>`).join("") + `</div>`;
-  h += `<div class="top"><span class="team">${esc(m.track || "Race")}</span><span class="sub">${esc(m.session_type || "")} · ${plural(rows.length, "car")}${classes.length > 1 ? ` · ${plural(classes.length, "class", "classes")}` : ""}</span>
+  sessStrip(f.state, m.track, m.session_type, (d.sessions || []).map(x => ({key: x.key, label: `${x.track || ""} · ${x.session_type || ""}${x.state === "ended" ? " · ended" : ""}`})), d.session);
+  let h = "";
+  h += `<div class="top"><span class="team">Track & gaps</span><span class="sub">${plural(rows.length, "car")}${classes.length > 1 ? ` · ${plural(classes.length, "class", "classes")}` : ""}</span>
     <span class="right"><span class="nums${frozen ? " frozen" : ""}">
       ${r.time_remain != null && f.state !== "ended" ? `<span><span class="sub">time left</span> <span class="big">${clock(r.time_remain)}</span></span>` : ""}
       ${race && lead && lead.prog != null ? `<span><span class="sub">leader ${f.state === "ended" ? "finished" : "on"} lap</span> <span class="big">${f.state === "ended" ? lead.laps : lapOf(lead.prog)}</span></span>` : ""}
     </span>${dot(f)}</span></div>`;
   if (!d.has_board && f.state === "ended") h += `<div class="banner info">No leaderboard for this session: the agents didn't send every car's positions yet then.</div>`;
-  else if (!d.has_board) h += `<div class="banner warn">No positions from the agents yet. If the session is running, the agents need the update with the Race tab: on each teammate's PC stop the agent (Ctrl+C), run <code>git pull</code> in the iracing-pitwall folder and start it again.</div>`;
+  else if (!d.has_board) h += `<div class="banner warn">No positions from the agents yet. If the session is running, the agents need the update with this page: on each teammate's PC stop the agent (Ctrl+C), run <code>git pull</code> in the iracing-pitwall folder and start it again.</div>`;
   else if (frozen) h += `<div class="banner">${hubDown ? `Greyed out: the last leaderboard the hub sent, from ${atText(f.since, true)} (${agoText(f.age)}).`
     : `No data from any teammate since ${atText(f.since, true)} (${agoText(f.age)}). Are the agents running and is iRacing open? Greyed out: the last positions.`}</div>`;
   else if (f.state === "ended") h += `<div class="banner info">Session over: the last positions the agents sent, ${atText(f.since)}.</div>`;
@@ -1205,7 +1417,7 @@ function renderRace(d){
   let b = classes.length > 1 ? `<div class="seg">${[["ours", "Our class"], ["all", "All classes"]].map(([k, t]) => `<button data-rc="${k}" class="${(k === "all") === !cls ? "on" : ""}">${t}</button>`).join("")}</div>` : "";
   b += `<table class="ov tight"><tr><th>${cls ? "Class P" : "P"}</th><th class="l">Car</th><th>Gap</th><th class="c9">Int</th><th class="c5">Last</th><th>Best</th><th class="c5">Avg</th><th class="c7">Last 5 avg</th><th class="c7">Top speed km/h</th><th class="c9">Laps</th><th class="c5">Pit stops</th></tr>
     ${tr || `<tr><td class="l muted" colspan="11">no cars yet</td></tr>`}</table>
-    <p class="note">${rj ? `Us after a stop now: where we'd come out if we stopped this moment (<a href="#team">Team car</a> has more). ` : ""}Avg: green laps (no pit lane, caution or lap 1, no slow laps); last 5 avg: the last 5 of them. Top speed: from lap progress over a second (±2 km/h). Pit stops: stops in the pit stall. ${race ? "Gap and Int: to the leader and the car ahead." : "Gap and Int: best lap behind the fastest and the car ahead."}</p>`;
+    <p class="note">${rj ? `Us after a stop now: where we'd come out if we stopped this moment (<a href="#team">Car</a> has more). ` : ""}Avg: green laps (no pit lane, caution or lap 1, no slow laps); last 5 avg: the last 5 of them. Top speed: from lap progress over a second (±2 km/h). Pit stops: stops in the pit stall. ${race ? "Gap and Int: to the leader and the car ahead." : "Gap and Int: best lap behind the fastest and the car ahead."}</p>`;
   const board = document.getElementById("rboard");
   board.innerHTML = b;
   board.classList.toggle("frozen", frozen);
@@ -1221,12 +1433,12 @@ function raceMapDraw(d, rows, cls, f, mk){
   if (!tm && !A) {
     if (!host.dataset.empty) {
       host.innerHTML = `<div class="empty" style="padding:18px 2px">The map appears after our driver's first clean lap at this track.</div>
-        <p class="note">The driving PC's agent draws it from the car's speed and heading (iRacing sends no positions on a map), so that agent needs the update with the Race tab.</p>`;
+        <p class="note">The driving PC's agent draws it from the car's speed and heading (iRacing sends no positions on a map), so that agent needs the update with this page.</p>`;
       host.dataset.empty = "1"; raceGeom = null;
     }
     return;
   }
-  const side = matchMedia("(min-width:1200px)").matches;
+  const side = matchMedia("(min-width:1360px)").matches;
   const Hmax = Math.round(side ? Math.max(320, innerHeight - 170) : Math.max(220, Math.min(480, innerHeight * 0.48)));
   const W = Math.max(240, host.clientWidth - 28), sig = [W, Hmax, raceMap.key, A ? A.key : "", dark()].join("|");
   if (!raceGeom || raceGeom.sig !== sig) {
@@ -1336,8 +1548,7 @@ function raceMapDraw(d, rows, cls, f, mk){
 // centre line. A fit that leaves points outside is refused (the outline is drawn on its own then).
 // The layers are drawn once into one picture in the page's colours; the cars move on top.
 const ART_ORDER = ["background", "inactive", "active", "pitroad", "start-finish", "turns"];
-const dark = () => matchMedia("(prefers-color-scheme: dark)").matches;
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (tab === "race" && raceData) renderRace(raceData); });
+const dark = () => true;                    // one look: the team's black and orange
 let artJobs = {}, artImgs = {key: null, p: null};
 function artReady(art, tm){
   // the art (and the fit of our outline) when ready; null while loading, or if our outline didn't fit
@@ -1636,10 +1847,10 @@ window.addEventListener("resize", () => { clearTimeout(raceRsz); raceRsz = setTi
 // ---- Drivers tab: the team's drivers over every session on the hub (teamcore.driver_stats);
 // driver colours in the order of their laps, the same all over the tab
 // ---- Sessions tab: every session on the hub (the other tabs list the last 12 hours). Opening one
-// points Team car, Race, Field and Report at it, with a banner on each to get back to now.
+// points the Race pages (Car, Track & gaps, Rival stops) at it; the strip above them has Back to now.
 let archived = null, sessData = null;            // archived: {key, field, label} of the session opened
 const fieldKeyOf = key => String(key).split("_").slice(0, 2).join("_");    // its opponents' session
-const sessLabel = (type, track, when) => `${type || "Session"} at ${track || "?"}, ${atText(when)}`;
+const sessLabel = (type, track, when) => [track || "?", type || "Session", atText(when)].join(" · ");    // the strip's three parts
 const openBtn = (key, type, track, when, text, to = "team") =>
   `<button class="linkbtn" data-open="${esc(key)}" data-to="${to}" data-label="${esc(sessLabel(type, track, when))}">${esc(text)}</button>`;
 function openSession(key, label, to){
@@ -1647,14 +1858,13 @@ function openSession(key, label, to){
   selected = key; pinned = true; fieldSel = archived.field; reportEtag = null;
   if (location.hash === "#" + to) start(); else location.hash = "#" + to;
 }
-const archDiv = on => on ? `<div class="banner info">You're looking at an earlier session: ${esc(archived.label)}.
-  <button class="linkbtn" id="backnow">Back to now</button> · <a href="#sessions">All sessions</a></div>` : "";
+const fieldSwitch = on => `<span class="seg" style="margin:0">${[["field", "Now"], ["report", "How accurate"]].map(([k, t]) => `<a class="btn${k === on ? " on" : ""}" href="#${k}">${t}</a>`).join("")}</span>`;
+const pageTop = k => `<div class="top"><span class="team">${esc(PAGE[TABS[k].nav || k])}</span>${["field", "report"].includes(k) ? fieldSwitch(k) : ""}</div>`;
 app.addEventListener("click", e => {
-  if (e.target.closest("#backnow")) { archived = null; selected = null; pinned = false; fieldSel = null; reportEtag = null; restart(); return; }
   if (e.target.closest("#logout")) { logout(); return; }
   const c = e.target.closest("[data-cmp]");
   if (c) {                                   // a track's practice: the Drivers tab's comparison, at that track
-    drvKind = "practice"; drvFocus = c.dataset.cmp; drvSig = "";
+    drvKind = c.dataset.kind || "practice"; drvFocus = c.dataset.cmp; drvSig = "";
     try { sessionStorage.setItem("teamdash.drvkind", drvKind); } catch (e2) {}
     location.hash = "#drivers";
     return;
@@ -1674,7 +1884,7 @@ function renderSessions(d){
   const ss = d.sessions || [];
   let h = connDiv() + `<div class="top"><span class="team">Sessions</span><span class="sub">${plural(ss.length, "session")} on the hub, newest first</span></div>`;
   const t = myTeam();
-  const out = `<p class="note">Logged in as ${esc(ME ? ME.user.name : "?")}${t ? ` · team ${esc(t.name)}` : ""} · <a href="#account">Team and account</a> · <button class="linkbtn" id="logout">Log out</button></p>`;
+  const out = `<p class="note">Logged in as ${esc(ME ? ME.user.name : "?")}${t ? ` · team ${esc(t.name)}` : ""} · <a href="#account">Team and account</a></p>`;
   if (!ss.length) { app.innerHTML = h + `<div class="banner info">No sessions on the hub yet: they appear here once a teammate has driven a lap.</div>` + out; return; }
   // practice, qualifying and testing at one track: one row (at its newest session's place) when there's more than one
   const groups = new Map(), items = [], placed = new Set();
@@ -1687,7 +1897,7 @@ function renderSessions(d){
   const rows = items.map(x => {
     if (x.group) return sessGroupRow(x.group);
     const live = x.state === "live" ? ` <span class="live"><i></i>live</span>` : x.state === "frozen" ? ` <span class="live stale"><i></i>no data</span>` : "";
-    const links = [openBtn(x.key, x.session_type, x.track, x.when, "Race", "race"), x.field ? openBtn(x.key, x.session_type, x.track, x.when, "Report", "report") : ""].filter(Boolean).join(" · ");
+    const links = [openBtn(x.key, x.session_type, x.track, x.when, "Track & gaps", "race"), x.field ? openBtn(x.key, x.session_type, x.track, x.when, "Rival stops", "report") : ""].filter(Boolean).join(" · ");
     const drv = (x.drivers || []).join(", ");
     return `<tr><td class="l">${openBtn(x.key, x.session_type, x.track, x.when, x.session_type || "Session")}${live}
         <div class="sub">${esc(x.track || "")}</div>
@@ -1697,7 +1907,7 @@ function renderSessions(d){
       <td class="l np">${esc(drv || "–")}</td><td>${x.laps}</td><td class="np">${x.stops}</td><td class="np">${lapTime(x.best)}</td></tr>`;
   }).join("");
   h += `<div class="card tw"><table class="ov tight"><tr><th class="l">Session</th><th class="l np">Drivers</th><th>Laps</th><th class="np">Stops</th><th class="np">Best lap</th></tr>${rows}</table>
-    <p class="note">Open a session to see it in Team car, Race, Field and Report; <i>Back to now</i> on any of them returns to the current session. Best lap: the team's fastest lap without pit lane or caution.
+    <p class="note">Open a session to see it on the three Race pages; <i>Back to now</i> above them returns to the current session. Best lap: the team's fastest lap without pit lane or caution.
     ${groups.size && items.some(x => x.group) ? "Practice, qualifying and testing at one track are one row: <i>Compare the drivers</i> puts all of them side by side (Drivers, Practice)." : ""}</p></div>` + out;
   app.innerHTML = h;
   app.querySelectorAll("details[data-grp]").forEach(el => el.ontoggle = () => { el.open ? sessOpen.add(el.dataset.grp) : sessOpen.delete(el.dataset.grp); });
@@ -1745,7 +1955,7 @@ function renderDrivers(d){
   const ds = (d.drivers || []).filter(x => x.driver !== "?"), colors = {}, prac = d.kind === "practice";
   const what = d.kind === "all" ? "session" : prac ? "practice session" : "race";
   ds.forEach((x, i) => colors[x.driver] = `var(--d${(i % 4) + 1})`);
-  let h = connDiv() + `<div id="drivers"><div class="top"><span class="team">Drivers</span>${drvSwitch("drivers")}<span class="sub">${plural(d.races.length, what)} on the hub</span>
+  let h = connDiv() + `<div id="drivers"><div class="top"><span class="team">Driver stats</span><span class="sub">${plural(d.races.length, what)} on the hub</span>
     <span class="right"><span class="seg" style="margin:0">${[["race", "Races"], ["practice", "Practice"], ["all", "All sessions"]].map(([k, t]) => `<button data-dk="${k}" class="${d.kind === k ? "on" : ""}">${t}</button>`).join("")}</span></span></div>`;
   if (!ds.length) {
     app.innerHTML = h + `<div class="banner info">No ${what}s with laps on the hub yet.${d.kind === "race" ? " Practice, qualifying and testing are under <b>Practice</b>." : ""}</div></div>`;
@@ -2039,8 +2249,6 @@ let cmpLaps = null, cmpEtag = null, cmpSel = null, cmpRes = null, cmpResKey = nu
 let cmpZoom = null, cmpMode = "time", cmpCur = null, cmpGeo = null, cmpW = 0, cmpPrefer = null;
 const cmpFiles = [];
 try { cmpSel = JSON.parse(sessionStorage.getItem("teamdash.cmp") || "null"); } catch (e) {}
-const drvSwitch = on => `<span class="seg" style="margin:0">${[["drivers", "Statistics"], ["compare", "Compare laps"], ["coach", "Coach"]].map(([k, t]) =>
-  `<button data-go="${k}" class="${on === k ? "on" : ""}">${t}</button>`).join("")}</span>`;
 const dayText = s => s ? new Date(s * 1000).toLocaleDateString(undefined, {day: "numeric", month: "short", year: "numeric"}) : "";
 const cleanLap = l => !(l.off_s > 0.5) && !l.incidents;
 async function cmpFetchLaps(){
@@ -2099,7 +2307,7 @@ function cmpIbtDraw(){
 function renderCompare(){
   if (tab !== "compare") return;
   if (!document.getElementById("compare")) {
-    app.innerHTML = connDiv() + `<div id="compare"><div class="top"><span class="team">Drivers</span>${drvSwitch("compare")}</div>
+    app.innerHTML = connDiv() + `<div id="compare"><div class="top"><span class="team">Compare laps</span></div>
       <div id="cmpup"></div><div id="cmppick"></div><div id="cmpview"></div><div id="cmpman"></div><div id="cmpibt"></div></div>`;
     bindCompare(document.getElementById("compare"));
     cmpGeo = null;
@@ -2627,7 +2835,6 @@ window.addEventListener("resize", () => {
   if (tab !== "compare" || !cmpRes) return;
   if (Math.abs(chartW(1100) - cmpW) > 40) cmpDraw(); else { cmpGeo = null; cmpMapDraw(); }
 });
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (tab === "compare" && cmpRes) { cmpGeo = null; cmpMapDraw(); } });
 
 // ---- Report tab: pitpredict's post-race report, live
 let reportEtag = null, reportData = null;
@@ -2639,7 +2846,7 @@ async function loadReport(){
     if (r.status === 404) {
       reportEtag = null;
       const arch = !!archived && fieldSel === archived.field;
-      if (tab === "report") app.innerHTML = archDiv(arch) + (arch ? `<div class="banner info">No report for this session: the opponents' pit stops weren't predicted.</div>`
+      if (tab === "report") app.innerHTML = (stripNone(), connDiv() + pageTop("report")) + (arch ? `<div class="banner info">No report for this session: the opponents' pit stops weren't predicted.</div>`
         : `<div class="banner info">No predictions yet: the report fills in during the race.</div>`);
       return;
     }
@@ -2656,8 +2863,9 @@ function renderReport(d){
   if (!d || tab !== "report") return;
   reportW = chartW(1000);
   const s = d.summary || {}, fin = d.final || {};
-  let h = `<div id="conn" class="banner" style="display:none"></div>${archDiv(!!archived && fieldSel === archived.field)}<div id="report">`;
-  h += `<div class="top"><span class="team">Pit prediction report</span><span class="sub">${esc(d.track || "")} · ${esc(d.session_type || "")} · ${d.counts.cars} cars · ${d.counts.stops} stops · ${d.counts.preds} predictions · from ${esc(d.source || "–")}'s PC</span>
+  let h = `<div id="conn" class="banner" style="display:none"></div><div id="report">`;
+  sessStrip(d.race_over || archived ? "ended" : "live", d.track, d.session_type, [], null);
+  h += `<div class="top"><span class="team">Rival stops</span>${fieldSwitch("report")}<span class="sub">${d.counts.cars} cars · ${d.counts.stops} stops · ${d.counts.preds} predictions · from ${esc(d.source || "–")}'s PC</span>
     <span class="right"><span class="sub">${d.race_over ? "final" : "race running: updates every 10 s"}</span></span></div>`;
   h += `<div class="tiles t2">${tile("Fuel stops: mean error", s.mae != null ? `${f1(s.mae, 2)} <small>laps</small>` : "–", `${s.n || 0} predictions scored`)}${tile("Bias", s.bias != null ? `${sgn(s.bias)} <small>laps</small>` : "–", "+ = cars stop earlier than predicted")}${tile("Exact lap", pct(s.exact_lap), "")}${tile("Within ±1 lap", pct(s.within_1), "")}${tile("Final stops in the window", pct(fin.in_window), `${fin.n || 0} predictions`)}</div>`;
   h += `<p class="note">Every prediction (one per lap per car) is scored against that car's next real stop. The headline numbers are for <b>fuel stops</b>, what the fuel model predicts. Final stops (fuel to the finish) are a strategy choice, so they're judged by the window; short stops (penalties, splashes) and incidents can't be predicted from fuel; stops under caution are left out too. ${s.unexpected_stops || 0} predictions said "no stop" but the car stopped; ${s.missed || 0} predicted a stop the car never made.</p>`;
@@ -2760,7 +2968,7 @@ function fuelChart(pts){
   return s + `</svg>`;
 }
 
-// ---- Coach (under Drivers): where a driver loses time and what to change. The hub calculates it from
+// ---- Coach: where a driver loses time and what to change. The hub calculates it from
 // their fastest clean laps (coach.py); Claude writes the advice when asked (advisor.py). A lap file
 // (.olap/.blap, as in a VRS datapack) is only its uploader's.
 let coView = null, coEtag = null, coSel = {}, coMsg = null, coSoon = null, coBusy = 0, coFail = null;
@@ -2793,11 +3001,11 @@ const coRefName = a => a.kind === "driver" ? a.ref.driver : a.kind === "ghost" ?
 function renderCoach(){
   if (tab !== "coach" || !coView) return;
   const v = coView, s = v.sel, a = v.analysis;
-  let h = connDiv() + `<div id="coach"><div class="top"><span class="team">Drivers</span>${drvSwitch("coach")}</div>`;
+  let h = connDiv() + `<div id="coach"><div class="top"><span class="team">Coach</span></div>`;
   if (!s) h += `<div class="banner info">No clean laps on the hub yet. Record with <b>Alt+L</b> in the car: once you're out of it, the agent sends your clean laps by itself.</div>`;
   else {
     h += coPickHtml(v);
-    if (!v.mine) h += `<div class="sub">These are ${esc(s.driver)}'s laps, so "you" below is ${esc(s.driver)}.${v.known ? "" : " Fill in your iRacing name under Sessions → Team and account, and this page starts with yours."}</div>`;
+    if (!v.mine) h += `<div class="sub">These are ${esc(s.driver)}'s laps, so "you" below is ${esc(s.driver)}.${v.known ? "" : " Fill in your iRacing name on the Team and account page, and this page starts with yours."}</div>`;
     h += a ? coBody(v, a) : `<div class="banner info">${esc(v.error || "Nothing to compare yet.")}</div>`;
     h += coProgress(v) + coFilesHtml(v);
   }
@@ -2868,7 +3076,7 @@ function coBody(v, a){
     h += `<div class="big">Corner ${c.n}: ${coText(a.main.text)}</div><div>It costs ${f1(c.loss, 2)} s a lap, at ${c.apex_d} m from the line.</div>`;
   } else h += `<div class="big">No corner stands out.</div><div>The differences with ${esc(other)} are smaller than your own from lap to lap.</div>`;
   h += `<p class="note">From ${m.typical_of < 2 ? "one clean lap" : `your ${m.typical_of} fastest clean laps`}${a.kind === "driver" ? ` and ${esc(other)}'s ${r.typical_of < 2 ? "only one" : r.typical_of + " fastest"}` : ""}${m.typical_of < 3 ? ": drive more clean laps for a surer answer" : ""}.${
-    m.fuel != null && r.fuel != null ? ` Fuel at the start of those laps: you ${f1(m.fuel, 0)} L, ${esc(other)} ${f1(r.fuel, 0)} L; more fuel is slower, and that isn't taken off here.` : a.kind === "self" ? "" : " The fuel in the cars isn't known, and a lighter car is faster."}</p></div>${map ? `<div>${map}<div class="sub">${a.worst.length ? "Orange: where you lose most. " : ""}Tap a number for that corner.</div></div>` : ""}</section>`;
+    m.fuel != null && r.fuel != null ? ` Fuel at the start of those laps: you ${f1(m.fuel, 0)} L, ${esc(other)} ${f1(r.fuel, 0)} L; more fuel is slower, and that isn't taken off here.` : a.kind === "self" ? "" : " The fuel in the cars isn't known, and a lighter car is faster."}</p></div>${map ? `<div>${map}<div class="sub">${a.worst.length ? "Yellow: where you lose most. " : ""}Tap a number for that corner.</div></div>` : ""}</section>`;
   h += `<div class="row">${tile("Your best lap", lapTime(m.best), `typically ${lapTime(m.typical)}`)}${tile("Your best corners in one lap", lapTime(m.ideal), `${f1(m.best - m.ideal, 2)} s under your best lap`)}${
     a.kind === "self" ? "" : tile(a.kind === "ghost" ? "Your lap file" : "Their best lap", lapTime(r.best), a.kind === "ghost" ? "one lap" : `typically ${lapTime(r.typical)}`)}</div>`;
   h += `<div id="coai">${coAiHtml(v, a)}</div>`;
@@ -3452,7 +3660,7 @@ async function saveSettings(){
   if (!await fuelSave(doc => { doc.defaults = {...keep, ...d}; }, "Settings saved: the agents pick them up within 30 s.")) settingsDirty = true;
 }
 
-// ---- Team and account (under Sessions): you, your agent keys, the team's members, invites and keys,
+// ---- Team and account: you, your agent keys, the team's members, invites and keys,
 // and for the hub's admin every team. A new key or link is shown once (acctShown): only its hash is kept.
 let acctData = null, acctTeams = null, acctShown = null, notifyData = null;
 async function loadAccount(force){
@@ -3476,7 +3684,7 @@ const agentCmd = key => `uv run agent.py --hub ${location.origin} --key ${key} -
 function renderAccount(){
   if (tab !== "account" || !acctData) return;
   const d = acctData, t = d.team, owner = t.role === "owner", me = ME.user, when = s => s ? atText(s) : "–";
-  let h = connDiv() + `<div class="top"><span class="team">Team and account</span><span class="sub"><a href="#sessions">Sessions</a></span></div>`;
+  let h = connDiv() + `<div class="top"><span class="team">Team and account</span></div>`;
   if (acctShown) {
     h += `<div class="card acct"><h3>${esc(acctShown.title)}</h3><p>${acctShown.note}</p>
       <div class="secret"><input readonly id="shownval" value="${esc(acctShown.value)}"><button class="btn" data-act="copy">Copy</button></div>
