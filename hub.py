@@ -55,7 +55,7 @@ STATIC = {   # served without a login: the service worker (web push), the app's 
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
     "/icon-192.png": ("icon-192.png", "image/png"),
     "/icon-512.png": ("icon-512.png", "image/png"),
-    **{f"/barlow-condensed-{w}.woff2": (f"barlow-condensed-{w}.woff2", "font/woff2") for w in (500, 600, 700)},   # the dashboard's headings (OFL)
+    "/inter.woff2": ("inter.woff2", "font/woff2"),   # the dashboard's font (OFL)
 }
 
 

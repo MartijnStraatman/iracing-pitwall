@@ -85,7 +85,7 @@ class ImageFiles(unittest.TestCase):
         with open(os.path.join(root, "dashboard.html"), encoding="utf-8") as f:
             page = f.read()
         fonts = re.findall(r"url\((/[^)]+)\)", page)
-        self.assertEqual(len(fonts), 3)
+        self.assertEqual(len(fonts), 1)
         for path in fonts:                           # its fonts come from the hub, no font CDN
             self.assertIn(path, hubmod.STATIC)
         tabs = re.search(r"const TABS = \{(.*?)\};", page, re.S).group(1)
