@@ -396,7 +396,9 @@ kubectl apply -k .                                  # cluster, see k8s/README.md
   elements by key, the rest by the longest common order of kinds). `numEl` (`data-n`) glides to its new value in 0.9 s,
   `clockEl` (`data-t`) runs on by itself and is steered to the hub's (`setClock`), `lit` (`data-f`) lights up
   when its value changes (green: a position gained); new rows and dots fade in, moved rows slide. No animation with
-  "reduce motion", after a pause of 5 s or while greyed out. The other pages still replace their HTML. No htmx (the hub
+  "reduce motion", after a pause of 5 s or while greyed out. The Trackmap's leaderboard, header and legend the same way since later that day
+  (`data-soft`: faint for cars that aren't next to us, `data-loud`: a new fastest lap; a dot pulses green on the map when its car
+  gained a place, not on lap 1, at most every 10 s). The other pages still replace their HTML. No htmx (the hub
   sends data, the page draws) and no websockets (stdlib hub, nothing to send up); maybe Server-Sent Events later.
 - Stint plan (decided 2026-12-29; the user dropped automatic pit fuel and picked this): step 1 is the plan
   before the race, on the hub only (no agent change). Every number is automatic until someone types one,
