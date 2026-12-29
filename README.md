@@ -36,10 +36,10 @@ lap and lap times per driver, stints and pit stops.
 
 <img src="docs/screenshots/phone.png" width="300" alt="The Car page on a phone, with the red Box this lap bar">
 
-**Track & gaps**: the leaderboard, and every car on iRacing's own map of the track, with a ghost of us
+**Trackmap**: the leaderboard, and every car on iRacing's own map of the track, with a ghost of us
 after a stop now.
 
-![Track & gaps: the leaderboard with gaps, best and average laps and a row for us after a stop now, beside iRacing's map of VIR with the cars and our pit ghost on it](docs/screenshots/race.png)
+![Trackmap: the leaderboard with gaps, best and average laps and a row for us after a stop now, beside iRacing's map of VIR with the cars and our pit ghost on it](docs/screenshots/race.png)
 
 **Rival stops**: every opponent's next pit stop, worked out from its fuel, and how good the predictions have
 been so far.
@@ -49,6 +49,11 @@ been so far.
 **Rival stops, How accurate**: every prediction scored against the real stop.
 
 ![Rival stops, How accurate: mean error, bias and accuracy per type of stop](docs/screenshots/report.png)
+
+**Stint plan**, before the race: who drives when, how many laps, and the fuel at each stop, from the
+drivers' own laps at the track. In this example Bas can only be there from 20:00.
+
+![Stint plan: a four-hour race at VIR with the laps, the stops, the fuel that would save one, and each stint's time, driver, laps and fuel](docs/screenshots/plan.png)
 
 **Driver stats**: each driver's laps, time driven and incidents, with the best and average lap per track.
 
@@ -95,7 +100,7 @@ slower in three corners.
   extra packages, almost no CPU.
 - The **dashboard** refreshes by itself: the team car and the race every second, the field
   every 2 seconds, the report and the drivers every 10 seconds. The menu (on the left; on a phone at
-  the bottom) has *Home*; under *Race*: *Car*, *Track & gaps*, *Rival stops*; under *Improve*: *Coach*,
+  the bottom) has *Home*; under *Race*: *Car*, *Trackmap*, *Rival stops*, *Stint plan*; under *Improve*: *Coach*,
   *Compare laps*, *Driver stats*; under *Team*: *Sessions*, *Fuel data*; and your name, for the
   team and your account.
 
@@ -279,7 +284,7 @@ picture (one that saw the green flag); when that PC goes quiet, it switches to a
   grows during the race; after the flag it is the final report. *download the events* gives
   the raw events for pitpredict's `analyze.py`.
 - **Car**: *Rivals in our class*, two positions ahead and two behind, with their next stop.
-- **Track & gaps** (every second): the leaderboard and the track map. Per car: position, gap to
+- **Trackmap** (every second): the leaderboard and the track map. Per car: position, gap to
   the leader and the car ahead (overall or in our class), last, best, average and last-5
   average lap, top speed and pit stops, with the make's logo, the driver and car model under
   the team. The map is iRacing's own (turn numbers, pit road, start/finish), with every car on
@@ -294,6 +299,17 @@ picture (one that saw the green flag); when that PC goes quiet, it switches to a
   the room, beside a compact leaderboard; *Smaller map* (under the map) gives the board its
   full width back, and the browser remembers it. In a race a dashed *pit* ghost on the map and
   a row *us after a stop now* in the board show where we'd be had we stopped this moment.
+- **Stint plan**: the race worked out beforehand. Fill in the track, the car, the start and the length, and
+  tick the drivers. The hub takes each driver's average lap and fuel per lap at that track from the
+  sessions it has (without any: the team's average, else the fuel data), the tank from the fuel data and
+  what a stop costs from your own races. It then makes as few stops as the fuel allows, shares the driving
+  time out and keeps to the hours each driver can be there. Every grey number is worked out: type your
+  own over it, pick a driver for a stint or fix its laps, and the rest moves around it; empty the field
+  to go back. Yellow says what doesn't fit: a stint longer than the tank, a driver who isn't there, too
+  many stints in a row or too few laps (limits you set). *One stop fewer* is the fuel per lap that would
+  save a stop when everyone keeps to it all race. *Dry* and *Wet* are two plans; without wet laps at the
+  track, the wet one estimates from the dry (laps 17 % slower, 5 % less fuel). The whole team sees and
+  edits the same plans. During the race the *Car* page counts: the plan doesn't follow the race yet.
 - **Driver stats** (every 10 s): every team race on the hub (or every session, practice
   included): a card per driver (laps, races, time driven, stints, team's fastest lap,
   incidents), each driver's best and average lap per track side by side with the gaps and
@@ -376,7 +392,7 @@ Without `--live` it runs the whole race in a few seconds and checks the hub's la
 fuel against the simulated truth (`--field` adds the opponents); `--http` does the same with
 the agents talking to the hub over HTTP.
 
-Misano's track is a made-up shape there, so *Track & gaps* draws it on its own. To see iRacing's
+Misano's track is a made-up shape there, so *Trackmap* draws it on its own. To see iRacing's
 own map with the cars on it, run the same race on Virginia International Raceway (the track as
 the agent drew it from a real lap there; the browser loads iRacing's map, so it needs internet):
 ```
@@ -476,7 +492,8 @@ on the code with Claude Code.
 | `fieldstore.py` | on the hub: the predictions per agent, the fuel data, iRacing's car and track names |
 | `iracing_catalog.json`, `make_catalog.py` | iRacing's cars and tracks for the picklists, and the script that makes it |
 | `fieldreport.py` | on the hub: the report's numbers |
-| `board.py` | on the hub: the leaderboard (*Track & gaps*) and track outlines |
+| `board.py` | on the hub: the leaderboard (*Trackmap*) and track outlines |
+| `planner.py` | on the hub: the stint plans made before a race |
 | `laps.py` | on the hub: laps from telemetry files, and comparing two |
 | `coach.py` | on the hub: the Coach page's numbers |
 | `advisor.py` | on the hub: has Claude write the Coach page's advice, and checks its numbers |

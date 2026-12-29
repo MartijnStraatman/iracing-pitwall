@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from urllib.parse import parse_qs, urlparse
 
 import coach
+import planner
 from accounts import Accounts, Throttled
 from advisor import MONTHLY, Claude, Reports, basis, facts
 from board import TrackMaps, art_folders
@@ -91,6 +92,7 @@ class Hub:
         self.maps = TrackMaps(data_dir)
         self.laps = LapStore(data_dir)
         self.ibt = IbtFiles(data_dir)      # the .ibt files the agents put in the team's bucket
+        self.plans = planner.PlanStore(data_dir)   # stint plans made before a race (planner.py)
         self.reports = Reports(data_dir)   # what Claude wrote for the Coach page (advisor.py)
         self.coached = {}                  # the Coach page's latest analyses (coach_view)
         self.agent_version = agent_version()
@@ -399,6 +401,34 @@ class Hub:
                 self.coached[key] = a
         out["analysis"] = a
         return out
+
+    # ---- stint plans --------------------------------------------------------
+    def plan_names(self):
+        """Every driver the hub has seen in the team's car, most laps first: to pick from in a plan."""
+        n = {}
+        with self.lock:
+            for c in self.cars.values():
+                for l in c.laps.values():
+                    if l.get("driver"):
+                        n[l["driver"]] = n.get(l["driver"], 0) + 1
+        return sorted(n, key=lambda d: (-n[d], d.lower()))
+
+    def plan_view(self, pid):
+        """A plan with its stints worked out for the dry and the wet, from what the hub knows now."""
+        p = self.plans.get(pid)
+        if p is None:
+            return None
+        doc, cat = p["doc"], self.fuel.catalog
+        with self.lock:
+            def same(m):
+                return (self._track_key(m.get("track"), m.get("track_path")) == doc["track"]
+                        and cat.car_key(m.get("car_path") or m.get("car_name") or "") == doc["car"])
+            nums = planner.numbers(list(self.cars.values()), same)
+            model = self.fuel.doc["models"].get(doc["car"]) or {}
+            nums = planner.fill_in(doc, nums, parse_fpl((self.fuel.doc["tracks"].get(doc["track"]) or {}).get(doc["car"])),
+                                   parse_fpl(model.get("usable_l") or model.get("tank_l")),
+                                   self.fuel.doc["defaults"].get("formation_fuel_laps"), self.settings.get("pit_loss_s", 55.0))
+        return {**p, "numbers": nums, **{c: planner.schedule(doc, nums, c) for c in planner.CONDITIONS}}
 
     def set_fuel(self, doc, base=None):
         with self.lock:
@@ -830,6 +860,11 @@ def make_handler(teams: Teams):
                 view, _ = self._coach(who, q)
                 return self._cached(f'"coach-{hashlib.sha1(json.dumps(view, sort_keys=True).encode()).hexdigest()[:16]}"',
                                     lambda: view, gz=True)
+            if path == "/api/plans":                # Stint plan: every plan, and the drivers to pick from
+                return self._json(200, {"plans": hub.plans.list(), "names": hub.plan_names()})
+            if path.startswith("/api/plans/"):
+                view = hub.plan_view(path[len("/api/plans/"):])
+                return self._json(200, view) if view else self._send(404, '{"error": "no such plan"}')
             if path == "/api/ibt":                  # Compare laps: the telemetry files in the bucket
                 bucket = teams.bucket is not None
                 return self._cached(f'"ibt-{hub.ibt.version}-{int(bucket)}"', lambda: {"files": hub.ibt.list(), "bucket": bucket})
@@ -861,6 +896,8 @@ def make_handler(teams: Teams):
                 return self._ibt_post(path)
             if path in ("/api/coach/ghosts", "/api/coach/advice"):
                 return self._coach_post(path)
+            if path == "/api/plans":
+                return self._plan_save(None)
             if path in ("/api/push", "/api/laps"):
                 who = self._who(write=True)
                 if who is None:
@@ -908,6 +945,27 @@ def make_handler(teams: Teams):
             if args is None:
                 return
             return self._accounts(lambda: self._account_post(path, who, args))
+
+        def _plan_save(self, pid):
+            """A new stint plan ({doc}) or a change to one ({doc, base}: the version it was made on);
+            answers with the plan as it's worked out now."""
+            who = self._who(write=True)
+            if who is None:
+                return None
+            args = self._args()
+            if args is None:
+                return None
+            try:
+                pid, _ = who.hub.plans.put(args.get("doc"), pid, args.get("base"), who.user["name"] if who.user else None)
+            except KeyError as e:
+                return self._json(404, {"error": e.args[0]})
+            except LookupError as e:
+                return self._json(409, {"error": str(e)})
+            except OverflowError as e:
+                return self._json(507, {"error": str(e)})
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
+            return self._json(200, who.hub.plan_view(pid))
 
         def _coach(self, who, q):
             """(what the Coach page shows, what Claude would write from or None). An agent key has no
@@ -1054,6 +1112,13 @@ def make_handler(teams: Teams):
                 if not teams.ghosts.delete(who.user["id"], path[len("/api/coach/ghosts/"):]):
                     return self._send(404, '{"error": "no such lap file"}')
                 return self._json(200, {"ok": True})
+            if path.startswith("/api/plans/"):
+                who = self._who(write=True)
+                if who is None:
+                    return
+                if not who.hub.plans.delete(path[len("/api/plans/"):]):
+                    return self._send(404, '{"error": "no such plan"}')
+                return self._json(200, {"ok": True})
             if path.startswith("/api/laps/"):
                 who = self._who(write=True)
                 if who is None:
@@ -1093,6 +1158,8 @@ def make_handler(teams: Teams):
             return self._accounts(run)
 
         def do_PUT(self):
+            if urlparse(self.path).path.startswith("/api/plans/"):
+                return self._plan_save(urlparse(self.path).path[len("/api/plans/"):])
             if urlparse(self.path).path != "/api/fuel-config":
                 return self._send(404, '{"error": "not found"}')
             who = self._who(write=True)

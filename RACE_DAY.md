@@ -31,6 +31,8 @@ Never post the team key anywhere public.
 
 Join a team practice session together, everyone with the agent running.
 
+- [ ] Stint plan: make the race's plan (track, start, length, who can drive when) and agree on it. Look again
+      after the practice: by then its lap times and fuel per lap come from your own laps.
 - [ ] Start the agent (the shortcut pulls first). Its window says `you are DRIVING ...` on the driver's PC
       and `you are crew ...` on the others. No line starting with `!! this agent`.
 - [ ] Car page: a chip per PC, "· driving" for the driver and "· watching" for the others;
@@ -45,7 +47,7 @@ Join a team practice session together, everyone with the agent running.
       with "driver swap" and about the fuel you added, and the line at the bottom says the fuel
       data now comes from the new driver's PC.
 - [ ] Rival stops: our car is marked "(us)" on every PC's dashboard.
-- [ ] Track & gaps: the leaderboard shows every car in the session at once, with the makes' logos,
+- [ ] Trackmap: the leaderboard shows every car in the session at once, with the makes' logos,
       and iRacing's map of the track (with turn numbers). After the driver's first clean lap
       (no pit lane, not off track) every car moves round it, on the track. Hover or tap a car:
       its team, drivers and pit stops. A plain grey outline instead of iRacing's map, or the
@@ -98,7 +100,7 @@ Join a team practice session together, everyone with the agent running.
     Yellow above 10 % less: probably too much. When they're under it for a few laps, *Fuel to
     finish* shows a stop fewer.
   - *Where we come out of a stop*: the position and the cars around us if we stopped now or at
-    the box lap (*Track & gaps* shows it as a dashed *pit* ghost). An estimate: the pit loss is
+    the box lap (*Trackmap* shows it as a dashed *pit* ghost). An estimate: the pit loss is
     the hub's setting until our first stop, and the others' own stops aren't in it.
   - *incidents (team)*: how many to the next penalty or the race's limit; yellow when one
     contact would reach it. Tell the driver.

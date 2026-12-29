@@ -10,12 +10,12 @@
 <title>Team dashboard</title>
 <style>
 /* The team's colours: black and orange (--accent: what's selected, the menu, buttons, the key figures' edge).
-   Drivers and laps have colours of their own (--d1..--d4, none of them orange, told apart when colour-blind);
+   Drivers and laps have colours of their own (--d1..--d4, the same family, told apart when colour-blind);
    red is only for BOX and problems, yellow for warnings (always with words). Dark only. */
 @font-face{font-family:"Inter";font-weight:100 900;font-display:swap;src:url(/inter.woff2) format("woff2")}
 :root{color-scheme:dark;--surface-0:#0a0a0a;--surface-1:#151515;--surface-2:#1f1f1f;--text-primary:#f5f4f2;
 --text-secondary:#bdbab4;--text-muted:#8d8a84;--grid:#292827;--border:#302f2d;--good:#2fb457;--warn:#f2c230;--bad:#ff6257;
---accent:#d9631e;--accent-ink:#120700;--d1:#3987e5;--d2:#e66aa8;--d3:#0f8f6a;--d4:#a3a31e;--box:#d4121f;--box-ink:#fff;
+--accent:#d9631e;--accent-ink:#120700;--d1:#f08a3c;--d2:#ece6da;--d3:#7f8b99;--d4:#a9531f;--box:#d4121f;--box-ink:#fff;
 --font:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;--nav:212px;--bar:0px}
 *{box-sizing:border-box}
 body{margin:0;background:var(--surface-0);color:var(--text-primary);
@@ -406,6 +406,24 @@ a.btn{text-decoration:none}
 .rs button:hover{background:var(--surface-2)}.rs button:focus-visible{outline:2px solid var(--accent)}
 .rs .d{font:600 13px/1 var(--font);color:var(--text-secondary)}.rs .b{font:700 15px/1 var(--font);text-align:right}.rs .sub{font-size:12px;color:var(--text-muted)}
 .steps{counter-reset:n;list-style:none;margin:0;padding:0;display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr))}
+/* Stint plan */
+.pfields{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:end}
+.pfields label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--text-secondary)}
+.pfields input,.pfields select{height:34px}.pfields label.w{flex:1 1 230px;min-width:0}.pfields .unit{display:flex;align-items:center;gap:5px;font-size:13px}
+.pfields input.num{width:72px}
+.ptop{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin-bottom:10px}.ptop select{max-width:100%;min-width:0}.ptop .seg{margin:0}
+.pbar{display:flex;gap:3px;height:34px;margin:4px 0 2px}
+.pbar div{min-width:3px;border-radius:2px;overflow:hidden;white-space:nowrap;font-size:12px;font-weight:600;color:#fff;padding:8px 7px;text-overflow:ellipsis}
+.pbar div i{font-style:normal;background:rgba(0,0,0,.55);border-radius:2px;padding:1px 5px}
+.pbart{display:flex;justify-content:space-between;font-size:12px;color:var(--text-muted)}
+table.pl td{vertical-align:middle}table.pl td .sub{font-size:12px;color:var(--text-muted);white-space:normal}
+table.pl select{max-width:150px;height:32px}table.pl select.auto{color:var(--text-secondary);border-color:var(--grid)}
+table.pl input.num{width:78px;height:32px}table.pl input.num::placeholder{color:var(--text-secondary);opacity:1}
+table.pl tr.bad td{background:color-mix(in srgb,var(--warn) 9%,transparent)}
+.pwarn{border:1px solid var(--warn);color:var(--warn);border-radius:3px;padding:9px 14px;margin:10px 0}.pwarn div+div{margin-top:3px}
+@media (max-width:560px){table.pl select{max-width:104px;font-size:12px;padding:4px 2px}table.pl input.num{width:46px;padding:3px 4px}table.pl td,table.pl th{padding-left:4px;padding-right:4px}table.pl.drs input.num{width:84px}
+  table.pl.drs tr{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;padding:8px 0;border-bottom:1px solid var(--grid)}table.pl.drs thead{display:none}
+  table.pl.drs td{border:0;padding:0;text-align:left}table.pl.drs tr{position:relative}table.pl.drs td:first-child{grid-column:1/-1;padding-right:30px}table.pl.drs td:last-child{position:absolute;right:0;top:8px}table.pl.drs td[data-k]::before{content:attr(data-k);display:block;font-size:12px;color:var(--text-secondary)}}
 .steps li{counter-increment:n}.steps li::before{content:counter(n);font:700 33px/1 var(--font);color:var(--accent);display:block;margin-bottom:6px}
 @media (max-width:700px){.hero{grid-template-columns:1fr}.hero .in{padding:18px}.hero .tr{font-size:30px}.hero .mp{order:-1;padding:14px}.hero .mp svg{max-height:170px}.golive .go2{margin-left:0}}
 </style>
@@ -585,7 +603,7 @@ async function boot(){
 const TABS = {home: {every: 5000, load: loadHome}, team: {every: 1000, load: loadTeam}, race: {every: 1000, load: loadRace}, field: {every: 2000, load: loadField},
               report: {every: 10000, load: loadReport, nav: "field"}, drivers: {every: 10000, load: loadDrivers},
               sessions: {every: 30000, load: loadSessions}, fuel: {every: 5000, load: loadFuel},
-              compare: {every: 30000, load: loadCompare},
+              compare: {every: 30000, load: loadCompare}, plan: {every: 10000, load: loadPlan},
               coach: {every: 30000, load: loadCoach},
               account: {every: 30000, load: loadAccount}};
 let tab = "team", gen = 0, timer = null;
@@ -593,10 +611,11 @@ let tab = "team", gen = 0, timer = null;
 const ICON = {home: '<path d="M3 11l9-8 9 8M5 9.5V21h14V9.5M10 21v-6h4v6"/>', team: '<path d="M4 19a10 10 0 1 1 16 0M12 14l5-6"/><circle cx="12" cy="14" r="1.6"/>',
   race: '<path d="M7 20c-4 0-4-5-1-6l9-3c3-1 2-3 0-3H9C5 8 6 4 9 4h8c5 0 5 8 1 9l-6 2c-2 1-1 3 1 3h5"/>', field: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M10 2h4"/>',
   coach: '<path d="M4 20V4M4 5h13l-3 4 3 4H4"/>', compare: '<path d="M3 16c4 0 4-9 8-9s4 7 10 7M3 11c5 0 5 8 9 8s4-11 9-11"/>', drivers: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-9 16-9 16 0"/>',
+  plan: '<path d="M3 6h9M8 12h9M13 18h8"/><path d="M3 3v18"/>',
   sessions: '<path d="M4 5h16v16H4zM4 10h16M8 2v5M16 2v5"/>', fuel: '<path d="M4 21V4h9v17M3 21h11M4 10h9M13 8l4 3v6a2 2 0 0 0 4 0V9l-3-3"/>', account: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-9 16-9 16 0"/>',
   more: '<path d="M4 6h16M4 12h16M4 18h16"/>'};
-const MENU = [["", ["home"]], ["Race", ["team", "race", "field"]], ["Improve", ["coach", "compare", "drivers"]], ["Team", ["sessions", "fuel"]]];
-const PAGE = {home: "Home", team: "Car", race: "Track & gaps", field: "Rival stops", coach: "Coach", compare: "Compare laps", drivers: "Driver stats",
+const MENU = [["", ["home"]], ["Race", ["team", "race", "field", "plan"]], ["Improve", ["coach", "compare", "drivers"]], ["Team", ["sessions", "fuel"]]];
+const PAGE = {home: "Home", team: "Car", race: "Trackmap", field: "Rival stops", plan: "Stint plan", coach: "Coach", compare: "Compare laps", drivers: "Driver stats",
               sessions: "Sessions", fuel: "Fuel data", account: "Team and account"};
 const STRIP_TABS = ["team", "race", "field", "report"];       // the pages about one session
 const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
@@ -632,7 +651,7 @@ function navLive(on){                                 // a green dot at Car whil
   carLive = on;
   document.querySelectorAll("[data-tab=team]").forEach(a => { const d = a.querySelector(".lv"); if (d) d.remove(); if (on) a.insertAdjacentHTML("beforeend", `<i class="lv" title="a session is running"></i>`); });
 }
-// ---- the session strip above Car, Track & gaps and Rival stops: which session it is, the others of the
+// ---- the session strip above Car, Trackmap and Rival stops: which session it is, the others of the
 // last 12 hours, and the way back to now. Rewritten only when it changes (a redraw would close the list).
 let stripSig = "";
 function setStrip(h){ if (h !== stripSig) { stripSig = h; document.getElementById("strip").innerHTML = h; } }
@@ -960,7 +979,7 @@ function rejoinCard(rj){
   const how = lf.stops ? `from our ${plural(lf.stops, "stop")} (pit lane time minus that stretch at race pace), changed for the fuel at ${f1(lf.fill_lps, 1)} L/s${lf.fill_from === "measured" ? " (measured in the stall)" : " (not measured yet)"}`
     : `the hub's setting until our first stop`;
   return `<h2>Where we come out of a stop</h2><div class="card tw"><table class="ov tight"><tr><th class="l">Stop</th><th class="np">Pit loss</th><th>Position</th><th class="l">Around us${multi ? " (our class)" : ""}</th></tr>${rows}</table>
-    <p class="note">Pit loss: ${how}. The others at their pace of the last 5 green laps; their own stops aren't in it. <a href="#race">Track & gaps</a> shows it on the map.</p></div>`;
+    <p class="note">Pit loss: ${how}. The others at their pace of the last 5 green laps; their own stops aren't in it. <a href="#race">Trackmap</a> shows it on the map.</p></div>`;
 }
 
 // After a race: what the dashboard advised at each stop (as the car came in) against what happened.
@@ -1330,7 +1349,7 @@ function raceColors(rows){
 }
 // the leader and the car right behind us, as the board lists them (in our class while it shows our class),
 // get colours of their own on the map: the first of each list that's far from every class colour
-const RACE_MARK = {lead: ["#ffd400", "#b45cff", "#00c8ff", "#5ce65c"], behind: ["#ff2d55", "#ff4fd8", "#2f7bff", "#00e5c8"]};
+const RACE_MARK = {lead: ["#ffd400", "#b45cff", "#00c8ff", "#5ce65c"], behind: ["#ff3b30", "#2f7bff", "#00e5c8"]};
 function raceMarks(rows, cls){
   const shown = cls ? rows.filter(r => r.cls === cls) : rows, placed = r => r && (cls ? r.cpos : r.pos) > 0;
   const iUs = shown.findIndex(r => r.us);
@@ -1372,7 +1391,7 @@ function renderRace(d){
   // ---- header
   sessStrip(f.state, m.track, m.session_type, (d.sessions || []).map(x => ({key: x.key, label: `${x.track || ""} · ${x.session_type || ""}${x.state === "ended" ? " · ended" : ""}`})), d.session);
   let h = "";
-  h += `<div class="top"><span class="team">Track & gaps</span><span class="sub">${plural(rows.length, "car")}${classes.length > 1 ? ` · ${plural(classes.length, "class", "classes")}` : ""}</span>
+  h += `<div class="top"><span class="team">Trackmap</span><span class="sub">${plural(rows.length, "car")}${classes.length > 1 ? ` · ${plural(classes.length, "class", "classes")}` : ""}</span>
     <span class="right"><span class="nums${frozen ? " frozen" : ""}">
       ${r.time_remain != null && f.state !== "ended" ? `<span><span class="sub">time left</span> <span class="big">${clock(r.time_remain)}</span></span>` : ""}
       ${race && lead && lead.prog != null ? `<span><span class="sub">leader ${f.state === "ended" ? "finished" : "on"} lap</span> <span class="big">${f.state === "ended" ? lead.laps : lapOf(lead.prog)}</span></span>` : ""}
@@ -1692,19 +1711,19 @@ function artFit(L, pts){
   return {ok: onTrack >= 0.97 && best.v >= 0.25 * w, inside, onTrack, depth: best.v, width: w, turn: best.th * 180 / Math.PI,
           tf: {th: best.th, s: best.s, tx: best.tx, ty: best.ty}, art: mask.map(([x, y]) => [vb[0] + x / S, vb[1] + y / S])};
 }
-function artGeom(A, W, Hmax){
+function artGeom(A, W, Hmax, road){
   const {box} = A.L, m = W < 500 ? 6 : 12, bw = box[2] - box[0], bh = box[3] - box[1];
   const k = Math.min((W - 2 * m) / bw, (Hmax - 2 * m) / bh), H = Math.round(bh * k + 2 * m);
   const ox = (W - bw * k) / 2 - box[0] * k, oy = m - box[1] * k;
-  return {H, k, ox, oy, bitmap: artPaint(A.L, W, H, k, ox, oy), pts: A.fit ? A.fit.art.map(([x, y]) => [x * k + ox, y * k + oy]) : null};
+  return {H, k, ox, oy, bitmap: artPaint(A.L, W, H, k, ox, oy, null, road), pts: A.fit ? A.fit.art.map(([x, y]) => [x * k + ox, y * k + oy]) : null};
 }
-function artPaint(L, W, H, k, ox, oy, skip){
+function artPaint(L, W, H, k, ox, oy, skip, road){
   // the layers in one picture, W x H px, iRacing's coordinates times k plus (ox, oy): those drawn
   // white for iRacing's dark site take the page's text colours
   const {imgs, vb} = L;
   const css = getComputedStyle(document.documentElement), col = v => css.getPropertyValue(v).trim();
   const tint = {background: dark() ? [null, 0.75] : [col("--grid"), 1], inactive: [col("--text-muted"), 0.5],
-                active: [col("--text-secondary"), 1], turns: [col("--text-secondary"), 1]};
+                active: [road || col("--text-secondary"), 1], turns: [col("--text-secondary"), 1]};
   const dpr = Math.min(2, window.devicePixelRatio || 1), cv = document.createElement("canvas");
   cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
   const g = cv.getContext("2d");
@@ -1845,7 +1864,7 @@ window.addEventListener("resize", () => { clearTimeout(raceRsz); raceRsz = setTi
 // ---- Drivers tab: the team's drivers over every session on the hub (teamcore.driver_stats);
 // driver colours in the order of their laps, the same all over the tab
 // ---- Sessions tab: every session on the hub (the other tabs list the last 12 hours). Opening one
-// points the Race pages (Car, Track & gaps, Rival stops) at it; the strip above them has Back to now.
+// points the Race pages (Car, Trackmap, Rival stops) at it; the strip above them has Back to now.
 let archived = null, sessData = null;            // archived: {key, field, label} of the session opened
 const fieldKeyOf = key => String(key).split("_").slice(0, 2).join("_");    // its opponents' session
 const sessLabel = (type, track, when) => [track || "?", type || "Session", atText(when)].join(" · ");    // the strip's three parts
@@ -1895,7 +1914,7 @@ function renderSessions(d){
   const rows = items.map(x => {
     if (x.group) return sessGroupRow(x.group);
     const live = x.state === "live" ? ` <span class="live"><i></i>live</span>` : x.state === "frozen" ? ` <span class="live stale"><i></i>no data</span>` : "";
-    const links = [openBtn(x.key, x.session_type, x.track, x.when, "Track & gaps", "race"), x.field ? openBtn(x.key, x.session_type, x.track, x.when, "Rival stops", "report") : ""].filter(Boolean).join(" · ");
+    const links = [openBtn(x.key, x.session_type, x.track, x.when, "Trackmap", "race"), x.field ? openBtn(x.key, x.session_type, x.track, x.when, "Rival stops", "report") : ""].filter(Boolean).join(" · ");
     const drv = (x.drivers || []).join(", ");
     return `<tr><td class="l">${openBtn(x.key, x.session_type, x.track, x.when, x.session_type || "Session")}${live}
         <div class="sub">${esc(x.track || "")}</div>
@@ -2571,6 +2590,7 @@ function cmpArtReady(c){
   })();
   return null;
 }
+const CMP_ROAD = "#45433f";                 // the track under two laps: dark, so the light one shows
 function cmpMapDraw(){
   const c = cmpRes, host = document.getElementById("cmapc");
   if (!c || !host) return;
@@ -2583,7 +2603,7 @@ function cmpMapDraw(){
   // ---- the whole lap on screen
   let G, toS, n = c.lines.b.length;
   if (art) {
-    G = artGeom(art, W, Hmax);
+    G = artGeom(art, W, Hmax, CMP_ROAD);
     toS = p => { const [x, y] = artMap(art.L, art.fit.tf, p); return [x * G.k + G.ox, y * G.k + G.oy]; };
   } else {
     G = mapGeom(c.lines.b.concat(c.lines.a), true, W, Hmax);
@@ -2602,7 +2622,7 @@ function cmpMapDraw(){
     z = Math.min(60, (W - 2 * m) / ((x1 - x0) || 1), (Hz - 2 * m) / ((y1 - y0) || 1));
     const mx = (W - (x1 - x0) * z) / 2, my = (Hz - (y1 - y0) * z) / 2, f = ([x, y]) => [(x - x0) * z + mx, (y - y0) * z + my];
     H = Math.round(Hz); A = sa.map(f); B = sb.map(f);
-    bitmap = art ? artPaint(art.L, W, H, G.k * z, (G.ox - x0) * z + mx, (G.oy - y0) * z + my, ["turns"]) : null;
+    bitmap = art ? artPaint(art.L, W, H, G.k * z, (G.ox - x0) * z + mx, (G.oy - y0) * z + my, ["turns"], CMP_ROAD) : null;
   }
   // ---- segments coloured by who's faster there (time) or by how much faster (speed)
   const val = s => cmpMode === "time" ? -s.time : s.dv;                    // > 0: A better there
@@ -3248,6 +3268,221 @@ function bindCoach(root){
   root.addEventListener("dragover", e => { if ([...(e.dataTransfer.types || [])].includes("Files")) { e.preventDefault(); root.classList.add("drop"); } });
   root.addEventListener("dragleave", e => { if (e.target === root || !root.contains(e.relatedTarget)) root.classList.remove("drop"); });
   root.addEventListener("drop", e => { e.preventDefault(); root.classList.remove("drop"); if (e.dataTransfer.files.length) coAddFiles([...e.dataTransfer.files]); });
+}
+
+// ---- Stint plan: who drives which laps, when, and the fuel at each stop, made before a race. The hub
+// works it out (planner.py) from what's set here and, for every field left empty, from the team's own laps.
+let plans = null, plan = null, planId = null, planCond = "dry", planNew = null, planSig = "";
+try { planId = localStorage.getItem("teamdash.plan"); } catch (e) {}
+const hm = w => new Date(w * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
+const p2 = n => String(n).padStart(2, "0");
+const dtLocal = w => { const d = new Date(w * 1000); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`; };
+const lenText = m => { m = Math.round(m); return `${Math.floor(m / 60)}:${p2(m % 60)}`; };
+const lap1 = v => v == null ? "" : `${Math.floor(Math.round(v * 10) / 600)}:${(Math.round(v * 10) % 600 / 10).toFixed(1).padStart(4, "0")}`;
+function lapSecs(t){                                  // "1:46.2" or "106.2" -> 106.2; empty -> null; else undefined
+  t = t.trim().replace(",", ".");
+  if (!t) return null;
+  const m = /^(?:(\d+):)?(\d+(?:\.\d+)?)$/.exec(t), v = m ? (+m[1] || 0) * 60 + +m[2] : NaN;
+  return v >= 10 && v <= 1200 && !(m[1] && +m[2] >= 60) ? v : undefined;
+}
+function lenMins(t){                                  // "3:00" or "3" (hours) -> 180
+  const m = /^(\d+)(?::(\d\d))?$/.exec(t.trim()), v = m ? +m[1] * 60 + (+m[2] || 0) : 0;
+  return v >= 10 && v <= 2880 && !(m[2] >= 60) ? v : undefined;
+}
+function clockNear(t, start, until){                  // "19:30" as the time nearest the race: from (up to 12 h before the start) or until (after it)
+  if (!t.trim()) return null;
+  const m = /^(\d\d?)[:.]?(\d\d)$/.exec(t.trim());
+  if (!m || m[1] > 23 || m[2] > 59) return undefined;
+  const d = new Date(start * 1000); d.setHours(+m[1], +m[2], 0, 0);
+  let w = d / 1000;
+  if (until) { if (w <= start) w += 86400; } else { if (w < start - 43200) w += 86400; if (w >= start + 43200) w -= 86400; }
+  return w;
+}
+const planTitle = p => p.name || `${p.track_name || p.track} · ${new Date(p.start * 1000).toLocaleDateString([], {day: "numeric", month: "short"})}`;
+async function planIdx(){
+  if (!catalog) catalog = await (await api("/api/catalog", {}, 10000)).json();
+  if (!fuel) fuel = await (await api("/api/fuel-config")).json();
+  fuelIdx = fuelIndex();
+}
+async function loadPlan(force){
+  try {
+    await planIdx();
+    const l = await (await api("/api/plans")).json();
+    let p = null;
+    if (l.plans.length && !planNew) {
+      if (!l.plans.some(x => x.id === planId)) planId = l.plans[0].id;
+      const r = await api("/api/plans/" + encodeURIComponent(planId));
+      if (r.ok) p = await r.json();
+    }
+    if (tab !== "plan") return;
+    const sig = JSON.stringify([l, p]), a = document.activeElement;
+    plans = l;
+    if (planNew ? $id("pnew") && !force : sig === planSig && $id("plan")) return;
+    if (force !== true && $id("plan") && a && a.closest("#plan") && /INPUT|SELECT/.test(a.tagName)) return;     // not while someone is typing
+    planSig = sig; plan = p;
+    renderPlan();
+  } catch (e) { offline(e); }
+}
+function planPick(id){ planId = id; planNew = null; planSig = ""; try { localStorage.setItem("teamdash.plan", id); } catch (e) {} }
+async function planSend(method, path, body){          // -> [status, answer], or null (said why)
+  try { const r = await api(path, {method, headers: {"Content-Type": "application/json"}, body: body ? JSON.stringify(body) : undefined}, 10000); return [r.status, await r.json()]; }
+  catch (e) { if (e.message !== "key") toast("Not saved: can't reach the hub.", "bad"); return null; }
+}
+async function planSave(change, msg, undo){
+  const id = plan.id;
+  for (let i = 0; i < 3; i++) {
+    const doc = JSON.parse(JSON.stringify(plan.doc));
+    change(doc);
+    const a = await planSend("PUT", "/api/plans/" + id, {doc, base: plan.version});
+    if (!a) return false;
+    if (a[0] === 200) { if (tab !== "plan" || planId !== id) return true; plan = a[1]; planSig = ""; renderPlan(); if (msg) toast(msg, "good", undo); return true; }
+    if (a[0] !== 409) { toast(`Not saved: ${a[1].error || a[0]}`, "bad"); planSig = ""; await loadPlan(true); return false; }
+    planSig = ""; await loadPlan(true);                                  // someone else saved in between: apply it to theirs
+    if (!plan || plan.id !== id) return false;
+  }
+  toast("Not saved: the plan keeps changing, try again.", "bad");
+  return false;
+}
+function planStart(){                                 // a new plan starts from the last one, else from the latest session
+  const d = plan && plan.doc, t = new Date(); t.setMinutes(0, 0, 0); t.setHours(t.getHours() + 1);
+  const I = fuelIdx, us = (fuel.session && fuel.session.models || []).find(m => m.player);
+  planNew = {track: d ? d.track : I.now.track, car: d ? d.car : us ? us.key : null, start: t / 1000, minutes: d ? d.minutes : 180,
+             drivers: d ? d.drivers.map(x => x.name) : (plans.names || []).slice(0, 2)};
+  renderPlan();
+}
+const val0 = (v, d) => v == null ? "" : String(+(+v).toFixed(d));
+const auto0 = (x, d) => x && x.v != null ? String(+(+x.v).toFixed(d)) : "–";
+function renderPlan(){
+  const list = plans.plans;
+  let h = connDiv() + `<div id="plan"><div class="top"><span class="team">Stint plan</span></div>`;
+  if (planNew) h += planNewHtml(list.length);
+  else if (!plan) h += `<div class="card"><b>No plan yet</b><p class="note">Fill in the race and who can drive when. You get the stints, the driver swaps and the fuel for every stop, from your own laps at that track.</p>
+    <p><button class="primary" id="pstart">Make a plan</button></p></div>`;
+  else h += planHtml(list);
+  app.innerHTML = h + `</div>`;
+  bindPlan($id("plan"));
+}
+function planNewHtml(back){
+  const n = planNew;
+  return `<div class="card" id="pnew"><b>New plan</b><div class="pfields" style="margin-top:10px">
+      <label class="w">Track<div id="pltrack"></div></label><label class="w">Car<div id="plcar"></div></label>
+      <label>Green flag (your time)<input class="txt" type="datetime-local" id="plstart" value="${dtLocal(n.start)}"></label>
+      <label>Race length (h:mm)<input class="num" id="pllen" value="${lenText(n.minutes)}"></label></div>
+    <p class="note" style="margin-top:12px">Drivers</p><div class="chips" id="pldrv">${[...new Set([...n.drivers, ...plans.names])].slice(0, 12).map(x =>
+      `<label class="chip"><input type="checkbox" value="${esc(x)}"${n.drivers.includes(x) ? " checked" : ""}>${esc(x)}</label>`).join("") || `<span class="note">You add them in the plan.</span>`}</div>
+    <p class="note bad" id="plhint"></p><p><button class="primary" id="plmake">Make the plan</button>${back ? ` <button class="btn" id="plcancel">Cancel</button>` : ""}</p></div>`;
+}
+function planHtml(list){
+  const d = plan.doc, c = plan[planCond], N = plan.numbers, colors = {};
+  d.drivers.forEach((x, i) => colors[x.name] = `var(--d${i % 4 + 1})`);
+  let h = `<div class="ptop">${list.length > 1 ? `<select id="plsel" aria-label="Plan">${list.map(p => `<option value="${esc(p.id)}"${p.id === plan.id ? " selected" : ""}>${esc(planTitle(p))}</option>`).join("")}</select>` : ""}
+    <span class="seg">${[["dry", "Dry"], ["wet", "Wet"]].map(([k, t]) => `<button data-cond="${k}" class="${k === planCond ? "on" : ""}" aria-pressed="${k === planCond}">${t}</button>`).join("")}</span>
+    <button class="btn" id="plnew">New plan</button><button class="btn" id="pldel">Delete</button></div>
+    <div class="card"><b style="font-size:15px">${esc(d.track_name || trackOf(d.track).name)}</b> <span class="muted">${esc(d.car_name || carOf(d.car).name)}</span>
+    <div class="pfields" style="margin-top:8px"><label>Green flag (your time)<input class="txt" type="datetime-local" id="pstartat" value="${dtLocal(d.start)}"></label>
+      <label>Race length (h:mm)<input class="num" id="plength" value="${lenText(d.minutes)}"></label>
+      <label>Stints<select id="psplit"><option value="full"${d.split === "full" ? " selected" : ""}>as long as the tank lasts</option><option value="even"${d.split === "even" ? " selected" : ""}>about equally long</option></select></label></div></div>`;
+  if (c.missing) h += `<div class="pwarn">${c.missing.map(x => `<div>${esc(x)}</div>`).join("")}</div>`;
+  else {
+    const T = c.finish - d.start, sk = c.skip;
+    h += `<div class="tiles t2">${tile("Laps", c.laps, `finish around ${hm(c.finish)}`)}${tile("Stops", c.stops, c.stops ? `${plan.numbers.base.pit_loss.v} s each with a full tank` : "one tank is enough")}
+      ${sk ? tile("One stop fewer", `${f1(sk.fpl, 2)} <small>L a lap</small>`, sk.pct > 0 ? `${f1(sk.pct, 1)} % less than the ${f1(sk.now, 2)} planned, all race` : "the planned fuel is just enough for it") : ""}</div>`;
+    if (c.issues.length) h += `<div class="pwarn">${c.issues.map(x => `<div>${esc(x.text)}</div>`).join("")}</div>`;
+    h += `<h2>Stints</h2><div class="card"><div class="pbar" aria-hidden="true">${c.stints.map(s => `<div style="flex:${s.to - s.from} 0 0;background:${colors[s.driver]}" title="${esc(s.driver)}, laps ${s.first}–${s.last}">${s.to - s.from > T / 9 ? `<i>${esc(s.driver)}</i>` : ""}</div>`).join("")}</div>
+      <div class="pbart"><span>${hm(d.start)}</span><span>${hm(c.finish)}</span></div>
+      <table class="pl"><thead><tr><th class="l">Stint</th><th class="l">Time</th><th class="l">Driver</th><th>Laps</th><th class="np">Fuel at the stop</th></tr></thead><tbody>
+      ${c.stints.map((s, i) => `<tr class="${c.issues.some(x => x.stint === i) ? "bad" : ""}"><td class="l"><b>${i + 1}</b><div class="sub" style="white-space:nowrap">L${s.first}–${s.last}</div></td>
+        <td class="l">${hm(s.from)}–${hm(s.to)}<div class="sub">${Math.round((s.to - s.from) / 60)} min</div>${s.add != null ? `<div class="sub po">then +${Math.ceil(s.add)} L</div>` : ""}</td>
+        <td class="l"><select data-who="${i}" class="${s.driver_set ? "" : "auto"}" aria-label="Driver of stint ${i + 1}"><option value="">${s.driver_set ? "Automatic" : esc(s.driver) + " (auto)"}</option>${d.drivers.map(x => `<option value="${esc(x.name)}"${s.driver_set && x.name === s.driver ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></td>
+        <td><input class="num" inputmode="numeric" data-laps="${i}" aria-label="Laps of stint ${i + 1}" value="${s.laps_set ? s.laps : ""}" placeholder="${s.laps}"><div class="sub" style="white-space:nowrap">max ${s.most}</div></td>
+        <td class="np">${s.add != null ? `<b>+${Math.ceil(s.add)} L</b><div class="sub">${Math.round(s.stop_s)} s lost</div>` : "–"}</td></tr>`).join("")}</tbody></table>
+      <p class="note">Pick a driver or type the laps to fix them; what you leave is worked out around it.${d.stints[planCond].length ? ` <button class="linkbtn" id="preset">Make everything automatic again</button>` : ""}</p></div>`;
+  }
+  const row = Object.fromEntries((c.drivers || []).map(x => [x.name, x]));
+  h += `<h2>Drivers <span class="h2sub">${planCond === "wet" ? "in the wet" : "in the dry"}</span></h2><div class="card"><table class="pl drs"><thead><tr><th class="l">Driver</th><th>Lap time</th><th>Fuel per lap</th><th>Here from</th><th>Until</th><th></th></tr></thead><tbody>
+    ${d.drivers.map((x, i) => { const n = N.drivers[x.name][planCond], r = row[x.name]; return `<tr><td class="l"><div class="carc"><span class="dot" style="background:${colors[x.name]}"></span><b>${esc(x.name)}</b></div><div class="sub">${r && r.laps ? `${plural(r.laps, "lap")}, ${lenText(r.time_s / 60)} h` : "not driving"} · ${esc(planFrom(n))}</div></td>
+      <td data-k="Lap time"><input class="num" data-lap="${i}" aria-label="Lap time of ${esc(x.name)}" value="${lap1(x[planCond].lap)}" placeholder="${lap1(n.lap.v) || "1:46.0"}"></td>
+      <td data-k="Fuel per lap (L)"><input class="num" inputmode="decimal" data-fpl="${i}" aria-label="Fuel per lap of ${esc(x.name)}" value="${val0(x[planCond].fpl, 3)}" placeholder="${n.fpl.v == null ? "L" : f1(n.fpl.v, 2)}"></td>
+      <td data-k="Here from"><input class="num" placeholder="start" data-from="${i}" aria-label="${esc(x.name)} is here from" value="${x.from == null ? "" : hm(x.from)}"></td>
+      <td data-k="Until"><input class="num" placeholder="end" data-to="${i}" aria-label="${esc(x.name)} is here until" value="${x.to == null ? "" : hm(x.to)}"></td>
+      <td><button class="x" data-deld="${i}" aria-label="Take ${esc(x.name)} out" title="Take ${esc(x.name)} out">×</button></td></tr>`; }).join("")}</tbody></table>
+    <form id="padd" class="pfields" style="margin-top:10px"><input class="txt" id="pname" list="pnames" placeholder="add a driver" aria-label="Add a driver" autocomplete="off"><datalist id="pnames">${plans.names.filter(x => !d.drivers.some(y => y.name === x)).map(x => `<option value="${esc(x)}">`).join("")}</datalist><button class="btn">Add</button></form>
+    <p class="note">Grey numbers come from your own laps and improve as you practise. Type one to use yours; empty it to go back. Leave the times empty for someone who is there all race.</p></div>`;
+  const b = N.base, f = (k, label, unit, v, ph) => `<label>${label}<span class="unit"><input class="num" inputmode="decimal" data-set="${k}" value="${v}" placeholder="${esc(ph)}"> ${unit}</span></label>`;
+  h += `<h2>Race numbers and limits</h2><div class="card"><div class="pfields">${f("tank", "Tank", "L", val0(d.tank, 1), auto0(b.tank, 1))}${f("pit_loss", "Stop with a full tank", "s", val0(d.pit_loss, 0), auto0(b.pit_loss, 0))}
+    ${f("formation", "Formation lap", "laps of fuel", val0(d.formation, 2), auto0(b.formation, 2))}${f("reserve", "Left at a stop", "laps", val0(d.reserve, 2), "0.3")}${f("margin", "Spare at the finish", "laps", val0(d.margin, 2), "1")}
+    ${f("max_row", "Most stints in a row", "", val0(d.max_row, 0), "any")}${f("min_laps", "Fewest laps per driver", "", val0(d.min_laps, 0), "any")}</div>
+    <p class="note">What a stop costs against driving past: ${esc({you: "set by you", default: "the hub's setting"}[b.pit_loss.from] || "from " + b.pit_loss.from)}. Check iRacing's rule for the least each driver must drive: the hub doesn't know it. The race's last lap depends on the leader too: that's what the spare lap is for.</p></div>`;
+  return h;
+}
+function planFrom(n){                                 // where a driver's two numbers come from
+  const t = x => ({you: "set by you"}[x.from] || x.from || "not known yet");
+  return t(n.lap) === t(n.fpl) ? t(n.lap) : `lap: ${t(n.lap)}, fuel: ${t(n.fpl)}`;
+}
+function bindPlan(root){
+  const on = (id, ev, fn) => { const el = $id(id); if (el) el[ev] = fn; };
+  on("pstart", "onclick", planStart); on("plnew", "onclick", planStart);
+  on("plcancel", "onclick", () => { planNew = null; planSig = ""; loadPlan(true); });
+  on("plsel", "onchange", e => { planPick(e.target.value); loadPlan(true); });
+  if ($id("pltrack")) {
+    fuelPick.track = planNew.track;
+    const T = combo($id("pltrack"), {id: "plt", placeholder: "search a track, e.g. spa", noun: "track", value: planNew.track, items: trackItems, onPick: k => { planNew.track = fuelPick.track = k; C.refresh(); }});
+    const C = combo($id("plcar"), {id: "plc", placeholder: "search a car, e.g. 296 gt3", noun: "car", value: planNew.car, items: carItems, onPick: k => { planNew.car = k; }});
+  }
+  on("plmake", "onclick", async () => {
+    const start = new Date($id("plstart").value) / 1000, minutes = lenMins($id("pllen").value), say = t => { $id("plhint").textContent = t; };
+    if (!planNew.track) return say("Pick the track first.");
+    if (!planNew.car) return say("Pick the car first.");
+    if (!(start > 0)) return say("Fill in when the race starts.");
+    if (!minutes) return say("The race length is hours and minutes, e.g. 3:00.");
+    const names = [...root.querySelectorAll("#pldrv input:checked")].map(x => x.value);
+    const a = await planSend("POST", "/api/plans", {doc: {track: planNew.track, track_name: trackOf(planNew.track).name, car: planNew.car, car_name: carOf(planNew.car).name, start, minutes, drivers: names.map(name => ({name}))}});
+    if (!a) return;
+    if (a[0] !== 200) return say(a[1].error || `The hub answered ${a[0]}.`);
+    planPick(a[1].id); await loadPlan(true);
+  });
+  if (!plan || planNew) return;
+  root.querySelectorAll("[data-cond]").forEach(x => x.onclick = () => { planCond = x.dataset.cond; renderPlan(); });
+  on("pldel", "onclick", async () => {
+    const doc = plan.doc, a = await planSend("DELETE", "/api/plans/" + plan.id);
+    if (!a) return;
+    planId = null; planSig = ""; await loadPlan(true);
+    toast("Plan deleted.", "good", async () => { const b = await planSend("POST", "/api/plans", {doc}); if (b && b[0] === 200) { planPick(b[1].id); loadPlan(true); } });
+  });
+  const bad = (el, text) => { el.classList.add("bad"); toast(text, "bad"); };
+  on("pstartat", "onchange", e => {
+    const w = new Date(e.target.value) / 1000;
+    if (!(w > 0)) return bad(e.target, "Fill in the date and the time.");
+    planSave(d => { for (const x of d.drivers) { if (x.from != null) x.from = clockNear(hm(x.from), w, false); if (x.to != null) x.to = clockNear(hm(x.to), w, true); } d.start = w; });   // their hours stay the same clock times
+  });
+  on("plength", "onchange", e => { const m = lenMins(e.target.value); m ? planSave(d => { d.minutes = m; }) : bad(e.target, "The race length is hours and minutes, e.g. 3:00."); });
+  on("psplit", "onchange", e => { const v = e.target.value; planSave(d => { d.split = v; }); });
+  const stint = (i, change) => planSave(d => { const L = d.stints[planCond]; while (L.length <= i) L.push({driver: null, laps: null}); change(L[i]); });
+  root.querySelectorAll("[data-who]").forEach(x => x.onchange = () => stint(+x.dataset.who, s => { s.driver = x.value || null; }));
+  root.querySelectorAll("[data-laps]").forEach(x => x.onchange = () => {
+    const v = numOf(x);
+    if (v === undefined || (v != null && v !== Math.floor(v))) return bad(x, "Laps are a whole number.");
+    stint(+x.dataset.laps, s => { s.laps = v; });
+  });
+  on("preset", "onclick", () => { const cond = planCond, old = plan.doc.stints[cond]; planSave(d => { d.stints[cond] = []; }, "Every stint is automatic again.", () => planSave(d => { d.stints[cond] = old; })); });
+  const drv = (sel, key, read, say) => root.querySelectorAll(`[data-${sel}]`).forEach(x => x.onchange = () => {
+    const v = read(x), i = +x.dataset[sel], cond = planCond;
+    if (v === undefined) return bad(x, say);
+    planSave(d => { key === "lap" || key === "fpl" ? d.drivers[i][cond][key] = v : d.drivers[i][key] = v; });
+  });
+  drv("lap", "lap", x => lapSecs(x.value), "A lap time looks like 1:46.2.");
+  drv("fpl", "fpl", numOf, "Fuel per lap is a number of litres.");
+  drv("from", "from", x => clockNear(x.value, plan.doc.start, false), "A time looks like 19:30.");
+  drv("to", "to", x => clockNear(x.value, plan.doc.start, true), "A time looks like 19:30.");
+  root.querySelectorAll("[data-deld]").forEach(x => x.onclick = () => { const old = plan.doc, gone = old.drivers[+x.dataset.deld].name;
+    planSave(d => { d.drivers = d.drivers.filter(y => y.name !== gone); for (const c of ["dry", "wet"]) for (const s of d.stints[c]) if (s.driver === gone) s.driver = null; }, `${gone} is out of the plan.`,
+             () => planSave(d => { d.drivers = old.drivers; d.stints = old.stints; })); });
+  on("padd", "onsubmit", e => { e.preventDefault(); const name = val("pname").trim(); if (name) planSave(d => { d.drivers.push({name}); }); });
+  root.querySelectorAll("[data-set]").forEach(x => x.onchange = () => {
+    const t = x.value.trim().replace(",", "."), v = t === "" ? null : Number(t);
+    if (v != null && !(v >= 0)) return bad(x, "That isn't a number.");
+    planSave(d => { d[x.dataset.set] = v; });
+  });
 }
 
 // ---- Fuel data tab: pick a track and a car from iRacing's lists, enter the car's VRS fuel per
