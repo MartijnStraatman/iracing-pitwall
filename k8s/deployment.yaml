@@ -36,6 +36,9 @@ spec:
             - secretRef:          # the bucket for the agents' .ibt files (TEAMDASH_S3_*); without it, laps only
                 name: teamdash-s3
                 optional: true
+            - secretRef:          # Claude's advice on the Coach page (ANTHROPIC_API_KEY); without it, calculated advice only
+                name: teamdash-ai
+                optional: true
           env:
             - name: TEAMDASH_KEY
               valueFrom:
@@ -61,7 +64,7 @@ spec:
               cpu: 20m
               memory: 64Mi
             limits:
-              memory: 256Mi
+              memory: 384Mi
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

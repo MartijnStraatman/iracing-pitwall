@@ -24,7 +24,7 @@ What's here:
 | `../kustomization.yaml` | puts it together; the hub's image `ghcr.io/martijnstraatman/iracing-pitwall` (built by GitHub Actions for every commit on main, `../Dockerfile`) with the tag `main`, or set a commit's |
 | `namespace.yaml` | namespace `teamdash`, Pod Security `restricted` |
 | `pvc.yaml` | 2 Gi volume for the saved laps, stops, predictions and fuel data (default StorageClass) |
-| `deployment.yaml` | one hub pod from the image, non-root, read-only root filesystem; the mail account from the optional Secret `teamdash-mail`, the bucket for the telemetry files from the optional Secret `teamdash-s3` |
+| `deployment.yaml` | one hub pod from the image, non-root, read-only root filesystem; the mail account from the optional Secret `teamdash-mail`, the bucket for the telemetry files from the optional Secret `teamdash-s3`, the key for Claude's advice from the optional Secret `teamdash-ai` |
 | `service.yaml` | Service on port 8765, inside the cluster |
 | `ingress.yaml` | Tailscale Ingress: the device `teamdash-hub` with HTTPS. Not in `kustomization.yaml`: applied on its own (step 2) |
 
@@ -90,7 +90,7 @@ kubectl -n teamdash delete pod -l app=teamdash-hub          # it reads the Secre
 The log then says `notifications: email through smtp.gmail.com, web push on`. With a network
 policy (egress), the hub has to reach the mail server (smtp.gmail.com:587) and the browsers' push
 services on 443: `fcm.googleapis.com`, `updates.push.services.mozilla.com`, `web.push.apple.com`,
-`*.notify.windows.com`. Nothing else.
+`*.notify.windows.com`.
 
 **Telemetry files** (optional). The agents send their laps from iRacing's .ibt files to the hub
 whatever happens; the files themselves go to an S3 bucket when the hub has one. Give them a bucket
@@ -108,6 +108,15 @@ kubectl -n teamdash delete pod -l app=teamdash-hub          # it reads the Secre
 The log then says `telemetry files: bucket <bucket> at s3.de.io.cloud.ovh.net, under teamdash/`.
 The hub only signs links (the agents upload to the bucket, a browser downloads from it): it needs
 no way out to the bucket, so the network policy stays as it is.
+
+**Claude's advice** (optional). The Coach page calculates by itself; with an API key from
+Anthropic's Console, Claude also writes advice from its numbers:
+```
+kubectl -n teamdash create secret generic teamdash-ai --from-literal=ANTHROPIC_API_KEY=<key>
+kubectl -n teamdash delete pod -l app=teamdash-hub          # it reads the Secret at start
+```
+The log then says `Coach page: advice written by claude-opus-5-6, 60 reports a month per team`. With
+a network policy, the hub has to reach `api.anthropic.com` on 443. Set a spend limit in the Console.
 
 The operator now creates a proxy pod in the `tailscale` namespace, and a device
 **teamdash-hub** appears on the Machines page of the admin console. `kubectl -n teamdash get

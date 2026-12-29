@@ -9,7 +9,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-hub = ["cryptography>=44"]   # the hub's web push (in its image); the agent needs only pyirsdk
+hub = ["cryptography>=44", "anthropic>=2.25"]   # the hub's web push and Coach advice (in its image); the agent needs only pyirsdk
 
 [tool.uv]
 package = false   # plain scripts: uv run hub.py / uv run agent.py

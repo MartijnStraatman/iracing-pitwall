@@ -280,6 +280,15 @@ picture (one that saw the green flag); when that PC goes quiet, it switches to a
   included): a card per driver (laps, races, time driven, stints, team's fastest lap,
   incidents), each driver's best and average lap per track side by side with the gaps and
   every green lap as a dot, and per race each driver's laps, fastest and average lap.
+- **Coach** (a switch at the top of the Drivers tab): what to work on, from the same clean laps. Your
+  typical lap (your 5 fastest) against a teammate's, against your own best run through each corner,
+  or against a lap file of your own: the one thing to fix first, the three corners that cost most with
+  what to do there, where you're faster, grades, habits (throttle still on while braking, braking too
+  softly) and your sessions one by one. *My lap files* takes iRacing's `.blap` and `.olap`, such as the
+  ghost lap of a VRS datapack you downloaded; only you see those. With an Anthropic API key on the hub
+  (`ANTHROPIC_API_KEY`), *Write my analysis* has Claude write advice and a practice plan from the
+  page's numbers. It gets no names and no telemetry, and every number it writes is checked against the
+  measurements. `TEAMDASH_AI_MONTHLY` limits the reports per team per month (60).
 - **Compare laps** (a switch at the top of the Drivers tab): your lap against a teammate's,
   from iRacing's telemetry files. Record with **Alt+L** in the car (the files go to
   `Documents\iRacing\telemetry`). Once you're out of the car (in a race: after the flag), the

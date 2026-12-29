@@ -29,12 +29,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from dataclasses import dataclass
 from urllib.parse import parse_qs, urlparse
 
+import coach
 from accounts import Accounts, Throttled
+from advisor import MONTHLY, Claude, Reports, basis, facts
 from board import TrackMaps, art_folders
 from fieldreport import report_data
 from fieldstore import Catalog, FieldStore, FuelConfig
 from laps import IbtFiles, LapStore, compare as compare_laps
 from notify import CHANNELS, EVENTS, Mailer, Notifier, Pusher, check_subscription
+from olap import MAX_FILE as MAX_GHOST, GhostStore
 from s3 import Bucket
 from teamcore import TeamCar, car_key, driver_stats
 
@@ -87,6 +90,8 @@ class Hub:
         self.maps = TrackMaps(data_dir)
         self.laps = LapStore(data_dir)
         self.ibt = IbtFiles(data_dir)      # the .ibt files the agents put in the team's bucket
+        self.reports = Reports(data_dir)   # what Claude wrote for the Coach page (advisor.py)
+        self.coached = {}                  # the Coach page's latest analyses (coach_view)
         self.agent_version = agent_version()
         self.wet_sent = {}          # track entry -> the wet factor last sent (wet_factor)
 
@@ -341,6 +346,59 @@ class Hub:
         out["art"] = {"id": int(lb["track_id"]), "folders": folders} if folders else None
         return out
 
+    def lap_fuel(self, laps):
+        """{lap id: litres at its start} for laps the team's car has on the hub too (the .ibt laps
+        carry none): the same session, driver and lap number."""
+        out = {}
+        with self.lock:
+            for s in laps:
+                if not s.get("sub"):                       # offline: no session ID to find it by
+                    continue
+                head = f'{s["sub"]}_{s.get("session_num") or 0}_'
+                for key, car in self.cars.items():
+                    rec = car.laps.get(s["lap"]) if key.startswith(head) else None
+                    if rec and (rec.get("driver") or "").lower() == s["driver"].lower() and rec.get("fuel_start"):
+                        out[s["id"]] = rec["fuel_start"]
+        return out
+
+    def coach_view(self, me=None, ghosts=None, uid=None, **want):
+        """The Coach page (coach.py): what can be picked, what is, the analysis and the driver's
+        sessions. me: the user's iRacing name; ghosts, uid: their own lap files; want: track, car,
+        driver, ref."""
+        index = self.laps.list()
+        opts = coach.options(index)
+        files = ghosts.list(uid) if ghosts and uid is not None else []
+        sel = coach.choose(opts, me, ghosts=files, **want)
+        out = {"options": opts, "sel": sel, "ghosts": files, "analysis": None, "progress": [], "error": None}
+        if sel is None:
+            return out
+        g = {"track_path": sel["track"], "car_path": sel["car"]}
+        out["ghosts"] = [{**x, "fits": coach.fits(x, g)} for x in files]
+        kind, _, val = sel["ref"].partition(":")
+        mine = coach.pick(index, sel["track"], sel["car"], sel["driver"])
+        other = coach.pick(index, sel["track"], sel["car"], val) if kind == "driver" else []
+        out["mine"], out["known"] = coach.same(sel["driver"], me), any(coach.same(d["name"], me) for o in opts for d in o["drivers"])
+        out["progress"] = coach.sessions(index, sel["track"], sel["car"], sel["driver"])
+        fuel = self.lap_fuel(mine[:coach.TYPICAL] + other[:coach.TYPICAL])
+        key = (coach.COACH_V, sel["ref"] if kind != "ghost" else f"{uid}|{sel['ref']}", tuple(s["id"] for s in mine),
+               tuple(s["id"] for s in other), tuple(sorted(fuel.items())))
+        with self.lock:
+            a = self.coached.get(key)
+        if a is None:
+            try:
+                load = lambda ss: [m for m in (self.laps.get(s["id"]) for s in ss) if m]
+                ref = None if kind == "self" else load(other) if kind == "driver" else [x for x in (ghosts.get(uid, val),) if x]
+                a = coach.analyze(load(mine), ref, kind, fuel)
+            except ValueError as e:
+                out["error"] = str(e)
+                return out
+            with self.lock:
+                while len(self.coached) >= 16:
+                    self.coached.pop(next(iter(self.coached)))
+                self.coached[key] = a
+        out["analysis"] = a
+        return out
+
     def set_fuel(self, doc, base=None):
         with self.lock:
             self._learn()
@@ -436,6 +494,9 @@ class Teams:
         self.lock = threading.Lock()
         self.notifier = None                # notify.Notifier, once started (main)
         self.bucket = None                  # s3.Bucket for the agents' .ibt files (main: from the environment)
+        self.ghosts = GhostStore(data_dir)  # each user's own lap files (Coach page)
+        self.claude = None                  # advisor.Claude for the Coach page's written advice (main: from the environment)
+        self.ai_monthly = MONTHLY           # reports per team per month
         if new:                             # named after the iRacing team in its data, if any
             cars = sorted(self.hub(1).cars.values(), key=lambda c: -c.updated)
             name = next((c.meta.get("team") for c in cars if c.meta.get("team")), None)
@@ -764,6 +825,10 @@ def make_handler(teams: Teams):
                 if lap is None:
                     return self._send(404, '{"error": "no such lap"}')
                 return self._cached(f'"lap-{lap["id"]}"', lambda: lap, gz=True)
+            if path == "/api/coach":                # Coach page: this user's laps against another's
+                view, _ = self._coach(who, q)
+                return self._cached(f'"coach-{hashlib.sha1(json.dumps(view, sort_keys=True).encode()).hexdigest()[:16]}"',
+                                    lambda: view, gz=True)
             if path == "/api/ibt":                  # Compare laps: the telemetry files in the bucket
                 bucket = teams.bucket is not None
                 return self._cached(f'"ibt-{hub.ibt.version}-{int(bucket)}"', lambda: {"files": hub.ibt.list(), "bucket": bucket})
@@ -793,6 +858,8 @@ def make_handler(teams: Teams):
                 return None if self._not_a_page() else self._login(path)
             if path == "/api/ibt" or (path.startswith("/api/ibt/") and path.endswith("/done")):
                 return self._ibt_post(path)
+            if path in ("/api/coach/ghosts", "/api/coach/advice"):
+                return self._coach_post(path)
             if path in ("/api/push", "/api/laps"):
                 who = self._who(write=True)
                 if who is None:
@@ -840,6 +907,53 @@ def make_handler(teams: Teams):
             if args is None:
                 return
             return self._accounts(lambda: self._account_post(path, who, args))
+
+        def _coach(self, who, q):
+            """(what the Coach page shows, what Claude would write from or None). An agent key has no
+            user, so no lap files and no written advice."""
+            uid = who.user["id"] if who.user else None
+            view = who.hub.coach_view(acc.profile(uid)["iracing"] or who.user["name"] if who.user else None, teams.ghosts, uid,
+                                      **{k: (q.get(k) or None) for k in ("track", "car", "driver", "ref")})
+            f = facts(view["analysis"]) if view["analysis"] else None
+            view["advice"] = self._reports(who).status(uid, view["sel"], basis(f)) if f and uid is not None else None
+            return view, f
+
+        def _reports(self, who):
+            rep = who.hub.reports
+            rep.writer, rep.monthly = teams.claude, teams.ai_monthly
+            return rep
+
+        def _coach_post(self, path):
+            """The user's own lap file (its bytes, ?name=), or have Claude write its advice."""
+            who = self._who(login=True, write=True)
+            if who is None:
+                return None
+            uid = who.user["id"]
+            if path == "/api/coach/ghosts":
+                n = int(self.headers.get("Content-Length") or 0)
+                if not 0 < n <= MAX_GHOST:
+                    return self._json(413, {"error": "That's too big for a lap file (.olap or .blap)." if n else "send the file"})
+                try:
+                    gid, new = teams.ghosts.add(uid, self.rfile.read(n), self._q().get("name"))
+                except ValueError as e:
+                    return self._json(400, {"error": str(e)})
+                except OverflowError as e:
+                    return self._json(507, {"error": str(e)})
+                g = {k: v for k, v in teams.ghosts.get(uid, gid).items() if k != "ch"}
+                return self._json(200, {"ghost": g, "new": new})
+            args = self._args()
+            if args is None:
+                return None
+            view, f = self._coach(who, {k: v for k, v in args.items() if isinstance(v, str)})
+            if f is None:
+                return self._json(400, {"error": view["error"] or "There are no clean laps to write about."})
+            try:
+                self._reports(who).start(uid, view["sel"], f)
+            except ValueError as e:
+                return self._json(409 if teams.claude else 503, {"error": str(e)})
+            except OverflowError as e:
+                return self._json(429, {"error": str(e)})
+            return self._json(202, {"ok": True})
 
         def _login(self, path):
             """Logging in and out, setting up the first team, using an invite or reset link."""
@@ -932,6 +1046,13 @@ def make_handler(teams: Teams):
                     acc.push_delete(me[0]["id"], pid)
                     return self._json(200, {"ok": True})
                 return self._accounts(forget)
+            if path.startswith("/api/coach/ghosts/"):
+                who = self._who(login=True, write=True)
+                if who is None:
+                    return
+                if not teams.ghosts.delete(who.user["id"], path[len("/api/coach/ghosts/"):]):
+                    return self._send(404, '{"error": "no such lap file"}')
+                return self._json(200, {"ok": True})
             if path.startswith("/api/laps/"):
                 who = self._who(write=True)
                 if who is None:
@@ -1048,6 +1169,8 @@ def main():
     mailer, pusher = Mailer.from_env(), Pusher.create(os.path.join(args.data, "vapid.pem"))
     teams.notifier = Notifier(teams, mailer, pusher).start()
     teams.bucket = Bucket.from_env()
+    teams.claude = Claude.from_env()
+    teams.ai_monthly = int(os.environ.get("TEAMDASH_AI_MONTHLY") or MONTHLY)
     srv = serve(teams, port=args.port)
     print(f"team hub running on port {args.port}: http://localhost:{args.port}/ (teammates: this PC's Tailscale/LAN address)")
     print(f"  notifications: email {'through ' + mailer.host if mailer else 'off (no TEAMDASH_SMTP_*)'}, "
@@ -1055,6 +1178,7 @@ def main():
     b = teams.bucket
     where = f"bucket {b.bucket} at {b.netloc}, under {b.prefix or '/'}" if b else "no bucket (no TEAMDASH_S3_*): the agents send only the laps"
     print(f"  telemetry files: {where}")
+    print(f"  Coach page: {f'advice written by {teams.claude.model}, {teams.ai_monthly} reports a month per team' if teams.claude else 'calculated advice only (no ANTHROPIC_API_KEY, or no anthropic package)'}")
     if teams.accounts.needs_setup():
         print(f"  set up: open the dashboard and enter the team key {shown} with your name and a password;")
         print("  that account owns team 1 and is the hub's admin. Then invite your teammates from it.")
