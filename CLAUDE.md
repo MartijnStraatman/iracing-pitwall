@@ -391,6 +391,13 @@ kubectl apply -k .                                  # cluster, see k8s/README.md
   BOX and problems. Dark only: one look to keep right. Font (same day): Inter for the whole
   page; Barlow Condensed for headings and figures looked off to the user, who picked Inter from four on real pages.
 
+- Smooth updates (2026-12-29; the user asked about websockets or htmx, and picked this first, on the Car page): `draw(root,
+  html, animate)` changes the page into its new HTML and touches only what differs (`morphKids`: `data-key`
+  elements by key, the rest by the longest common order of kinds). `numEl` (`data-n`) glides to its new value in 0.9 s,
+  `clockEl` (`data-t`) runs on by itself and is steered to the hub's (`setClock`), `lit` (`data-f`) lights up
+  when its value changes (green: a position gained); new rows and dots fade in, moved rows slide. No animation with
+  "reduce motion", after a pause of 5 s or while greyed out. The other pages still replace their HTML. No htmx (the hub
+  sends data, the page draws) and no websockets (stdlib hub, nothing to send up); maybe Server-Sent Events later.
 - Stint plan (decided 2026-12-29; the user dropped automatic pit fuel and picked this): step 1 is the plan
   before the race, on the hub only (no agent change). Every number is automatic until someone types one,
   so practice laps after the plan was made still improve it. No tyre wear, forecasts or choices by itself:

@@ -422,6 +422,8 @@ a.btn{text-decoration:none}
 h2.sw{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .nextup{font-size:20px;margin-bottom:8px}.nextup .sub{font-size:14px}.nextup .dot,#stintcard td .dot{margin-right:7px}
 .pfollow{margin-top:14px;padding-top:10px;border-top:1px solid var(--grid)}.pfollow .note{margin:4px 0 0}
+.lit{border-radius:3px}
+@media (prefers-reduced-motion:no-preference){#car .fbar i{transition:width 1s linear}#car svg circle{transition:cx .5s,cy .5s}}
 .pbart{display:flex;justify-content:space-between;font-size:12px;color:var(--text-muted)}
 table.pl td{vertical-align:middle}table.pl td .sub{font-size:12px;color:var(--text-muted);white-space:normal}
 table.pl select{max-width:150px;height:32px}table.pl select.auto{color:var(--text-secondary);border-color:var(--grid)}
@@ -735,7 +737,102 @@ function offline(e){
   else app.innerHTML = `<div class="banner">${esc(connText())}</div>`;
   return true;
 }
-let teamData = null, teamAt = 0;
+// ---- Smooth updates: draw(root, html) changes a page into new HTML and touches only what differs, so a
+// button under a finger, the focus and a selection survive, and what changed can move:
+//   data-key  the same thing wherever it stands (a table row, a lap's dot): it moves along, a new one fades in
+//   data-n    a number (data-d: its decimals) that glides to its new value
+//   data-t    seconds on a clock, as the hub said; it runs on by itself (data-up: counting up)
+//   data-f    lights up when this value changes (data-up-good: green when the number went down, a position gained)
+// Nothing moves for who asked their device for less motion; the clocks still run.
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+let moving = false;                                   // is this draw one to animate
+const ident = n => n.nodeType !== 1 ? "#" + n.nodeType : `${n.nodeName}|${n.id}|${(n.getAttribute("class") || "").split(" ")[0]}`;
+const keyOf = n => n.nodeType === 1 ? n.getAttribute("data-key") : null;
+function draw(root, html, animate){
+  const t = document.createElement("template");
+  t.innerHTML = html;
+  moving = animate && !calm.matches;
+  const rows = moving ? [...root.querySelectorAll("tr[data-key]")].map(x => [x, x.offsetTop]) : [];
+  morphKids(root, t.content);
+  for (const [x, was] of rows) if (x.isConnected && x.offsetTop !== was && Math.abs(x.offsetTop - was) < 400)
+    x.animate([{transform: `translateY(${was - x.offsetTop}px)`}, {transform: "none"}], {duration: 350, easing: "ease-out"});
+  tickClocks();
+}
+function morphKids(a, b){
+  const keyed = new Map(), same = new Map();           // same: new node -> the old one it becomes
+  for (const c of a.children) { const k = keyOf(c); if (k != null) keyed.set(k, c); }
+  // the rest: the longest run of the same kinds in the same order stays (elements before text)
+  const next = [...b.childNodes], O = [...a.childNodes].filter(x => keyOf(x) == null), N = next.filter(x => keyOf(x) == null);
+  const oi = O.map(ident), ni = N.map(ident), w = O.length + 1, best = new Uint16Array(w * (N.length + 1));
+  for (let i = O.length - 1; i >= 0; i--) for (let j = N.length - 1; j >= 0; j--)
+    best[j * w + i] = Math.max(best[j * w + i + 1], best[(j + 1) * w + i], oi[i] === ni[j] ? best[(j + 1) * w + i + 1] + (O[i].nodeType === 1 ? 20 : 1) : 0);
+  for (let i = 0, j = 0; i < O.length && j < N.length; ) {
+    if (oi[i] === ni[j] && best[j * w + i] === best[(j + 1) * w + i + 1] + (O[i].nodeType === 1 ? 20 : 1)) same.set(N[j++], O[i++]);
+    else if (best[j * w + i] === best[j * w + i + 1]) i++;
+    else j++;
+  }
+  for (const n of next) { const k = keyOf(n), x = k != null && keyed.get(k); if (x && x.nodeName === n.nodeName) same.set(n, x); }
+  const stay = new Set(same.values());
+  for (const x of [...a.childNodes]) if (!stay.has(x)) x.remove();
+  let cur = a.firstChild;
+  for (const n of next) {
+    const x = same.get(n);
+    if (!x) { a.insertBefore(n, cur); if (moving) arrive(n); continue; }
+    if (x === cur) cur = cur.nextSibling; else a.insertBefore(x, cur);
+    morph(x, n);
+  }
+}
+function morph(x, n){
+  if (x.nodeType !== 1) { if (x.nodeValue !== n.nodeValue) x.nodeValue = n.nodeValue; return; }
+  const was = x.getAttribute("data-f"), now = n.getAttribute("data-f"), runs = x.hasAttribute("data-t") && n.hasAttribute("data-t");
+  const from = x.hasAttribute("data-n") && n.hasAttribute("data-n") ? (x._at ?? +x.getAttribute("data-n")) : null;
+  for (const {name} of [...x.attributes]) if (!n.hasAttribute(name)) x.removeAttribute(name);
+  for (const {name, value} of n.attributes) if (x.getAttribute(name) !== value) x.setAttribute(name, value);
+  if (runs) return setClock(x);
+  if (from != null) return glide(x, from);
+  if (x._raf) { cancelAnimationFrame(x._raf); x._raf = x._at = null; }
+  x._end = null;
+  morphKids(x, n);
+  if (moving && was && now && was !== now) light(x, n.hasAttribute("data-up-good") && +now < +was);
+}
+function arrive(n){                                   // something new on the page
+  if (n.nodeType !== 1 || !(keyOf(n) != null || n.hasAttribute("data-in"))) return;
+  if (n.nodeName === "TR") { n.animate([{opacity: 0}, {opacity: 1}], {duration: 500}); light(n); }
+  else if (n.nodeName === "circle") n.animate([{r: "9px", opacity: 0}, {r: "3.5px", opacity: 1}], {duration: 600, easing: "ease-out"});
+  else n.animate([{opacity: 0, transform: "translateY(-8px)"}, {opacity: 1, transform: "none"}], {duration: 300, easing: "ease-out"});
+}
+function light(x, good){
+  const c = `color-mix(in srgb, var(--${good ? "good" : "accent"}) 45%, transparent)`;
+  x.animate([{backgroundColor: c, boxShadow: `0 0 0 3px ${c}`}, {backgroundColor: "transparent", boxShadow: "0 0 0 3px transparent"}], {duration: 1600, easing: "ease-out"});
+}
+function glide(x, from){                              // from what it shows now to the new value, by the next answer
+  const to = +x.getAttribute("data-n"), d = +x.getAttribute("data-d"), t0 = performance.now();
+  if (x._raf) cancelAnimationFrame(x._raf);
+  x._raf = null;
+  const show = v => { x._at = v; const s = f1(v, d); if (x.textContent !== s) x.textContent = s; };
+  if (!moving || from === to || !isFinite(from)) return show(to);
+  const step = t => { const k = Math.min(1, Math.max(0, (t - t0) / 900)); show(from + (to - from) * k); x._raf = k < 1 && x.isConnected ? requestAnimationFrame(step) : null; };
+  x._raf = requestAnimationFrame(step);
+}
+function setClock(x){                                 // small differences between answers are the network: steer, don't jump
+  const up = x.hasAttribute("data-up") ? -1 : 1, end = Date.now() / 1000 + up * +x.getAttribute("data-t"), off = end - x._end;
+  x._end = x._end == null || Math.abs(off) > 1.5 ? end : x._end + off * 0.15;
+}
+function tickClocks(){
+  if (tab !== "team" || since(teamAt) > 10) return;    // no answer for this long: the page greys out
+  for (const x of app.querySelectorAll("[data-t]")) {
+    if (x._end == null) setClock(x);
+    const s = clock(Math.max(0, (x._end - Date.now() / 1000) * (x.hasAttribute("data-up") ? -1 : 1)));
+    if (x.textContent !== s) x.textContent = s;
+  }
+}
+setInterval(tickClocks, 200);
+// the marked values, for the pages' HTML; `on` false (greyed out): plain text
+const numEl = (v, d = 1) => v == null || isNaN(v) ? "–" : `<span data-n="${v}" data-d="${d}">${f1(v, d)}</span>`;
+const clockEl = (s, on, up) => s == null ? "–" : on ? `<span data-t="${Math.max(0, s).toFixed(2)}"${up ? " data-up" : ""}>${clock(s)}</span>` : clock(s);
+const lit = (v, html = v, extra = "") => `<span class="lit" data-f="${esc(v)}"${extra}>${html}</span>`;
+
+let teamData = null, teamAt = 0, teamDrawn = 0;
 async function loadTeam(){
   let data;
   try { data = await (await api("/api/state" + (pinned && selected ? "?session=" + encodeURIComponent(selected) : ""))).json(); }
@@ -771,7 +868,7 @@ function pickCar(cars){
   return c;
 }
 function render(data){
-  if (tab !== "team" || Date.now() - pressed < 1500) return;
+  if (tab !== "team") return;
   const cars = data.cars || [];
   const c = pickCar(cars);
   navLive(cars.some(isRunning));
@@ -787,9 +884,11 @@ function render(data){
     const pl = c.plan || {}, pa = c.priv_age != null ? c.priv_age + since(teamAt) : null;
     h += `<p class="muted" style="font-size:12px;margin-top:14px">Fuel data from ${esc(c.priv_from || "–")}'s PC${pa != null ? ` · ${agoText(pa)}` : ""}. Fuel per lap = average of the last 5 green laps (no pit, caution, swap or slow laps).${pl.pit_loss_s ? ` Finish lap allows ~${f1(pl.pit_loss_s, 0)} s per stop still to come.` : ""}</p>`;
   }
-  const onSwitch = document.activeElement && document.activeElement.matches("[data-follow]");
-  app.innerHTML = h;
-  if (onSwitch) { const b = app.querySelector("[data-follow]"); if (b) b.focus(); }
+  // another session, or a race that became its review: a new page; else only what changed (after a pause without a show)
+  const key = `${c.key} ${f.state === "ended"}`, on = document.getElementById("car");
+  if (on && on.getAttribute("data-page") === key) draw(on, h, Date.now() - teamDrawn < 5000 && f.state === "live");
+  else { app.innerHTML = `<div id="car" data-page="${esc(key)}">${h}</div>`; tickClocks(); }
+  teamDrawn = Date.now();
 }
 // ---- Home: the last session, what to work on, the drivers at that track, recent sessions. From what the
 // other pages use too; one that fails only leaves its own card out.
@@ -871,15 +970,15 @@ function homeHtml(cars){
 
 function livePart(c, f, colors, want){
   const m = c.meta || {}, r = c.race || {}, p = c.priv || {}, pl = c.plan || {}, st = c.stats || {};
-  const frozen = f.state === "frozen";
+  const frozen = f.state === "frozen", run = !frozen && r.state === 4, late = c.race_age || 0;      // late: how old the answer's readings were
   // ---- header
   const finishLap = pl.finish != null ? pl.finish : r.finish != null ? Math.round(r.finish) : null;
   let h = `<div class="top"><span class="team">Car #${esc(m.car_number || "?")}</span>
     <span class="sub">${esc(m.car_name || "")}</span>
     <span class="right"><span class="nums${frozen ? " frozen" : ""}">
-      ${r.time_remain != null ? `<span><span class="sub">time left</span> <span class="big">${clock(r.time_remain)}</span></span>` : ""}
-      <span><span class="sub">lap</span> <span class="big">${r.our_prog != null ? lapOf(r.our_prog) : "–"}${finishLap ? ` <span class="sub">/ ~${finishLap}</span>` : ""}</span></span>
-      <span><span class="sub">pos</span> <span class="big">P${r.pos > 0 ? r.pos : "–"}</span>${r.class_pos > 0 && r.class_pos !== r.pos ? ` <span class="sub">class P${r.class_pos}</span>` : ""}${r.on_pit_road && !frozen ? ` <span class="tag">in pit lane</span>` : ""}</span>
+      ${r.time_remain != null ? `<span><span class="sub">time left</span> <span class="big">${clockEl(run ? r.time_remain - late : r.time_remain, run)}</span></span>` : ""}
+      <span><span class="sub">lap</span> <span class="big">${r.our_prog != null ? lit(lapOf(r.our_prog)) : "–"}${finishLap ? ` <span class="sub">/ ~${finishLap}</span>` : ""}</span></span>
+      <span><span class="sub">pos</span> <span class="big">${r.pos > 0 ? lit(r.pos, "P" + r.pos, " data-up-good") : "P–"}</span>${r.class_pos > 0 && r.class_pos !== r.pos ? ` <span class="sub">class ${lit(r.class_pos, "P" + r.class_pos, " data-up-good")}</span>` : ""}${r.on_pit_road && !frozen ? ` <span class="tag">in pit lane</span>` : ""}</span>
     </span>${dot(f)}</span></div>`;
   if (frozen) {
     h += `<div class="banner">${hubDown ? `Greyed out: the last values the hub sent, from ${atText(f.since, true)} (${agoText(f.age)}).`
@@ -905,8 +1004,8 @@ function livePart(c, f, colors, want){
   if (outdated.length && !frozen) h += `<div class="banner warn">Update the agent on ${outdated.map(n => `<b>${esc(n)}</b>'s`).join(" and ")} PC${outdated.length > 1 ? "s" : ""}: it isn't the version the hub runs. Stop it (Ctrl+C), run <code>git pull</code> in the iracing-pitwall folder and start it again. Until then it keeps working, without the latest fixes.</div>`;
   const dmg = (p.repair_s || 0) > 0 || (p.opt_repair_s || 0) > 0, cond = condText(r);
   const driver = `<div class="card dstrip">
-    <div><div class="sub">${frozen ? "last seen driving" : "driving now"}</div><span class="who"><span class="dot" style="width:12px;height:12px;background:${colors[m.current_driver] || "var(--text-muted)"}"></span>${esc(m.current_driver || "–")}</span></div>
-    <div><div class="sub">this stint</div><b>${plural(curLaps.length, "lap")}</b>${sn.time_s != null ? ` · ${clock(sn.time_s)}` : ""}${curLaps.length ? `<div class="sub">since lap ${curLaps[0].lap}</div>` : ""}</div>
+    <div><div class="sub">${frozen ? "last seen driving" : "driving now"}</div><span class="who"><span class="dot" style="width:12px;height:12px;background:${colors[m.current_driver] || "var(--text-muted)"}"></span>${lit(m.current_driver || "–", esc(m.current_driver || "–"))}</span></div>
+    <div><div class="sub">this stint</div><b>${plural(curLaps.length, "lap")}</b>${sn.time_s != null ? ` · ${clockEl(run ? sn.time_s + late : sn.time_s, run, true)}` : ""}${curLaps.length ? `<div class="sub">since lap ${curLaps[0].lap}</div>` : ""}</div>
     ${incCell(c.incidents, p)}
     ${dmg ? `<span class="chip warn">damage: ${f1(p.repair_s, 0)} s repair${(p.opt_repair_s || 0) > 0 ? ` + ${f1(p.opt_repair_s, 0)} s optional` : ""}</span>` : ""}
     ${cond ? `<span class="chip" title="what iRacing says about the weather">${esc(cond)}</span>` : ""}
@@ -919,19 +1018,19 @@ function livePart(c, f, colors, want){
   const pm = !frozen && pl.pit_menu, pmBad = pm && pl.add_at_box != null && pm.check !== "ok";
   const pmText = !pm ? "" : pm.check === "off" ? "pit menu: fuel not ticked" : `pit menu: ${f1(pm.l, 0)} L${pm.check === "low" ? ", too little" : pm.check === "high" ? ", more than needed" : ""}`;
   const addText = pl.add_at_box_kind === "fill up" ? "full tank" : `fuel to the finish + ${plural(pl.margin_setting ?? 1, "lap")}`;
-  if (boxNow) h += `<div class="boxbar" role="alert"><span class="t">BOX THIS LAP</span><span class="d"><b>Lap ${pl.box_lap}</b>last lap the fuel allows</span>${
+  if (boxNow) h += `<div class="boxbar" role="alert" data-in><span class="t">BOX THIS LAP</span><span class="d"><b>Lap ${pl.box_lap}</b>last lap the fuel allows</span>${
     pl.add_at_box != null ? `<span class="d r"><b>${pl.add_at_box_kind === "fill up" ? "Fill up, " : ""}+${f1(pl.add_at_box, 0)} L</b>${pmText || addText}</span>` : ""}</div>`;
-  const K = [kp("Fuel", pl.fuel != null ? `${pl.estimated ? "~" : ""}${f1(pl.fuel)}<small>L</small>` : "–",
-    pl.estimated ? `estimate · last reading ${f1(pl.est_laps, 1)} laps ago` : pl.laps_left != null ? `<b>${f1(pl.laps_left, 1)} laps</b> · ${f1(pl.fpl, 2)} L a lap` : pl.status === "no_fuel_data" ? "no data from the car" : "", "",
+  const K = [kp("Fuel", pl.fuel != null ? `${pl.estimated ? "~" : ""}${numEl(pl.fuel)}<small>L</small>` : "–",
+    pl.estimated ? `estimate · last reading ${f1(pl.est_laps, 1)} laps ago` : pl.laps_left != null ? `<b>${numEl(pl.laps_left, 1)} laps</b> · ${f1(pl.fpl, 2)} L a lap` : pl.status === "no_fuel_data" ? "no data from the car" : "", "",
     pct != null ? `<div class="fbar${pl.laps_left != null && pl.laps_left < 2 ? " low" : ""}"><i style="width:${pct.toFixed(1)}%"></i></div>` : "")];
   if (pl.status === "to_finish") K.push(kp("To the finish", "OK", `${f1(pl.margin_laps, 1)} laps spare · finish after lap ${finishLap ?? "?"}`));
   else if (pl.box_lap != null && !boxNow) { const n = Math.max(0, Math.floor(pl.box_in_laps));
-    K.push(kp("Box in", `${n}<small>${n === 1 ? "lap" : "laps"}</small>`, `at the end of <b>lap ${pl.box_lap}</b>${pl.box_in_s ? ` · ~${clock(pl.box_in_s)}` : ""}${pl.window && pl.window[0] != null ? `<div>window L${pl.window[0]}–L${pl.window[1]}</div>` : ""}`)); }
-  if (pl.add_at_box != null) { if (!boxNow) K.push(kp("Next stop", `+${f1(pl.add_at_box, 0)}<small>L</small>`, addText + (pm ? `<span class="pm${pmBad ? " warn" : ""}">${pmText}</span>` : ""), "wide" + (pmBad ? " pmwarn" : ""))); }          // the bar says it
+    K.push(kp("Box in", `${lit(n)}<small>${n === 1 ? "lap" : "laps"}</small>`, `at the end of <b>lap ${lit(pl.box_lap)}</b>${pl.box_in_s ? ` · ~${clockEl(run ? pl.box_in_s - late : pl.box_in_s, run)}` : ""}${pl.window && pl.window[0] != null ? `<div>window L${pl.window[0]}–L${pl.window[1]}</div>` : ""}`)); }
+  if (pl.add_at_box != null) { if (!boxNow) K.push(kp("Next stop", `+${numEl(pl.add_at_box, 0)}<small>L</small>`, addText + (pm ? `<span class="pm${pmBad ? " warn" : ""}">${pmText}</span>` : ""), "wide" + (pmBad ? " pmwarn" : ""))); }          // the bar says it
   else if (pm) K.push(kp("Pit menu", pm.check === "off" ? "Off" : `+${f1(pm.l, 0)}<small>L</small>`, pm.check === "off" ? "fuel isn't ticked in iRacing's pit menu" : "what a stop adds, as set in iRacing", "wide"));
   const rn = !frozen && c.rejoin && c.rejoin.now;
   if (boxNow && rn) { const mc = c.rejoin.classes > 1;
-    K.push(kp("Come out", `P${mc ? rn.cpos : rn.pos}`, `now P${mc ? rn.cpos_now : rn.pos_now}${mc ? " in class" : ""}${rn.ahead ? ` · ${f1(rn.ahead.gap_s, 1)} s behind #${esc(rn.ahead.num ?? "?")}` : ""}`)); }
+    K.push(kp("Come out", lit(mc ? rn.cpos : rn.pos, `P${mc ? rn.cpos : rn.pos}`, " data-up-good"), `now P${mc ? rn.cpos_now : rn.pos_now}${mc ? " in class" : ""}${rn.ahead ? ` · ${f1(rn.ahead.gap_s, 1)} s behind #${esc(rn.ahead.num ?? "?")}` : ""}`)); }
   h += `<div class="keyp">${K.join("")}</div>` + driver;
   // ---- the rest, small
   const t = [], fact = (k, v, s, cls = "") => t.push(`<div class="${cls}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s || ""}</div></div>`);
@@ -961,7 +1060,7 @@ function incCell(inc, p){
   else if (inc && inc.limit && n >= inc.limit) lines.push("the limit is reached");
   if (inc && inc.limit && !(inc.next && inc.next.kind === "limit")) lines.push(`limit ${inc.limit}x`);
   const mine = inc && inc.driver != null && inc.driver_name ? `${esc(inc.driver_name)}: ${inc.driver}x` : "";
-  return `<div><div class="sub">incidents (team)</div><b${near ? ' class="warn"' : ""}>${n != null ? n + "x" : "–"}</b>
+  return `<div><div class="sub">incidents (team)</div><b${near ? ' class="warn"' : ""}>${n != null ? lit(n, n + "x") : "–"}</b>
     ${lines.length ? `<div class="sub"><span${near ? ' class="warn"' : ""}>${lines.join(" · ")}</span></div>` : ""}${mine ? `<div class="sub">${mine}</div>` : ""}</div>`;
 }
 
@@ -969,9 +1068,9 @@ function incCell(inc, p){
 const planSwitch = (id, on) => `<button class="switch" role="switch" aria-checked="${!!on}" data-follow="${esc(id)}"><i></i>Follow in the race</button>`;
 function stintCard(sp, colors, frozen){
   if (!sp) return "";
-  let h = `<h2 class="sw">Stint plan ${planSwitch(sp.id, sp.live)}</h2><div class="card" id="stintcard">`;
+  let h = `<h2 class="sw" data-key="plan">Stint plan ${planSwitch(sp.id, sp.live)}</h2><div class="card" id="stintcard" data-key="plan2">`;
   if (!sp.live) return h + `<span class="muted">There's a <a href="#plan" data-plan="${esc(sp.id)}">stint plan</a> for this race. Switch it on to see here who's next and when.</span></div>`;
-  const who = n => `<span class="nw"><span class="dot" style="background:${colors[n] || "var(--text-muted)"}"></span><b>${esc(n)}</b></span>`;
+  const who = n => `<span class="nw"><span class="dot" style="background:${colors[n] || "var(--text-muted)"}"></span><b>${lit(n, esc(n))}</b></span>`;
   const n = sp.next, S = sp.stints || [];
   if (sp.missing) h += sp.missing.map(x => `<div class="warn">${esc(x)}</div>`).join("");
   else if (!S.length) h += `<span class="muted">${sp.in_pits ? "In the pits: back once the car is out again." : "Waiting for the car."}</span>`;
@@ -979,9 +1078,9 @@ function stintCard(sp, colors, frozen){
     const mins = n ? Math.max(0, Math.round(n.in_s / 60)) : 0, left = n && !frozen ? ` · in about ${mins < 1 ? "a minute" : `${mins} min`}` : "";
     h += `<div class="nextup">${sp.in_pits ? (n ? (n.swap ? `In the pits: ${who(n.driver)} gets in` : `In the pits: ${who(n.driver)} stays in`) : "In the pits")
       : !n ? `${who(sp.driver)} drives to the finish` : n.swap ? `Next: ${who(n.driver)}` : `${who(n.driver)} stays in at the next stop`}
-      ${n && !sp.in_pits ? `<span class="sub">after lap ${n.lap}${left}</span>` : ""}</div>`;
+      ${n && !sp.in_pits ? `<span class="sub">after lap ${lit(n.lap)}${left}</span>` : ""}</div>`;
     h += `<table class="pl"><thead><tr><th class="l">Stint</th><th class="l">Driver</th><th>Laps</th><th>Around</th></tr></thead><tbody>${S.map((s, i) =>
-      `<tr><td class="l">${s.n}${i ? "" : ` <span class="tag">${sp.in_pits ? "done" : "now"}</span>`}</td><td class="l">${who(s.driver)}</td><td class="nw">${s.first}–${s.last}</td><td class="nw">${i ? `${hm(s.from)}–` : "until "}${hm(s.to)}</td></tr>`).join("")}</tbody></table>`;
+      `<tr data-key="${s.n}"><td class="l">${s.n}${i ? "" : ` <span class="tag">${sp.in_pits ? "done" : "now"}</span>`}</td><td class="l">${who(s.driver)}</td><td class="nw">${s.first}–${s.last}</td><td class="nw">${i ? `${hm(s.from)}–` : "until "}${hm(s.to)}</td></tr>`).join("")}</tbody></table>`;
     const off = sp.planned_last != null && S[0].last !== sp.planned_last && !sp.in_pits ? `The plan had this stint to lap ${sp.planned_last}. ` : "";
     h += (sp.issues || []).map(x => `<div class="warn">${esc(x)}</div>`).join("")
       + (sp.in_plan === false ? `<div class="warn">${esc(sp.driver)} isn't in the plan.</div>` : "")
@@ -997,10 +1096,7 @@ async function planFollow(id, on){
   if (tab === "plan") { planSig = ""; loadPlan(true); }
   else loadTeam();
 }
-let pressed = 0;                                      // the Car page is drawn again every second: not under a finger on the switch
-document.addEventListener("pointerdown", e => { pressed = e.target.closest("[data-follow]") ? Date.now() : 0; });
 document.addEventListener("click", e => {
-  pressed = 0;
   const b = e.target.closest("[data-follow]"), l = e.target.closest("[data-plan]");
   if (b) planFollow(b.dataset.follow, b.getAttribute("aria-checked") !== "true");
   else if (l) planPick(l.dataset.plan);
@@ -1020,8 +1116,8 @@ function rejoinCard(rj){
     const tr = (x.traffic || []).filter(t => !near.has(t.idx)).map(t => `${name(t)}${t.cls && multi ? ` (${esc(t.cls)})` : ""} ${f1(Math.abs(t.gap_s), 1)} s ${t.gap_s >= 0 ? "ahead" : "behind"}`);
     return `<div>↑ ${up}</div><div>↓ ${down}</div>${tr.length ? `<div class="sub">traffic on the road: ${tr.join(", ")}</div>` : ""}`;
   };
-  const place = x => multi ? `P${x.cpos} <span class="sub">in class</span><div class="sub nw">now P${x.cpos_now} · P${x.pos} overall</div>`
-    : `P${x.pos}<div class="sub nw">now P${x.pos_now}</div>`;
+  const place = x => multi ? `${lit(x.cpos, "P" + x.cpos, " data-up-good")} <span class="sub">in class</span><div class="sub nw">now P${x.cpos_now} · P${x.pos} overall</div>`
+    : `${lit(x.pos, "P" + x.pos, " data-up-good")}<div class="sub nw">now P${x.pos_now}</div>`;
   const row = (label, sub, x) => `<tr><td class="l">${label}<div class="sub">${sub}</div><div class="sub po">pit loss ${f1(x.loss_s, 0)} s</div></td>
     <td class="np">${f1(x.loss_s, 0)} s</td><td>${place(x)}</td><td class="l">${around(x)}</td></tr>`;
   const fuel = x => x.add_l != null ? `+${f1(x.add_l, 0)} L` : "";
@@ -1029,7 +1125,7 @@ function rejoinCard(rj){
   if (rj.box) rows += row(`Box at lap ${rj.box.lap}`, [rj.box.kind === "fill up" ? `fill up, +${f1(rj.box.add_l, 0)} L` : fuel(rj.box), "as planned"].filter(Boolean).join(" · "), rj.box);
   const how = lf.stops ? `from our ${plural(lf.stops, "stop")} (pit lane time minus that stretch at race pace), changed for the fuel at ${f1(lf.fill_lps, 1)} L/s${lf.fill_from === "measured" ? " (measured in the stall)" : " (not measured yet)"}`
     : `the hub's setting until our first stop`;
-  return `<h2>Where we come out of a stop</h2><div class="card tw"><table class="ov tight"><tr><th class="l">Stop</th><th class="np">Pit loss</th><th>Position</th><th class="l">Around us${multi ? " (our class)" : ""}</th></tr>${rows}</table>
+  return `<h2 data-key="out">Where we come out of a stop</h2><div class="card tw" data-key="out2"><table class="ov tight"><tr><th class="l">Stop</th><th class="np">Pit loss</th><th>Position</th><th class="l">Around us${multi ? " (our class)" : ""}</th></tr>${rows}</table>
     <p class="note">Pit loss: ${how}. The others at their pace of the last 5 green laps; their own stops aren't in it. <a href="#race">Trackmap</a> shows it on the map.</p></div>`;
 }
 
@@ -1142,16 +1238,16 @@ function lapsPart(c, colors){
       ${dotChart(green, "lap_time", lapTime, lapAxis, colors, c.stops || [])}</div></div>`;
   // ---- tables
   const dcell = (d, sub) => `<td class="l">${carLabel(colors[d], d || "–")}${sub ? `<div class="sub">${sub}</div>` : ""}</td>`;
-  const stints = (st.stints || []).map(s => `<tr><td>${s.stint}</td>${dcell(s.driver, `<span class="nw">L${s.first_lap}–L${s.last_lap}</span>`)}<td>${s.laps}</td>
+  const stints = (st.stints || []).map(s => `<tr data-key="${s.stint}"><td>${s.stint}</td>${dcell(s.driver, `<span class="nw">L${s.first_lap}–L${s.last_lap}</span>`)}<td>${s.laps}</td>
     <td>${lapTime(s.lap_avg)}</td><td class="np">${lapTime(s.lap_best)}</td><td>${f1(s.fpl, 2)}</td><td class="np">${s.incidents}</td></tr>`).join("");
-  const drivers = (st.drivers || []).map(d => `<tr>${dcell(d.driver)}<td>${d.laps}</td><td>${lapTime(d.lap_avg)}</td><td>${lapTime(d.lap_best)}</td>
+  const drivers = (st.drivers || []).map(d => `<tr data-key="${esc(d.driver)}">${dcell(d.driver)}<td>${d.laps}</td><td>${lapTime(d.lap_avg)}</td><td>${lit(lapTime(d.lap_best))}</td>
     <td>${f1(d.fpl, 2)}</td><td class="np">${d.incidents}</td></tr>`).join("");
   const stopSub = s => [s.penalty ? '<span class="tag c">penalty</span>' : "", s.swap ? "driver swap" : ""].filter(Boolean).join(" ");
-  const stops = (c.stops || []).slice().reverse().map(s => `<tr><td>L${s.lap ?? "?"}</td><td class="l">${esc(s.driver_in || "?")}${s.swap ? ` → ${esc(s.driver_out)}` : ""}${stopSub(s) ? `<div class="sub">${stopSub(s)}</div>` : ""}</td>
+  const stops = (c.stops || []).slice().reverse().map(s => `<tr data-key="${s.id}"><td>L${s.lap ?? "?"}</td><td class="l">${esc(s.driver_in || "?")}${s.swap ? ` → ${esc(s.driver_out)}` : ""}${stopSub(s) ? `<div class="sub">${stopSub(s)}</div>` : ""}</td>
     <td>${f1(s.lane_s, 0)} s</td><td>${s.stall_s ? f1(s.stall_s, 0) + " s" : "–"}</td>
     <td title="${s.fuel_in != null ? `came in with ${f1(s.fuel_in, 1)} L` : ""}">${s.fuel_added != null ? "+" + f1(s.fuel_added, 1) + " L" : "–"}</td></tr>`).join("");
   const lapTags = l => `${l.pit ? '<span class="tag">pit</span> ' : ""}${l.caution ? '<span class="tag">caution</span> ' : ""}${l.partial ? '<span class="tag">swap</span> ' : ""}${!l.pit && !l.caution && !l.partial ? (l.fuel_used == null ? "no fuel data" : !l.valid ? "not counted" : "") : ""}`;
-  const recent = (c.laps || []).slice(-8).reverse().map(l => `<tr><td>${l.lap}</td>${dcell(l.driver, lapTags(l))}<td>${lapTime(l.lap_time)}</td>
+  const recent = (c.laps || []).slice(-8).reverse().map(l => `<tr data-key="${l.lap}"><td>${l.lap}</td>${dcell(l.driver, lapTags(l))}<td>${lapTime(l.lap_time)}</td>
     <td>${l.fuel_used != null && !l.partial ? f1(l.fuel_used, 2) : "–"}</td></tr>`).join("");
   h += `<div class="tables">
     <div class="card tw"><h2 style="margin-top:0">Stints</h2><table class="ov tight"><tr><th>#</th><th class="l">Driver</th><th>Laps</th><th>Avg lap</th><th class="np">Best</th><th>L/lap</th><th class="np">Inc</th></tr>${stints || '<tr><td class="l muted" colspan="7">no laps yet</td></tr>'}</table></div>
@@ -1190,7 +1286,7 @@ function dotChart(laps, key, fmt, axisFmt, colors, stops){
   for (let v = Math.ceil(x0 / step) * step; v <= x1; v += step) s += `<text x="${sx(v)}" y="${H - 6}" text-anchor="middle">${v}</text>`;
   for (const st of stops) if (st.lap >= x0 && st.lap <= x1)
     s += `<line x1="${sx(st.lap)}" x2="${sx(st.lap)}" y1="${T}" y2="${H - B}" stroke="var(--text-muted)" stroke-dasharray="3 3"><title>Pit stop lap ${st.lap}${st.swap ? `: ${st.driver_in} → ${st.driver_out}` : ""}</title></line>`;
-  for (const l of pts) s += `<circle cx="${sx(l.lap)}" cy="${sy(l[key])}" r="3.5" fill="${colors[l.driver] || "var(--text-muted)"}" stroke="var(--surface-1)" stroke-width="1"><title>Lap ${l.lap} · ${esc(l.driver || "")} · ${esc(fmt(l[key]))}</title></circle>`;
+  for (const l of pts) s += `<circle data-key="${l.lap}" cx="${sx(l.lap)}" cy="${sy(l[key])}" r="3.5" fill="${colors[l.driver] || "var(--text-muted)"}" stroke="var(--surface-1)" stroke-width="1"><title>Lap ${l.lap} · ${esc(l.driver || "")} · ${esc(fmt(l[key]))}</title></circle>`;
   return s + `</svg>`;
 }
 
@@ -1251,10 +1347,10 @@ const lapsTo = r => r.state === "stop" && r.point != null && r.progress != null 
 
 function rivalsTable(rows, pl){
   const ours = pl.status === "to_finish" ? "to finish" : pl.box_lap != null ? `L${pl.box_lap}<div class="sub">our plan</div>` : "–";
-  const tr = rows.map(r => `<tr class="${r.player ? "us" : ""}"><td>P${r.class_pos}</td><td class="l">${esc(r.label)}${r.player ? " (us)" : ""}<div class="sub">${esc(r.model || "")}</div></td>
+  const tr = rows.map(r => `<tr data-key="${esc(r.car)}" class="${r.player ? "us" : ""}"><td>${lit(r.class_pos, "P" + r.class_pos, " data-up-good")}</td><td class="l">${esc(r.label)}${r.player ? " (us)" : ""}<div class="sub">${esc(r.model || "")}</div></td>
     <td>${r.player ? ours : nextStop(r) + (windowOf(r) ? `<div class="sub po"><span class="nw">${windowOf(r)}</span></div>` : "")}</td><td class="np">${r.player ? "" : windowOf(r)}</td>
     <td>${r.player ? "" : lapsTo(r)}</td><td class="np">${r.stops}</td></tr>`).join("");
-  return `<h2>Rivals in our class</h2><div class="card tw"><table class="ov tight"><tr><th>Class</th><th class="l">Car</th><th>Next stop</th><th class="np">Window</th><th>Laps to stop</th><th class="np">Stops</th></tr>${tr}</table>
+  return `<h2 data-key="rivals">Rivals in our class</h2><div class="card tw" data-key="rivals2"><table class="ov tight"><tr><th>Class</th><th class="l">Car</th><th>Next stop</th><th class="np">Window</th><th>Laps to stop</th><th class="np">Stops</th></tr>${tr}</table>
     <p class="note">Their stops are estimated from each car's fuel (VRS fuel/lap, its stints and stops) · <a href="#field">whole field</a></p></div>`;
 }
 
