@@ -1,6 +1,7 @@
 # Tests, then the hub's image for every commit on main: ghcr.io/<owner>/iracing-pitwall:<commit> and
-# :main; for a version tag (v0.1.0) the image of that tag as :v0.1.0. The home-lab cluster runs the image
-# of the commit it's pinned to (Flux sets the tag).
+# :main. A version tag (v0.1.0) builds nothing: main's image of that commit gets the name :v0.1.0 too, so a
+# release is the image that was tested and deployed. The home-lab cluster runs the image of the commit
+# it's pinned to (Flux sets the tag).
 name: image
 on:
   push:
@@ -13,6 +14,7 @@ permissions:
   packages: write
 jobs:
   image:
+    if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -22,11 +24,7 @@ jobs:
       - name: Image name and tags
         run: |
           echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            echo "TAGS=$GITHUB_REF_NAME" >> "$GITHUB_ENV"         # a release: only its version
-          else
-            echo "TAGS=$GITHUB_SHA main" >> "$GITHUB_ENV"
-          fi
+          echo "TAGS=$GITHUB_SHA main" >> "$GITHUB_ENV"
       - name: Build
         run: |
           docker build --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
@@ -44,3 +42,24 @@ jobs:
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           for t in $TAGS; do docker push "$IMAGE:$t"; done
+  release:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Name main's image after the version
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          digest() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}'; }
+          for i in $(seq 60); do                    # pushed together with main: its build takes ~5 minutes
+            main=$(digest "$image:$GITHUB_SHA") && break
+            sleep 15
+          done
+          if [ -z "$main" ]; then
+            echo "::error::No image of $GITHUB_SHA after 15 minutes. Is the commit on main, and did its build pass? Then run this job again."
+            exit 1
+          fi
+          docker buildx imagetools create --prefer-index=false -t "$image:$GITHUB_REF_NAME" "$image:$GITHUB_SHA"
+          [ "$(digest "$image:$GITHUB_REF_NAME")" = "$main" ]   # the very same image
+          echo "$image:$GITHUB_REF_NAME = $main" >> "$GITHUB_STEP_SUMMARY"
