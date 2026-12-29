@@ -9,7 +9,8 @@
 A live view of your team car for every teammate: who's driving, fuel, fuel per lap, when to
 box, how much to add, stints, pit stops and lap times per driver. And of the opponents: when
 every other car will pit, worked out from its fuel, with a report that scores every prediction
-against the real stop.
+against the real stop. After practice, a Coach page shows each driver where they lose time against
+a teammate or a top driver's lap, and what to change.
 
 Built for driver swaps. iRacing only gives the car's fuel to the PC of the driver who is in
 the car, so whoever is driving feeds the fuel data. The moment you hand over, your teammate's
@@ -47,6 +48,12 @@ been so far.
 **Drivers**: each driver's laps, time driven and incidents, with the best and average lap per track.
 
 ![Drivers tab: a card per driver and the best lap per track with every green lap as a dot](docs/screenshots/drivers.png)
+
+**Coach**: what to work on first, where it is on the track, and speed, throttle and brake in the corners
+that cost most. In this example, Bas's laps are copies of a real lap at VIR, and Jim's were made slower
+in three corners.
+
+![Coach: corner 8 costs Jim 0.74 s a lap, a track map with the three costliest corners in orange, and speed, throttle and brake through each of them against Bas](docs/screenshots/coach.png)
 
 **Compare laps**: two laps from iRacing's telemetry files, which the agents send by themselves. It
 shows where one lap loses time, corner by corner on iRacing's map, and along the lap: gap, speed,
@@ -280,16 +287,28 @@ picture (one that saw the green flag); when that PC goes quiet, it switches to a
   included): a card per driver (laps, races, time driven, stints, team's fastest lap,
   incidents), each driver's best and average lap per track side by side with the gaps and
   every green lap as a dot, and per race each driver's laps, fastest and average lap.
-- **Coach** (a switch at the top of the Drivers tab): what to work on, from the same clean laps. Your
-  typical lap (your 5 fastest) against a teammate's, against your own best run through each corner,
-  or against a lap file of your own: the one thing to fix first, the three corners that cost most with
-  your speed, throttle and brake against theirs and what to do there, where you're faster, grades, habits (throttle still on while braking, braking too
-  softly) and your sessions one by one. A small track map numbers the corners and marks the costliest.
-  *My lap files* takes iRacing's `.blap` and `.olap`, such as the
-  ghost lap of a VRS datapack you downloaded; only you see those. With an Anthropic API key on the hub
-  (`ANTHROPIC_API_KEY`), *Write my analysis* has Claude write advice and a practice plan from the
-  page's numbers. It gets no names and no telemetry, and every number it writes is checked against the
-  measurements. `TEAMDASH_AI_MONTHLY` limits the reports per team per month (60).
+- **Coach** (a switch at the top of the Drivers tab): what to work on, from the same clean laps. It
+  sets your typical lap (your 5 fastest) against a teammate's, against your own best run through
+  each corner, or against a lap file of your own (*Compare with*). You see:
+  - the one thing to fix first, with a small track map: every corner numbered from the
+    start/finish line (not the official numbers), the ones that cost you most in orange; tap a
+    number to go to that corner;
+  - the three corners that cost most: what to do there, and both drivers' speed, throttle and
+    brake along the same metres;
+  - where you're faster, grades, habits (throttle still on while braking, braking too softly),
+    every corner in a table and your sessions one by one;
+  - *Advice* (fold it away by its title): *Write my analysis* has Claude write what to work on
+    and a plan for the next practice. This needs an Anthropic API key on the hub
+    (`ANTHROPIC_API_KEY`). Claude gets the page's numbers, no names and no telemetry, and every
+    number it writes is checked against the measurements. `TEAMDASH_AI_MONTHLY` limits the
+    reports per team per month (60).
+
+  **A top driver's lap, for example from a VRS datapack:** open *My lap files* at the bottom of the
+  page, click *Add a lap file* (or drop the file on the page) and pick the ghost lap, a `.blap` or
+  `.olap` file (`.sto` files are car setups). The page compares you with it at once; later it's
+  under *Compare with*. It has to be the same car and track layout as clean laps of your own. Only
+  you see your lap files. They have speed, throttle and brake, but no steering or driving line,
+  and the fuel in that car isn't known.
 - **Compare laps** (a switch at the top of the Drivers tab): your lap against a teammate's,
   from iRacing's telemetry files. Record with **Alt+L** in the car (the files go to
   `Documents\iRacing\telemetry`). Once you're out of the car (in a race: after the flag), the
@@ -379,6 +398,13 @@ the `cryptography` package (`uv run --group hub hub.py`; it's in the image) and 
 address (a browser allows push only there, and on localhost); its key is made once in
 `<data>/vapid.pem`. The hub prints at start which of the two are on.
 
+The Coach page's written advice needs an Anthropic API key, from the environment too:
+`ANTHROPIC_API_KEY` (or `TEAMDASH_AI_KEY`), and the `anthropic` package (in the same `hub` group and
+in the image). Make the key in the Claude Console: a service account's key for one workspace, with a
+spend limit. Optional: `TEAMDASH_AI_MONTHLY` (60 reports per team per month) and `TEAMDASH_AI_MODEL`
+(`claude-opus-5-6`). Without a key the page shows only what the hub calculates. On Kubernetes:
+`k8s/README.md`.
+
 ## Notes and limits
 
 - **One live race so far**: Monza, 19 December 2026, wet all race, two drivers. Both PCs found who
@@ -400,6 +426,8 @@ address (a browser allows push only there, and on localhost); its key is made on
   - the incident limits: whether a hosted race's session info has the penalty steps, what a
     penalty costs, and whether a crew PC sees the team's count (the driving PC's always counts);
   - where we come out of a stop: so far checked against the simulator only.
+- **Lap files on the Coach page**: tried with iRacing's own `.blap` files, not yet with one from a VRS
+  datapack.
 - The telemetry files go up only after you leave the car (in a race, after the flag), and only
   when iRacing records them (Alt+L in the car).
 - `hub_data/` keeps every session (the predictions take a few MB per race); delete old files
@@ -418,7 +446,8 @@ pitpredict's model logs, the report's numbers, two agents and switching between 
 data edited during the race, and the endpoints. Where we come out of a stop: the prediction
 as the car comes in against where it came out in the simulated race. For the notifications: every event of the
 simulated race once and in order, nothing twice after a restart, who gets what, and web push's
-encryption against the example in its standard (RFC 8291). `CLAUDE.md` has the design notes for working
+encryption against the example in its standard (RFC 8291). For the Coach page: drivers with known
+differences, lap files, and Claude's advice against a stand-in for Anthropic's API. `CLAUDE.md` has the design notes for working
 on the code with Claude Code.
 
 ## Files
@@ -438,6 +467,9 @@ on the code with Claude Code.
 | `fieldreport.py` | on the hub: the report's numbers |
 | `board.py` | on the hub: the Race tab's leaderboard and track outlines |
 | `laps.py` | on the hub: laps from telemetry files, and comparing two |
+| `coach.py` | on the hub: the Coach page's numbers |
+| `advisor.py` | on the hub: has Claude write the Coach page's advice, and checks its numbers |
+| `olap.py` | on the hub: reads iRacing's lap files (`.blap`, `.olap`) and keeps each user's own |
 | `ibt.py` | laps from an .ibt file, read the same way as the dashboard does |
 | `ibtsync.py` | in the agent: sends each new telemetry file's laps to the hub and the file to S3 |
 | `s3.py` | on the hub: signs the links the agents upload the files with (the S3 key stays on the hub) |
