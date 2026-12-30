@@ -470,6 +470,8 @@ spend limit. Optional: `TEAMDASH_AI_MONTHLY` (60 reports per team per month) and
 
 ## Development
 
+Want to help? Start with [CONTRIBUTING.md](CONTRIBUTING.md): how to run it without iRacing, send a change, and what to ask first.
+
 ```
 uv sync
 uv run --group hub python -m unittest discover -s tests -v
@@ -481,7 +483,8 @@ pitpredict's model logs, the report's numbers, two agents and switching between 
 data edited during the race, and the endpoints. Where we come out of a stop: the prediction
 as the car comes in against where it came out in the simulated race. For the notifications: every event of the
 simulated race once and in order, nothing twice after a restart, who gets what, and web push's
-encryption against the example in its standard (RFC 8291). For the Coach page: drivers with known
+encryption against the example in its standard (RFC 8291). The dashboard in a real browser (`tests/test_pages.py`, needs
+Playwright: see CONTRIBUTING.md): what every page must show, every screen size, the updates, no data and the review. For the Coach page: drivers with known
 differences, lap files, and Claude's advice against a stand-in for Anthropic's API. `CLAUDE.md` has the design notes for working
 on the code with Claude Code.
 
@@ -517,6 +520,7 @@ on the code with Claude Code.
 | `TAILSCALE.md` | optional: reaching the hub through Tailscale |
 | `tests/` | simulation-based tests |
 | `docs/screenshots/` | the screenshots above |
+| `CONTRIBUTING.md` | how to work on it, and what to ask first |
 | `CLAUDE.md` | design notes for Claude Code |
 
 ## License

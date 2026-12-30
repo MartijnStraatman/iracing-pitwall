@@ -1,0 +1,300 @@
+"""The dashboard in a real browser: every page still has its parts, fits every screen, updates without a
+wrong draw, and says so when the agents stop or the race is over.
+
+    uv run --group hub --group pages playwright install --only-shell chromium      # once
+    uv run --group hub --group pages python -m unittest discover -s tests -p test_pages.py -v
+
+Skipped without Playwright and its browser, unless $PAGES_REQUIRED is set (as on GitHub).
+
+What PARTS, WORDS, CHARTS and TABLES list must be on its page, else test_nothing_got_lost fails. Was it removed or renamed on
+purpose, and does the owner agree (CONTRIBUTING.md)? Then change the list here too, in the same pull
+request. A new part goes on the list, so it can't get lost either."""
+import os
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from pagerace import Browser, LiveRace, open_hub       # noqa: E402
+from hub import Hub                                    # noqa: E402
+
+MENU = ["Home", "Car", "Trackmap", "Rival stops", "Stint plan", "Coach", "Compare laps", "Driver stats", "Sessions",
+        "Fuel data", "demo"]
+TITLE = {"home": "Home", "team": "Car #10", "race": "Trackmap", "field": "Rival stops", "report": "Rival stops", "plan": "Stint plan",
+         "coach": "Coach", "compare": "Compare laps", "drivers": "Driver stats", "sessions": "Sessions", "fuel": "Fuel data",
+         "account": "Team and account"}
+
+# headings, tiles, buttons and fields during a race: a label on the page starts with it
+PARTS = {
+    "home": ["Recent sessions"],
+    "team": ["Fuel", "Box in", "Next stop", "Fuel per lap", "Lap time", "Fuel to finish", "If you stop now", "One stop fewer",
+             "Stint plan", "Follow in the race", "Where we come out of a stop", "Rivals in our class", "Laps", "Stints", "Drivers",
+             "Pit stops", "Last laps"],
+    "race": ["Bigger map"],
+    "field": ["Now", "How accurate", "Predictions scored", "Mean error", "Exact lap", "Within ±1 lap", "Recent stops"],
+    "report": ["Now", "How accurate", "Fuel stops: mean error", "Bias", "Exact lap", "Within ±1 lap", "Final stops in the window",
+               "Accuracy per type of stop", "Per-car fuel learning", "Fuel stops: accuracy vs. how far ahead", "Per car",
+               "Every stop", "Fuel model check on our car", "Prediction history per car"],
+    "plan": ["Dry", "Wet", "New plan", "Delete", "Green flag", "Race length", "Follow in the race", "Laps", "Stops", "One stop fewer",
+             "Stints", "Drivers in the dry", "Add", "Race numbers and limits", "Tank", "Stop with a full tank", "Formation lap",
+             "Left at a stop", "Spare at the finish", "Most stints in a row", "Fewest laps per driver"],
+    "coach": ["Track", "Driver", "Compare with", "Where the time goes", "Your best lap", "Your best corners in one lap", "Their best lap",
+              "Every corner", "My lap files", "Add a lap file"],
+    "compare": ["Add .ibt files", "Track", "Lap A", "Lap B", "Time", "Speed", "Laps on the hub"],
+    "drivers": ["Races", "Practice", "All sessions", "Best lap per track", "Best", "Average", "Per race"],
+    "sessions": ["Trackmap", "Rival stops"],
+    "fuel": ["Track", "Car", "Fuel per lap (VRS)", "Tank (every track)", "Add", "Overview", "Tanks per car model", "Settings", "Save settings"],
+    "account": ["You: demo", "Change your password", "Log out", "Notifications in", "Your agent key", "New key", "Team BP-Racing",
+                "Leave the team", "Invite a teammate", "Make an invite link", "The team's agent keys", "New key for the whole team",
+                "Name", "Rename", "Teams on this hub", "Add a team"],
+}
+# words anywhere on the page: the lines above, beside and under all that
+WORDS = {
+    "home": ["Live now", "driving", "Open Car", "All sessions"],
+    "team": ["time left", "lap 3", "pos P", "live", "window L", "pit menu", "driving now", "this stint", "since lap", "incidents (team)",
+             "limit 17x", "watching", "race avg", "Next: Jim after lap", "stop now", "box at lap", "our plan"],
+    "race": ["time left", "leader on lap", "us after a stop now", "leader", "behind us", "in the pit lane", "start/finish"],
+    "field": ["time left", "leader finishes after lap", "fill rate", "No fuel data for", "download the events"],
+    "report": ["predictions", "predicted stop lap", "actual stop"],
+    "plan": ["no message for", "now"],
+    "coach": ["Work on this first", "Corner 1: ", "Grades", "Habits", "It costs", "Get to full throttle", "Brake 12 m later", "Speed (km/h)", "Throttle (%)", "Brake (%)"],
+    "compare": ["Alt+L", "drop them on this page", "is 0.682 s faster than", "loses most"],
+}
+# charts and maps
+CHARTS = {"team": 2, "race": 1, "report": 6, "coach": 5, "compare": 2, "drivers": 2}
+# every table's columns
+TABLES = {
+    "team": [["Stint", "Driver", "Laps", "Around"], ["Stop", "Pit loss", "Position", "Around us"],
+             ["Class", "Car", "Next stop", "Window", "Laps to stop", "Stops"], ["#", "Driver", "Laps", "Avg lap", "Best", "L/lap", "Inc"],
+             ["Lap", "Driver", "Pit lane", "Stationary", "Fuel added"], ["Lap", "Driver", "Time", "Fuel"]],
+    "race": [["P", "Car", "Gap", "Int", "Last", "Best", "Avg", "Last 5 avg", "Top speed km/h", "Laps", "Pit stops"]],
+    "field": [["P", "Car", "Usable tank", "Lap", "Fuel est. (L)", "Next stop", "Window", "Laps to stop", "Stops", "Last stop: 10 laps out",
+               "5 laps out", "1 lap out"],
+              ["Car", "Lap", "Stationary", "Fuel added (est.)", "At stint start", "10 laps out", "5 laps out", "1 lap out"]],
+    "report": [["Stop type", "Stops", "Predictions", "Mean abs error", "Bias", "Exact lap", "Within ±1", "In window"],
+               ["Car", "Fuel/lap", "Usable tank", "Stops", "Scored (fuel)", "MAE", "Bias", "Worst"],
+               ["Race time", "Car", "Lap", "Stationary", "Pit lane", "Fuel left (est.)", "Added (est.)"]],
+    "plan": [["Stint", "Time", "Driver", "Laps", "Fuel at the stop"], ["Driver", "Lap time", "Fuel per lap", "Here from", "Until"]],
+    "coach": [["Corner", "Time (s)", "Way in", "Way out", "Slowest", "Brake from", "Hardest brake", "Full throttle from"]],
+    "compare": [["Corner", "Time (s)", "Brake point", "Speed at braking", "Peak brake", "Apex speed", "Full throttle", "Exit speed",
+                 "Top speed after"], ["Track", "Driver", "Lap", "Time", "Session"]],
+    "drivers": [["Driver", "Best", "Gap", "Average", "Laps"], ["Sector"]],
+    "sessions": [["Session", "Drivers", "Laps", "Stops", "Best lap"]],
+    "fuel": [["Car", "Fuel per lap", "Tank", "Laps / tank"], ["Car", "Tank (L)", "Usable (L)", "Fill rate (L/s)", "Tracks"]],
+    "account": [["When", "Email", "Push"], ["Member", "Role", "Since"], ["Key", "Starts", "Made", "Last used"], ["Team", "Members", "Owners"]],
+}
+LABELS = """() => [...document.querySelectorAll('#app :is(h1,h2,h3,.k,button,.btn,label,summary,.team)')].filter(x => x.offsetParent)
+    .map(x => x.textContent.trim().replace(/\\s+/g, ' '))"""
+CHART = """() => [...document.querySelectorAll('#app svg')].filter(x => x.getBoundingClientRect().width > 60).length"""
+COLUMNS = """() => [...document.querySelectorAll('#app table')].map(t => [...t.querySelectorAll('th')].map(x => x.textContent.trim()))"""
+
+# each draw() against the same HTML written from scratch: what the smooth updates left must be equal
+WATCH = """() => {
+  window.T = {draws: 0, wrong: []};
+  const flat = root => {
+    const c = root.cloneNode(true);
+    c.querySelectorAll('[data-n],[data-t]').forEach(x => x.textContent = '');       // still on their way to the new value
+    c.querySelectorAll('[style=""]').forEach(x => x.removeAttribute('style'));
+    const f = x => x.nodeType === 3 ? x.nodeValue : x.nodeType !== 1 ? '' :
+      `<${x.nodeName} ${[...x.attributes].map(a => a.name + '=' + a.value).sort().join(' ')}>${[...x.childNodes].map(f).join('')}</>`;
+    return [...c.childNodes].map(f).join('');
+  };
+  const real = draw;
+  draw = (root, html, animate) => {
+    real(root, html, animate);
+    T.draws++;
+    const t = document.createElement('div');
+    t.innerHTML = html;
+    const a = flat(root), b = flat(t);
+    if (a !== b) { let i = 0; while (a[i] === b[i]) i++; T.wrong.push(a.slice(i - 60, i + 60) + ' <> ' + b.slice(i - 60, i + 60)); }
+  };
+}"""
+
+browser = race = None
+
+
+def setUpModule():
+    global browser, race
+    try:
+        browser = Browser()
+    except Exception as e:                      # no Playwright, or not its browser
+        if os.environ.get("PAGES_REQUIRED"):
+            raise
+        raise unittest.SkipTest(f"no browser to test with ({type(e).__name__}): see the top of tests/test_pages.py")
+    race = LiveRace()
+
+
+def tearDownModule():
+    if race:
+        race.close()
+    if browser:
+        browser.close()
+
+
+class Pages(unittest.TestCase):
+    def setUp(self):
+        browser.errors.clear()
+
+    def tearDown(self):
+        self.assertEqual(browser.errors, [], "errors in the page's script")
+
+    def open(self, url, tab, **options):
+        page = browser.page(url, **options)
+        self.addCleanup(page.context.close)
+        page.goto(f"{url}/#{tab}")
+        self.loaded(page, tab)
+        return page
+
+    def loaded(self, page, tab):
+        page.wait_for_selector(f"#app .team:text-is('{TITLE[tab]}')")
+
+    def go(self, page, tab):
+        page.evaluate(f"location.hash = '#{tab}'")
+        self.loaded(page, tab)
+
+
+class Page1DuringTheRace(Pages):
+    """In real time from 1:01 into the simulated race. (The classes run in the order of their names.)"""
+
+    def test_nothing_got_lost(self):
+        self.assertEqual(set(PARTS), set(TITLE), "every page has its list")
+        page = self.open(race.url, "team")
+        for tab in TITLE:
+            self.go(page, tab)
+            if tab == "race":                          # the leaderboard with all its columns
+                page.click("[data-rsz]")
+            for what, missing in (("part", self.no_part), ("words", self.no_words), ("column", self.no_column), ("chart", self.no_chart)):
+                for _ in range(25):                    # some pages fetch in steps
+                    lost = missing(page, tab)
+                    if not lost:
+                        break
+                    page.wait_for_timeout(200)
+                with self.subTest(page=TITLE[tab], what=what):
+                    self.assertEqual(lost, [], f"gone from {TITLE[tab]} (#{tab}). Removed on purpose? See the top of tests/test_pages.py")
+
+    def no_part(self, page, tab):
+        have = [h.casefold() for h in page.evaluate(LABELS)]
+        return [w for w in PARTS[tab] if not any(h.startswith(w.casefold()) for h in have)]
+
+    def no_words(self, page, tab):
+        text = " ".join(page.inner_text("#app").split()).casefold()
+        return [w for w in WORDS.get(tab, []) if w.casefold() not in text]
+
+    def no_column(self, page, tab):
+        """The columns missing from the table that's most like it."""
+        have, out = page.evaluate(COLUMNS), []
+        for want in TABLES.get(tab, []):
+            out += min(([c for c in want if c not in h] for h in have or [[]]), key=len)
+        return out
+
+    def no_chart(self, page, tab):
+        n = page.evaluate(CHART)
+        return [f"{CHARTS[tab] - n} of {CHARTS[tab]} charts"] if n < CHARTS.get(tab, 0) else []
+
+    def test_the_menu_opens_every_page(self):
+        page = self.open(race.url, "home")
+        self.assertEqual([x.strip() for x in page.locator("#side .navl").all_inner_texts()], MENU)
+        for link in page.locator("#side .navl").all():
+            tab = link.get_attribute("data-tab")
+            link.click()
+            self.loaded(page, tab)
+            self.assertEqual(page.locator("#side .navl.on").get_attribute("data-tab"), tab)
+
+    def test_the_menu_on_a_phone(self):
+        page = self.open(race.url, "home", width=390, height=844)
+        self.assertFalse(page.is_visible("#side"))
+        page.click("#more")
+        page.click("#sheet [data-tab=fuel]")
+        self.loaded(page, "fuel")
+        self.assertEqual(page.locator("#sheet.open").count(), 0)
+
+    def test_every_page_fits_every_screen(self):
+        page = self.open(race.url, "home")
+        for width in (360, 390, 768, 1280):
+            page.set_viewport_size({"width": width, "height": 844})
+            for tab in TITLE:
+                self.go(page, tab)
+                page.wait_for_timeout(250)
+                with self.subTest(page=TITLE[tab], width=width):
+                    self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0, "scrolls sideways")
+                    text = page.inner_text("#app")
+                    for bad in ("undefined", "NaN", "[object"):
+                        self.assertNotIn(bad, text)
+
+    def test_updates_draw_what_a_new_page_would(self):
+        for tab, clock, wait in (("team", "#car", 6000), ("race", "#rhead", 6000), ("field", "#field", 9000)):
+            page = self.open(race.url, tab)
+            page.wait_for_selector(f"{clock} [data-t]")
+            page.evaluate(WATCH)
+            before = page.locator(f"{clock} [data-t]").first.inner_text()
+            page.wait_for_timeout(wait)
+            with self.subTest(page=TITLE[tab]):
+                seen = page.evaluate("T")
+                self.assertEqual(seen["wrong"][:1], [])
+                self.assertGreater(seen["draws"], 2)
+                self.assertNotEqual(page.locator(f"{clock} [data-t]").first.inner_text(), before, "the clock stands still")
+
+    def test_the_stint_plan_can_be_followed_or_not(self):
+        page = self.open(race.url, "team")
+        switch = page.locator("[data-follow]")
+        page.wait_for_selector(".nextup")                              # who drives next
+        for want in ("false", "true"):
+            switch.click()
+            page.wait_for_selector(f"[data-follow][aria-checked={want}]")
+            page.wait_for_timeout(1500)                                # the hub kept it: still so after the next answer
+            self.assertEqual(switch.get_attribute("aria-checked"), want)
+            self.assertEqual(page.locator(".nextup").count(), int(want == "true"))
+
+    def test_log_out_and_in(self):
+        page = self.open(race.url, "account")
+        page.click("#logout")
+        page.wait_for_selector("#login")
+        self.assertFalse(page.is_visible("#side"))
+        page.fill("#login [autocomplete=username]", "demo")
+        page.fill("#login [type=password]", "demodemo")
+        page.click("#login button.primary")
+        page.wait_for_selector("#side .navl.on")
+
+
+class Page2WhenItStops(Pages):
+    """The agents go quiet, then the race ends: on the same page, as on the pit wall."""
+
+    def test_no_data_and_then_the_review(self):
+        page = self.open(race.url, "team")
+        page.wait_for_selector(".keyp")
+        race.pause()
+        page.wait_for_selector(".banner:has-text('No data from any teammate')", timeout=30000)
+        self.assertIn("NO DATA", page.inner_text("#strip"))
+        race.finish()
+        page.wait_for_selector(".banner:has-text('Session over')", timeout=40000)
+        self.assertIn("how the advice held up", page.inner_text("#app").casefold())
+        self.go(page, "home")
+        page.wait_for_selector(".hero")
+        for button in ("Open the race", "Rival stops", "Compare drivers"):
+            self.assertEqual(page.locator(f".hero .btn:has-text('{button}')").count(), 1, button)
+        page.click(".hero .btn:has-text('Open the race')")
+        page.wait_for_selector("#strip .st.review")
+        page.click("#backnow")
+        page.wait_for_selector("#strip .st.review", state="detached")
+
+
+class Page3NewTeam(Pages):
+    def test_an_empty_hub_says_how_to_start(self):
+        with tempfile.TemporaryDirectory() as d:
+            srv, url = open_hub(Hub("k", d))
+            try:
+                page = self.open(url, "home")
+                page.wait_for_selector(".steps")
+                for tab in TITLE:
+                    if tab != "team":                                  # Home, while nothing runs
+                        self.go(page, tab)
+                        page.wait_for_timeout(150)
+                page.context.close()
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+
+if __name__ == "__main__":
+    unittest.main()
