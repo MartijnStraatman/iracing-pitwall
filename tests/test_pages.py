@@ -9,6 +9,8 @@ Skipped without Playwright and its browser, unless $PAGES_REQUIRED is set (as on
 What PARTS, WORDS, CHARTS and TABLES list must be on its page, else test_nothing_got_lost fails. Was it removed or renamed on
 purpose, and does the owner agree (CONTRIBUTING.md)? Then change the list here too, in the same pull
 request. A new part goes on the list, so it can't get lost either."""
+import contextlib
+import io
 import os
 import sys
 import tempfile
@@ -16,6 +18,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import simulate_team                                   # noqa: E402
 from pagerace import Browser, LiveRace, open_hub       # noqa: E402
 from hub import Hub                                    # noqa: E402
 
@@ -294,6 +297,45 @@ class Page3NewTeam(Pages):
             finally:
                 srv.shutdown()
                 srv.server_close()
+
+
+class Page4AfterRain(Pages):
+    """A race with rain from lap 30: laps on rain tyres are open circles, with numbers of their own."""
+
+    def test_wet_laps_are_apart(self):
+        with tempfile.TemporaryDirectory() as d:
+            with contextlib.redirect_stdout(io.StringIO()):
+                _, hub, _ = simulate_team.run(data_dir=os.path.join(d, "hub"), rain=True)
+            for car in hub.cars.values():                              # a minute ago: over
+                car.race_wall -= 60
+                car.updated -= 60
+            srv, url = open_hub(hub)
+            try:
+                page = self.open(url, "drivers", width=390, height=844)
+                card = page.locator(".trk[data-track]")
+                self.assertEqual(card.locator("tr.cond").all_inner_texts(), ["Dry", "Wet"])
+                self.assertEqual(page.locator(".trk tr.cond").count(), 4)             # per track and per race
+                for mark in ("circle.wet", "circle:not(.wet)"):
+                    self.assertGreater(card.locator(mark).count(), 15, mark)
+                for key in ("on slicks", "on rain tyres"):
+                    self.assertEqual(card.locator(f".legend span:has-text('{key}')").count(), 1)
+                self.assertEqual(card.locator(".secs th").all_inner_texts()[1:], ["Jim"])        # only Jim drove in the dry
+                page.click("[data-dc=Wet]")
+                self.assertEqual(card.locator(".secs th").all_inner_texts()[1:], ["Bas", "Jim"])
+                self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0, "scrolls sideways")
+                self.go(page, "home")
+                page.wait_for_selector(".lead")
+                for laps in ("dry laps", "wet laps"):
+                    self.assertIn(laps, page.inner_text(".lead"))
+                page.click(".hero .btn:has-text('Open the race')")
+                page.wait_for_selector(".charts circle.wet")
+                self.assertEqual(page.locator(".charts .legend span:has-text('on rain tyres')").count(), 2)
+                self.assertGreater(page.locator(".charts circle:not(.wet)").count(), 40)
+                page.context.close()
+            finally:
+                srv.shutdown()
+                srv.server_close()
+                hub.close()
 
 
 if __name__ == "__main__":

@@ -234,7 +234,8 @@ in the address (`#field`, `#report`), so a second screen can stay on the field.
   menu and added, what the stop was predicted to cost and what it cost, and where we were
   predicted to come out against where we did (5 s after the pit exit). At the flag: the fuel left
   against the spare lap the last stop aimed for. The session report email has it in a few lines.
-- **Charts**: fuel per lap and lap time for every green lap, coloured by driver, pit stops dashed.
+- **Charts**: fuel per lap and lap time for every green lap, coloured by driver, pit stops dashed;
+  laps on rain tyres are open circles.
 - **Tables**: stints (driver, laps, average/best lap, L/lap, incidents), drivers, pit stops
   (pit lane time, stationary time, fuel added, driver swap), last laps.
 
@@ -321,7 +322,11 @@ picture (one that saw the green flag); when that PC goes quiet, it switches to a
 - **Driver stats** (every 10 s): every team race on the hub (or every session, practice
   included): a card per driver (laps, races, time driven, stints, team's fastest lap,
   incidents), each driver's best and average lap per track side by side with the gaps and
-  every green lap as a dot, and per race each driver's laps, fastest and average lap.
+  every green lap as a dot, and per race each driver's laps, fastest and average lap. Laps on rain
+  tyres are apart: open circles instead of dots, with their own best, average, gaps and sectors
+  (*Dry* / *Wet*), so a rainy practice doesn't make anyone look slower. Slow laps on slicks in the
+  rain are counted, not timed. The agents send the tyres since 20 December 2026; laps from before
+  count as dry.
 - **Coach**: what to work on, from the same clean laps. It
   sets your typical lap (your 5 fastest) against a teammate's, against your own best run through
   each corner, or against a lap file of your own (*Compare with*). You see:

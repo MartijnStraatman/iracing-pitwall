@@ -307,6 +307,34 @@ class TrackCompare(unittest.TestCase):
             self.assertEqual(hub.drivers("nonsense")["kind"], "race")
             hub.close()
 
+    def test_laps_on_rain_tyres_are_apart(self):
+        def car(key, driver, laps):                              # (lap time, declared wet, compound)
+            c = team_car(key, driver, [])
+            for n, (lt, wet, compound) in enumerate(laps, start=2):
+                c.ingest({"type": "lap", "lap": n, "driver": driver, "lap_time": lt, "pit": False, "t": n * 100.0,
+                          "wet": wet, "compound": compound, "sec": [lt / 2, lt / 2]}, 0.0)
+            return c
+        bas = car("-100_0_0", "Bas", [(105.0, False, 0), (105.4, False, 0), (105.2, False, 0), (118.0, True, 0),   # rain, still on slicks
+                                      (122.0, True, 1), (121.0, True, 1), (121.5, True, 1), (105.6, True, 0)])     # dried up, slicks again
+        jim = car("-200_0_0", "Jim", [(120.0, True, 1), (120.5, True, 1)])
+        ann = car("-300_0_0", "Ann", [(119.0, True, 0)])         # only on slicks in the rain
+        old = car("-400_0_0", "Old", [(107.0, None, None)])      # an agent that didn't say
+        d = driver_stats([bas, jim, ann, old], kind="all")
+        t = d["tracks"][0]
+        num = lambda part: {r["driver"]: (r["laps"], r["best"], r["avg"], r["gap_best"]) for r in part["drivers"]}
+        self.assertEqual((t["cond"], t["laps"], t["fastest"], t["wet"]["fastest"]), ("dry", 12, 105.0, 120.0))
+        self.assertEqual(num(t), {"Bas": (5, 105.0, 105.3, 0.0), "Old": (1, 107.0, 107.0, 2.0), "Ann": (1, None, None, None)})
+        self.assertEqual(num(t["wet"]), {"Jim": (2, 120.0, 120.25, 0.0),
+                                         "Bas": (3, 121.0, None, 1.0)})          # too few after the dry ones to be green yet
+        self.assertEqual((t["sec_fastest"], t["wet"]["sec_fastest"]), ([52.5, 52.5], [60.0, 60.0]))
+        by = {r["key"]: r for r in d["races"]}
+        self.assertEqual([(r["driver"], r["laps"], r["best"]) for r in by["-100_0_0"]["wet"]["drivers"]], [("Bas", 3, 121.0)])
+        self.assertEqual((by["-200_0_0"]["cond"], by["-200_0_0"]["wet"], by["-200_0_0"]["fastest"]), ("wet", None, 120.0))
+        self.assertIsNone(by["-400_0_0"]["cond"])
+        self.assertEqual({x["driver"]: x["laps"] for x in d["drivers"]}, {"Bas": 8, "Jim": 2, "Ann": 1, "Old": 1})     # every lap counts
+        wet_only = driver_stats([jim], kind="all")["tracks"][0]
+        self.assertEqual((wet_only["cond"], wet_only["wet"], wet_only["fastest"]), ("wet", None, 120.0))
+
     def test_the_ideal_lap_is_never_slower_than_the_best(self):
         a = team_car("-100_0_0", "Bas", [(100.0, [30.0, 35.0, 35.004], None), (101.0, [30.5, 35.5, 35.0], None)])
         self.assertEqual(driver_stats([a], kind="all")["tracks"][0]["drivers"][0]["ideal"], 100.0)

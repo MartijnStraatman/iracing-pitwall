@@ -32,6 +32,7 @@ SAME_VISIT_LAPS = 0.15
 GONE_REJOIN_S = 120.0     # ... this long after the car left a PC's world in the pits (a swap)
 OUT_REJOIN_S = 3.0        # ... or this long after it left pit road (the flag flickering)
 GREEN_WINDOW = 8          # a lap is green against the quick laps among the last this many
+SAME_PACE = 1.07          # a lap that doesn't say wet or dry counts as dry this close to a quick dry one
 WET_LAPS = 5              # our fuel per lap on wets: the mean of the last this many valid wet laps
 FILL_LPS = 2.5            # our fill rate until one is measured (pitcore's fallback; Monza 2026-12-19: 92.7 L in 37 s)
 STATE_RACING = 4
@@ -425,7 +426,7 @@ class TeamCar:
         valid laps, if the newest valid lap is such a lap (else None: dry, or too few yet)."""
         run = []
         for l in reversed([x for x in self.lap_list() if x["valid"]]):
-            if not (l.get("wet") and (l.get("compound") or 0) >= 1):
+            if not wet_lap(l):
                 break
             run.append(l["fuel_used"])
             if len(run) == WET_LAPS:
@@ -854,14 +855,46 @@ class TeamCar:
                 "fresh": self.freshness(now_wall), "updated": self.updated}
 
 
+def wet_lap(lap):
+    """Was this lap on rain tyres (True) or in a session not declared wet (False)? None: it doesn't say:
+    slicks in a session declared wet (raining already, or drying), or an agent from before 20 December
+    2026."""
+    if lap.get("wet") is None:
+        return None
+    return False if not lap["wet"] else True if (lap.get("compound") or 0) >= 1 else None
+
+
+def _mark_untimed(laps):
+    """Laps on slicks in the rain say little about a driver: each lap in a session declared wet but not
+    on rain tyres, slower than SAME_PACE x a quick dry one of these laps, is `untimed` (counted only)."""
+    dry = sorted(l["lap_time"] for l in laps if l["green"] and not l.get("wet"))
+    limit = dry[len(dry) // 4] * SAME_PACE if dry else math.inf
+    for l in laps:
+        l["untimed"] = bool(l.get("wet")) and not wet_lap(l) and (l.get("lap_time") or 0) > limit
+
+
+def _weather(by_driver, part):
+    """part(laps per driver) for the laps on slicks and those on rain tyres (wet_lap) apart: the dry
+    ones' as they are, the wet ones' under `wet`. `cond`: "dry" with both, "wet" when every lap was on
+    rain tyres (then they're the ones on top), None without such a lap."""
+    dry, wet = {}, {}
+    for d, laps in by_driver.items():
+        for l in laps:
+            (wet if wet_lap(l) else dry).setdefault(d, []).append(l)
+    return {**part(dry or wet), "cond": None if not wet else "dry" if dry else "wet",
+            "wet": part(wet) if dry and wet else None}
+
+
 def driver_stats(cars, kind="race"):
-    """The Drivers tab, over every team session on the hub (`kind` "race": race sessions only,
+    """The Driver stats page, over every team session on the hub (`kind` "race": race sessions only,
     "practice": every other session (practice, qualifying, testing), or "all"): per driver the totals (with `fastest_in`: sessions in which they set the team's
     fastest lap); per race each driver's laps, fastest and average lap; per track
     (and car) everyone's best and average side by side, where the time goes (track_compare:
     sectors, top speed, consistency) and the sessions it rolls up, newest first. Averages use green
-    laps (lap_list)."""
-    races, totals, tracks, track_laps, track_sectors, track_paths, track_sessions = [], {}, {}, {}, {}, {}, {}
+    laps (lap_list). Per race and per track the laps on rain tyres are apart (_weather), so rain
+    doesn't make anyone look slower."""
+    races, totals, track_laps, track_sectors, track_paths, track_sessions = [], {}, {}, {}, {}, {}
+    sessions = []
     for c in cars:
         stype = str(c.meta.get("session_type") or "")
         is_race = stype.lower().startswith("race")
@@ -875,26 +908,22 @@ def driver_stats(cars, kind="race"):
             ours = c.board.laps.get(int(str(c.key).split("_")[2]), {})
         except (IndexError, ValueError):
             ours = {}
+        by = {}
         for l in laps:                         # laps from agents before the team lap had them: the board's
             o = ours.get(l["lap"]) or {}
             for k in ("vmax", "sec", "smin", "smax"):
                 if l.get(k) is None and o.get(k) is not None:
                     l[k] = o[k]
+            by.setdefault(l.get("driver") or "?", []).append(l)
             track_laps.setdefault((track, model), {}).setdefault(l.get("driver") or "?", []).append(l)
         if c.meta.get("sectors"):
             track_sectors.setdefault((track, model), c.meta["sectors"])
         if c.meta.get("track_path"):
             track_paths.setdefault((track, model), c.meta["track_path"])
-        by = {}
-        for l in laps:
-            by.setdefault(l.get("driver") or "?", []).append(l)
         stint_drivers = [s["driver"] for s in c.stats()["stints"]]
-        rows = []
+        bests = {d: TeamCar._best(dl) for d, dl in by.items()}
+        fastest = min((b for b in bests.values() if b), default=None)
         for d, dl in by.items():
-            green = [l["lap_time"] for l in dl if l["green"]]
-            best = TeamCar._best(dl)
-            rows.append({"driver": d, "laps": len(dl), "best": best,
-                         "avg": round(statistics.mean(green), 3) if green else None, "green_laps": len(green)})
             t = totals.setdefault(d, {"driver": d, "races": 0, "laps": 0, "time_s": 0.0, "stints": 0, "incidents": 0,
                                       "fastest_in": 0})
             t["races"] += 1
@@ -902,45 +931,28 @@ def driver_stats(cars, kind="race"):
             t["time_s"] += sum(l["lap_time"] for l in dl if (l.get("lap_time") or 0) > 0)
             t["stints"] += stint_drivers.count(d)
             t["incidents"] += sum(l.get("incidents") or 0 for l in dl)
-            tr = tracks.setdefault((track, model), {}).setdefault(d, {"driver": d, "best": None, "laps": 0, "times": []})
-            tr["laps"] += len(dl)
-            tr["times"] += green
-            if best and (tr["best"] is None or best < tr["best"]):
-                tr["best"] = best
-        rows.sort(key=lambda r: -r["laps"])
-        fastest = min((r["best"] for r in rows if r["best"]), default=None)
-        for r in rows:
-            if fastest is not None and r["best"] == fastest:          # the team's fastest lap of the session
-                totals[r["driver"]]["fastest_in"] += 1
+            if fastest is not None and bests[d] == fastest:           # the team's fastest lap of the session
+                t["fastest_in"] += 1
+        sessions.append((c, track, model, stype, by))
+    for by in track_laps.values():             # against the dry laps of every session there
+        _mark_untimed([l for dl in by.values() for l in dl])
+    for c, track, model, stype, by in sessions:
         races.append({"key": c.key, "track": track, "car": model, "session_type": stype,
-                      "when": c.race_wall or c.updated, "laps": len(laps), "drivers": rows, "fastest": fastest})
+                      "when": c.race_wall or c.updated, "laps": sum(len(dl) for dl in by.values()),
+                      **_weather(by, _session_part)})
         track_sessions.setdefault((track, model), []).append(races[-1])
     for t in totals.values():
         t["time_s"] = round(t["time_s"], 1)
         t["inc_per_100"] = round(100.0 * t["incidents"] / t["laps"], 1) if t["laps"] else None
     out_tracks = []
-    for (track, model), ds in tracks.items():
-        rows = []
-        for d in ds.values():
-            rows.append({"driver": d["driver"], "laps": d["laps"], "best": d["best"],
-                         "avg": round(statistics.mean(d["times"]), 3) if d["times"] else None,
-                         "times": [round(x, 3) for x in d["times"]]})
-        fb = min((r["best"] for r in rows if r["best"]), default=None)
-        fa = min((r["avg"] for r in rows if r["avg"]), default=None)
-        for r in rows:
-            r["gap_best"] = round(r["best"] - fb, 3) if r["best"] and fb else None
-            r["gap_avg"] = round(r["avg"] - fa, 3) if r["avg"] and fa else None
-        rows.sort(key=lambda r: (r["best"] is None, r["best"] or 0))
-        cmp = track_compare(track_laps.get((track, model), {}), track_sectors.get((track, model)))
-        for r in rows:
-            r.update(cmp["drivers"].get(r["driver"], {}))
-        sessions = sorted(track_sessions.get((track, model), []), key=lambda r: -(r["when"] or 0))
+    for (track, model), by in track_laps.items():
+        starts = track_sectors.get((track, model))
+        there = sorted(track_sessions.get((track, model), []), key=lambda r: -(r["when"] or 0))
         out_tracks.append({"track": track, "track_path": track_paths.get((track, model)), "car": model,
-                           "drivers": rows, "fastest": fb, "sessions": sessions,
-                           "first": min((r["when"] for r in sessions if r["when"]), default=None),
-                           "last": max((r["when"] for r in sessions if r["when"]), default=None),
-                           "laps": sum(r["laps"] for r in rows),
-                           **{k: v for k, v in cmp.items() if k != "drivers"}})
+                           **_weather(by, lambda part: _track_part(part, starts)), "sessions": there,
+                           "first": min((r["when"] for r in there if r["when"]), default=None),
+                           "last": max((r["when"] for r in there if r["when"]), default=None),
+                           "laps": sum(len(dl) for dl in by.values())})
     if kind == "practice":                 # the track practised last first: the next race's
         out_tracks.sort(key=lambda x: -(x["last"] or 0))
     else:
@@ -948,6 +960,43 @@ def driver_stats(cars, kind="race"):
     races.sort(key=lambda r: -(r["when"] or 0))
     return {"kind": kind, "drivers": sorted(totals.values(), key=lambda t: -t["laps"]),
             "races": races, "tracks": out_tracks}
+
+
+def _timed(laps):
+    return [l for l in laps if not l.get("untimed")]
+
+
+def _session_part(by_driver):
+    """One session's laps in one weather: each driver's laps, best and average."""
+    rows = []
+    for d, dl in by_driver.items():
+        timed = _timed(dl)
+        green = [l["lap_time"] for l in timed if l["green"]]
+        rows.append({"driver": d, "laps": len(dl), "best": TeamCar._best(timed),
+                     "avg": round(statistics.mean(green), 3) if green else None, "green_laps": len(green)})
+    rows.sort(key=lambda r: -r["laps"])
+    return {"drivers": rows, "fastest": min((r["best"] for r in rows if r["best"]), default=None)}
+
+
+def _track_part(by_driver, starts):
+    """One track's laps in one weather, over all its sessions: everyone's best and average with the gaps,
+    every green lap's time, and track_compare's numbers."""
+    rows = []
+    for d, dl in by_driver.items():
+        timed = _timed(dl)
+        times = [l["lap_time"] for l in timed if l["green"]]
+        rows.append({"driver": d, "laps": len(dl), "best": TeamCar._best(timed),
+                     "avg": round(statistics.mean(times), 3) if times else None,
+                     "times": [round(x, 3) for x in times]})
+    fb = min((r["best"] for r in rows if r["best"]), default=None)
+    fa = min((r["avg"] for r in rows if r["avg"]), default=None)
+    cmp = track_compare({d: _timed(dl) for d, dl in by_driver.items()}, starts)
+    for r in rows:
+        r["gap_best"] = round(r["best"] - fb, 3) if r["best"] and fb else None
+        r["gap_avg"] = round(r["avg"] - fa, 3) if r["avg"] and fa else None
+        r.update(cmp["drivers"].get(r["driver"], {}))
+    rows.sort(key=lambda r: (r["best"] is None, r["best"] or 0))
+    return {"drivers": rows, "fastest": fb, **{k: v for k, v in cmp.items() if k != "drivers"}}
 
 
 def track_compare(by_driver, starts=None):

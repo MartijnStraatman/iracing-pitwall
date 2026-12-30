@@ -61,6 +61,10 @@ svg text{fill:var(--text-secondary);font-size:10px}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--text-secondary);margin:2px 0 6px}
 .legend span{display:inline-flex;align-items:center;gap:5px}
 .legend i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.legend i.dry,tr.cond i{background:var(--text-secondary)}
+i.wet{background:none!important;border:1.7px solid var(--text-secondary);width:10px!important;height:10px!important}
+tr.cond td{font-weight:600;font-size:12px;color:var(--text-secondary);padding-top:9px}
+tr.cond i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:-1px}
 .tables{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(440px,100%),1fr));gap:10px;margin-top:10px}
 table{border-collapse:collapse;width:100%}
 th,td{padding:4px 7px;border-bottom:1px solid var(--grid);text-align:right;white-space:nowrap}
@@ -961,8 +965,9 @@ function homeHtml(cars){
     cards.push(`<section class="card hc">${coMap(a, 150, 120, c.n).replace("comap comini", "comap mini")}<h3>${home.co.mine ? "Work on this" : esc(s.driver) + " can work on this"}</h3><div class="muted">${esc(o ? o.track : "")}, corner ${c.n}</div>
       <div class="cost">${f1(c.loss, 2)} s <small>a lap</small></div><div class="what">${coText(a.main.text)}</div><a class="btn go" href="#coach">Open Coach</a></section>`);
   }
-  if (tr && tr.drivers.length) cards.push(`<section class="card hc"><h3>Drivers at ${esc(tr.track.split(" - ")[0])}</h3><div class="lead">${tr.drivers.slice(0, 5).map((d, i) =>
-      `<span class="p">${i + 1}</span><span>${esc(d.driver)}<div class="sub muted" style="font-size:12px">${plural(d.laps, "lap")}</div></span><span class="tm">${lapTime(d.best)}</span><span class="gp">${d.gap_best ? "+" + f1(d.gap_best, 3) : i ? "" : "fastest"}</span>`).join("")}</div>
+  const only = tr && tr.wet ? tr.wet.drivers.filter(d => !tr.drivers.some(y => y.driver === d.driver)).map(d => ({...d, wet: true, gap_best: null})) : [];     // drove there in the wet only
+  if (tr && tr.drivers.length) cards.push(`<section class="card hc"><h3>Drivers at ${esc(tr.track.split(" - ")[0])}</h3><div class="lead">${[...tr.drivers, ...only].slice(0, 5).map((d, i) =>
+      `<span class="p">${i + 1}</span><span>${esc(d.driver)}<div class="sub muted" style="font-size:12px">${plural(d.laps, d.wet || tr.cond === "wet" ? "wet lap" : tr.wet ? "dry lap" : "lap")}</div></span><span class="tm">${lapTime(d.best)}</span><span class="gp">${d.gap_best ? "+" + f1(d.gap_best, 3) : i ? "" : "fastest"}</span>`).join("")}</div>
       <p class="note"><a href="#drivers">Driver stats</a></p></section>`);
   if (cards.length) h += `<div class="hgrid">${cards.join("")}</div>`;
   h += `<section class="card hc" style="margin-top:10px"><h3>Recent sessions</h3><div class="rs">${ss.slice(0, 5).map(y =>
@@ -1233,7 +1238,7 @@ function lapsPart(c, colors){
   // ---- charts
   const valid = (c.laps || []).filter(l => l.valid), green = (c.laps || []).filter(l => l.green);
   const legend = Object.keys(colors).filter(d => (c.laps || []).some(l => l.driver === d))
-    .map(d => `<span><i style="background:${colors[d]}"></i>${esc(d)}</span>`).join("");
+    .map(d => `<span><i style="background:${colors[d]}"></i>${esc(d)}</span>`).join("") + (green.some(onWets) ? wetKey : "");
   let h = `<h2>Laps</h2><div class="charts">
     <div class="card chart"><h3>Fuel per lap</h3><div class="m">green laps only · pit stops dashed</div><div class="legend">${legend}</div>
       ${dotChart(valid, "fuel_used", v => f1(v, 2) + " L", (v, d) => v.toFixed(d) + " L", colors, c.stops || [])}</div>
@@ -1273,6 +1278,10 @@ function niceTicks(y0, y1, n){
   for (let v = Math.ceil(y0 / step - 1e-9) * step; v <= y1 + 1e-9; v += step) ticks.push(v);
   return {ticks, dec};
 }
+// a lap in a chart: a dot in its driver's colour, an open circle when it was on rain tyres (the hub's wet_lap)
+const onWets = l => !!l.wet && l.compound >= 1;
+const lapMark = (r, col, wet) => wet ? `class="wet" r="${f1(r * 0.94, 2)}" fill="var(--surface-1)" stroke="${col}" stroke-width="${f1(r * 0.48, 2)}"` : `r="${r}" fill="${col}"`;
+const wetKey = `<span><i class="wet"></i>on rain tyres</span>`;
 function dotChart(laps, key, fmt, axisFmt, colors, stops){
   const pts = laps.filter(l => l[key] != null && l[key] > 0);
   if (pts.length < 2) return `<div class="muted" style="padding:30px 0">Needs a few green laps.</div>`;
@@ -1289,7 +1298,7 @@ function dotChart(laps, key, fmt, axisFmt, colors, stops){
   for (let v = Math.ceil(x0 / step) * step; v <= x1; v += step) s += `<text x="${sx(v)}" y="${H - 6}" text-anchor="middle">${v}</text>`;
   for (const st of stops) if (st.lap >= x0 && st.lap <= x1)
     s += `<line x1="${sx(st.lap)}" x2="${sx(st.lap)}" y1="${T}" y2="${H - B}" stroke="var(--text-muted)" stroke-dasharray="3 3"><title>Pit stop lap ${st.lap}${st.swap ? `: ${st.driver_in} → ${st.driver_out}` : ""}</title></line>`;
-  for (const l of pts) s += `<circle data-key="${l.lap}" cx="${sx(l.lap)}" cy="${sy(l[key])}" r="3.5" fill="${colors[l.driver] || "var(--text-muted)"}" stroke="var(--surface-1)" stroke-width="1"><title>Lap ${l.lap} · ${esc(l.driver || "")} · ${esc(fmt(l[key]))}</title></circle>`;
+  for (const l of pts) s += `<circle data-key="${l.lap}" cx="${sx(l.lap)}" cy="${sy(l[key])}" ${lapMark(3.5, colors[l.driver] || "var(--text-muted)", onWets(l))}${onWets(l) ? "" : ` stroke="var(--surface-1)" stroke-width="1"`}><title>Lap ${l.lap} · ${esc(l.driver || "")} · ${esc(fmt(l[key]))}${onWets(l) ? " · on rain tyres" : ""}</title></circle>`;
   return s + `</svg>`;
 }
 
@@ -2168,17 +2177,18 @@ function renderDrivers(d){
   // ---- best lap per track (and car), side by side
   const gap = (g, v) => g ? "+" + f1(g, 3) : v ? `<span class="muted">fastest</span>` : "–";
   h += `<h2>${prac ? "Practice per track" : "Best lap per track"}</h2><div class="tcards">` + d.tracks.map(t => {
-    const rows = t.drivers.map(r => `<tr><td class="l">${carLabel(colors[r.driver], r.driver)}</td>
-      <td>${r.best === t.fastest ? `<b>${lapTime(r.best)}</b>` : lapTime(r.best)}${r.gap_best ? `<div class="sub po">+${f1(r.gap_best, 3)}</div>` : ""}</td><td class="np">${gap(r.gap_best, r.best)}</td>
-      <td>${lapTime(r.avg)}${r.gap_avg ? `<div class="sub po">+${f1(r.gap_avg, 3)}</div>` : ""}</td><td class="np">${gap(r.gap_avg, r.avg)}</td><td>${r.laps}</td></tr>`).join("");
+    const rows = weather(t).map(([name, x]) => condRow(name, 6) + x.drivers.map(r => `<tr><td class="l">${carLabel(colors[r.driver], r.driver)}</td>
+      <td>${r.best && r.best === x.fastest ? `<b>${lapTime(r.best)}</b>` : lapTime(r.best)}${r.gap_best ? `<div class="sub po">+${f1(r.gap_best, 3)}</div>` : ""}</td><td class="np">${gap(r.gap_best, r.best)}</td>
+      <td>${lapTime(r.avg)}${r.gap_avg ? `<div class="sub po">+${f1(r.gap_avg, 3)}</div>` : ""}</td><td class="np">${gap(r.gap_avg, r.avg)}</td><td>${r.laps}</td></tr>`).join("")).join("");
     const span = t.first && t.last ? (dayShort(t.first) === dayShort(t.last) ? dayShort(t.first) : `${dayShort(t.first)} – ${dayShort(t.last)}`) : "";
     const ibtLaps = cmpTrackLaps(t.track_path).length;
     return `<section class="card trk" data-track="${esc(t.track)}"><div class="trkh"><div class="h3">${esc(t.track)}</div>
       ${ibtLaps ? `<button class="btn" data-cmplaps="${esc(t.track_path)}" title="${plural(ibtLaps, "lap")} from the telemetry files">Compare laps</button>` : ""}</div>
       <div class="sub">${esc([t.car, plural(t.laps, "lap"), prac ? `${plural((t.sessions || []).length, "session")}${span ? ", " + span : ""}` : ""].filter(Boolean).join(" · "))}</div>
       <div class="tw"><table class="ov tight"><tr><th class="l">Driver</th><th>Best</th><th class="np">Gap</th><th>Average</th><th class="np">Gap</th><th>Laps</th></tr>${rows}</table></div>
-      <div class="chart">${stripChart(t.drivers, colors)}</div>${sectorPart(t, colors)}${prac ? trackSessions(t, colors) : ""}</section>`;
+      <div class="chart">${stripChart(t, colors)}</div>${sectorPart(t, colors)}${prac ? trackSessions(t, colors) : ""}</section>`;
   }).join("") + `</div><p class="note">Average: green laps (no pit, caution, swap or slow laps). Each dot below a table is one green lap; the line is the driver's average.
+    ${d.tracks.some(t => t.cond) ? "Wet: laps on rain tyres, the open circles, compared with each other only. Slow laps on slicks in the rain are counted, not timed. Laps from before 20 Dec 2026 don't say which tyres they were on and count as dry." : ""}
     ${d.tracks.some(t => t.sec_fastest) ? `Sectors: iRacing's own for the track. <i>Best</i>: each driver's fastest time in each sector over all their laps there (without pit lane or caution); the ideal lap adds those up. <i>Average</i>: over green laps. Under a time: the lowest and highest speed in that sector, typical of the driver's green laps (from the driving PC; laps since 23 Dec 2026). On the map each sector is in the colour of whoever is fastest there.` : ""}</p>`;
   // ---- per race, newest first (practice: in its track's card)
   if (prac) {
@@ -2189,10 +2199,10 @@ function renderDrivers(d){
   h += `<h2>Per ${what}</h2><div class="tcards">` + races.map(r => `<section class="card trk"><div class="h3">${esc(r.track)}</div>
       <div class="sub">${esc([atText(r.when), r.session_type, r.car, plural(r.laps, "lap")].filter(Boolean).join(" · "))} · ${openBtn(r.key, r.session_type, r.track, r.when, "open")}</div>
       <div class="tw"><table class="ov tight"><tr><th class="l">Driver</th><th>Laps</th><th>Fastest</th><th>Average</th></tr>`
-      + r.drivers.map(x => `<tr><td class="l">${carLabel(colors[x.driver], x.driver)}</td><td>${x.laps}</td><td>${x.best === r.fastest ? `<b>${lapTime(x.best)}</b>` : lapTime(x.best)}</td><td>${lapTime(x.avg)}</td></tr>`).join("")
+      + weather(r).map(([name, w]) => condRow(name, 4) + w.drivers.map(x => `<tr><td class="l">${carLabel(colors[x.driver], x.driver)}</td><td>${x.laps}</td><td>${x.best && x.best === w.fastest ? `<b>${lapTime(x.best)}</b>` : lapTime(x.best)}</td><td>${lapTime(x.avg)}</td></tr>`).join("")).join("")
       + `</table></div></section>`).join("")
     + `</div>${d.races.length > 10 ? `<p class="note"><button class="linkbtn" id="dmore">${drvAll ? "Show the last 10" : `Show all ${d.races.length}`}</button></p>` : ""}
-    <p class="note">Fastest in bold: the team's fastest lap of that ${what}.</p></div>`;
+    <p class="note">Fastest in bold: the team's fastest lap of that ${what}${races.some(r => r.wet) ? ", dry and wet apart" : ""}.</p></div>`;
   app.innerHTML = h;
   bindDrivers(); focusTrack();
 }
@@ -2202,12 +2212,16 @@ function focusTrack(){
   drvFocus = null;
   if (el) el.scrollIntoView({block: "start"});
 }
+// a track's or a session's numbers per weather, [[name, numbers]]: without a name when it never rained
+const weather = t => t.wet ? [["Dry", t], ["Wet", t.wet]] : [[t.cond === "wet" ? "Wet" : "", t]];
+const condRow = (name, n) => name ? `<tr class="cond"><td class="l" colspan="${n}"><i class="${name === "Wet" ? "wet" : "dry"}"></i>${name}</td></tr>` : "";
 function trackSessions(t, colors){
   // the sessions a practice card rolls up, newest first: each driver's best and average in each
   const ss = t.sessions || [];
   if (!ss.length) return "";
-  const rows = ss.map(x => x.drivers.map((r, i) => `<tr>${i ? `<td class="l"></td>` : `<td class="l">${openBtn(x.key, x.session_type, x.track, x.when, atText(x.when))}<div class="sub">${esc(x.session_type || "")}</div></td>`}
-      <td class="l">${carLabel(colors[r.driver], r.driver)}</td><td>${r.best === t.fastest ? `<b>${lapTime(r.best)}</b>` : lapTime(r.best)}</td>
+  const top = name => (name === "Wet" && t.wet || t).fastest;
+  const rows = ss.map(x => weather(x).flatMap(([name, w]) => w.drivers.map(r => ({...r, wet: name === "Wet", top: top(name)}))).map((r, i) => `<tr>${i ? `<td class="l"></td>` : `<td class="l">${openBtn(x.key, x.session_type, x.track, x.when, atText(x.when))}<div class="sub">${esc(x.session_type || "")}</div></td>`}
+      <td class="l">${carLabel(colors[r.driver], r.driver)}${r.wet ? `<div class="sub">wet</div>` : ""}</td><td>${r.best && r.best === r.top ? `<b>${lapTime(r.best)}</b>` : lapTime(r.best)}</td>
       <td class="np">${lapTime(r.avg)}</td><td>${r.laps}</td></tr>`).join("")).join("");
   return `<div class="secs"><div class="h4">Sessions</div><div class="tw"><table class="ov tight">
     <tr><th class="l">When</th><th class="l">Driver</th><th>Best</th><th class="np">Average</th><th>Laps</th></tr>${rows}</table></div></div>`;
@@ -2215,6 +2229,8 @@ function trackSessions(t, colors){
 // ---- where the time goes on a track: iRacing's sectors per driver, and a small map of them
 let drvSec = "best";
 try { drvSec = sessionStorage.getItem("teamdash.drvsec") || "best"; } catch (e) {}
+let drvCond = "Dry";            // which laps the sectors are from, where there are both
+try { drvCond = sessionStorage.getItem("teamdash.drvcond") || "Dry"; } catch (e) {}
 const drvMaps = {};             // track path -> its outline (the Race tab's), null while it loads, false: none
 function drvMap(path){
   if (!path) return null;
@@ -2225,7 +2241,8 @@ function drvMap(path){
     .catch(() => { delete drvMaps[path]; });                   // offline: try again at the next drawing
   return null;
 }
-function sectorPart(t, colors){
+function sectorPart(track, colors){
+  const have = weather(track).filter(([, x]) => x.sec_fastest), [cond, t] = have.find(([name]) => name === drvCond) || have[0] || ["", track];
   const n = t.sectors, avg = drvSec === "avg", rs = t.drivers.filter(r => r.sec_best);
   if (!n || !rs.length) return "";
   const key = avg ? "sec_avg" : "sec_best", val = (r, i) => r[key] ? r[key][i] : null, st = t.sector_starts;
@@ -2247,9 +2264,11 @@ function sectorPart(t, colors){
   rows += `<tr><td class="l">Top speed</td>` + rs.map(r => `<td>${r.vmax ? `${f1(r.vmax, 0)} km/h${r.vmax_med ? `<div class="sub">typically ${f1(r.vmax_med, 0)}</div>` : ""}` : "–"}</td>`).join("") + `</tr>`;
   rows += `<tr><td class="l">Spread<div class="sub">green laps</div></td>` + rs.map(r => `<td>${r.sd != null ? "± " + f1(r.sd, 2) + " s" : "–"}</td>`).join("") + `</tr>`;
   const seg = `<span class="seg" style="margin:0">${[["best", "Best"], ["avg", "Average"]].map(([k, l]) => `<button data-ds="${k}" class="${drvSec === k ? "on" : ""}">${l}</button>`).join("")}</span>`;
-  return `<div class="secs"><div class="h4">Sectors ${seg}</div><div class="secrow">
+  const wet = have.length > 1 ? `<span class="seg" style="margin:0">${have.map(([k]) => `<button data-dc="${k}" class="${k === cond ? "on" : ""}">${k}</button>`).join("")}</span>`
+    : cond ? `<span class="sub">${cond.toLowerCase()} laps</span>` : "";
+  return `<div class="secs"><div class="h4">Sectors ${wet}${seg}</div><div class="secrow">
     <div class="tw"><table class="ov tight"><tr><th class="l">Sector</th>${rs.map(r => `<th>${carLabel(colors[r.driver], r.driver)}</th>`).join("")}</tr>${rows}</table></div>
-    ${sectorMap(t, who, colors)}</div></div>`;
+    ${sectorMap({track_path: track.track_path, sector_starts: st}, who, colors)}</div></div>`;
 }
 function sectorMap(t, who, colors){
   // the track's outline (points at even lap progress from the line), each sector in its fastest driver's colour
@@ -2283,6 +2302,11 @@ function bindDrivers(){
     try { sessionStorage.setItem("teamdash.drvsec", drvSec); } catch (e) {}
     renderDrivers(drvData);
   });
+  app.querySelectorAll("[data-dc]").forEach(b => b.onclick = () => {
+    drvCond = b.dataset.dc;
+    try { sessionStorage.setItem("teamdash.drvcond", drvCond); } catch (e) {}
+    renderDrivers(drvData);
+  });
   app.querySelectorAll("[data-dk]").forEach(b => b.onclick = () => {
     drvKind = b.dataset.dk; drvSig = "";
     try { sessionStorage.setItem("teamdash.drvkind", drvKind); } catch (e) {}
@@ -2292,11 +2316,15 @@ function bindDrivers(){
   if (more) more.onclick = () => { drvAll = !drvAll; renderDrivers(drvData); };
   app.querySelectorAll("[data-cmplaps]").forEach(b => b.onclick = () => cmpGo(b.dataset.cmplaps));
 }
-function stripChart(rows, colors){
-  // every green lap of each driver as a dot on one lap-time axis, a driver per row; the line: the average
-  const rs = rows.filter(r => (r.times || []).length);
+function stripChart(t, colors){
+  // every green lap of each driver as a dot on one lap-time axis, a driver per row (on rain tyres: open circles,
+  // in the same row); the line: the average
+  const byDriver = new Map();
+  for (const [name, x] of weather(t)) for (const r of x.drivers) if ((r.times || []).length)
+    byDriver.set(r.driver, [...(byDriver.get(r.driver) || []), {...r, wet: name === "Wet"}]);
+  const rs = [...byDriver].map(([driver, parts]) => ({driver, parts}));
   if (!rs.length) return "";
-  const all = rs.flatMap(r => r.times);
+  const all = rs.flatMap(r => r.parts.flatMap(x => x.times));
   let x0 = Math.min(...all), x1 = Math.max(...all);
   const pad = (x1 - x0) * 0.06 || 0.5; x0 -= pad; x1 += pad;
   const W = chartW(560), L = Math.min(110, Math.round(W * 0.27)), R = 12, T = 4, rh = 30, B = 22, H = T + rs.length * rh + B;
@@ -2307,10 +2335,13 @@ function stripChart(rows, colors){
   rs.forEach((r, i) => {
     const cy = T + i * rh + rh / 2;
     s += `<text x="${L - 8}" y="${cy + 4}" text-anchor="end" style="font-size:11px;fill:var(--text-primary)">${esc(r.driver)}</text>`;
-    r.times.forEach((t, j) => { s += `<circle cx="${sx(t).toFixed(1)}" cy="${(cy + ((j * 7919) % 13 / 12 - 0.5) * rh * 0.55).toFixed(1)}" r="2.6" fill="${colors[r.driver] || "var(--text-muted)"}" opacity=".6"/>`; });
-    if (r.avg) s += `<line x1="${sx(r.avg)}" x2="${sx(r.avg)}" y1="${cy - rh * 0.42}" y2="${cy + rh * 0.42}" stroke="var(--text-primary)" stroke-width="2"><title>${esc(r.driver)}: average ${lapTime(r.avg)} over ${plural(r.times.length, "green lap")}</title></line>`;
+    const col = colors[r.driver] || "var(--text-muted)";
+    for (const x of r.parts) {
+      x.times.forEach((v, j) => { s += `<circle cx="${sx(v).toFixed(1)}" cy="${(cy + ((j * 7919) % 13 / 12 - 0.5) * rh * 0.55).toFixed(1)}" ${lapMark(2.6, col, x.wet)} opacity="${x.wet ? ".85" : ".6"}"/>`; });
+      if (x.avg) s += `<line x1="${sx(x.avg)}" x2="${sx(x.avg)}" y1="${cy - rh * 0.42}" y2="${cy + rh * 0.42}" stroke="var(--text-primary)" stroke-width="2"><title>${esc(r.driver)}: average ${lapTime(x.avg)} over ${plural(x.times.length, t.cond ? (x.wet ? "wet" : "dry") + " green lap" : "green lap")}</title></line>`;
+    }
   });
-  return s + `</svg>`;
+  return s + `</svg>` + (t.cond ? `<div class="legend">${t.wet ? `<span><i class="dry"></i>on slicks</span>` : ""}${wetKey}</div>` : "");
 }
 
 // ---- Compare laps (under Drivers): laps from iRacing's telemetry files (.ibt). A file is read here,

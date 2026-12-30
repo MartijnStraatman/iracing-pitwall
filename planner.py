@@ -18,12 +18,11 @@ import statistics
 import threading
 import time
 
-from teamcore import FILL_LPS
+from teamcore import FILL_LPS, SAME_PACE, wet_lap
 
 WET_LAP = 1.17            # a wet lap against a dry one while we have no wet laps there (Monza, December 2026)
 WET_FUEL = 0.95           # ... and its fuel (pitcore's wet_fuel_factor)
 FORMATION_LAPS = 1.25     # fuel burned before the green flag, in laps (pitcore's default)
-SAME_PACE = 1.07          # a lap from an agent that didn't say wet or dry counts as dry this close to a quick one
 SKIP_PCT = 15.0           # saving more than this to skip a stop isn't worth mentioning
 MAX_PLANS, MAX_DRIVERS, MAX_STINTS = 50, 12, 120
 CONDITIONS = ("dry", "wet")
@@ -41,13 +40,14 @@ def numbers(cars, same):
         if same(c.meta):
             for l in laps:
                 if l["green"] and l.get("driver"):
-                    kind = unknown if l.get("wet") is None else wet if l["wet"] and (l.get("compound") or 0) >= 1 else dry
+                    w = wet_lap(l)
+                    kind = unknown if w is None else wet if w else dry
                     kind.setdefault(l["driver"], []).append(l)
         if str(c.meta.get("session_type") or "").lower().startswith("race"):
             lap_t = c.stats()["lap_recent"]
             rate = c.fill_rate()[0]
             (here if same(c.meta) else away).extend((v, added, rate) for v, added in c._losses(lap_t) if added is not None)
-    # laps from before the agents sent the weather: dry when they're about as quick as the quick ones
+    # laps that don't say (wet_lap): dry when they're about as quick as the quick ones
     times = sorted(l["lap_time"] for ls in (list(dry.values()) or list(unknown.values())) for l in ls)
     if times:
         quick = times[len(times) // 4]
