@@ -1,3 +1,4 @@
+# Pull requests: the tests, the dashboard in a browser (pages) and a build of the image that goes nowhere.
 # Tests, then the hub's image for every commit on main: ghcr.io/<owner>/iracing-pitwall:<commit> and
 # :main. A version tag (v0.1.0) builds nothing: main's image of that commit gets the name :v0.1.0 too, so a
 # release is the image that was tested and deployed. The home-lab cluster runs the image of the commit
@@ -11,11 +12,26 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
-  packages: write
 jobs:
-  image:
+  pages:                                        # the name is in main's branch rule: a required check
     if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Browser
+        run: uv run --group hub --group pages playwright install --with-deps --only-shell chromium
+      - name: The dashboard in a browser
+        env:
+          PAGES_REQUIRED: 1                     # no browser is an error here, not a reason to skip
+        run: uv run --group hub --group pages python -m unittest discover -s tests -p test_pages.py -v
+  image:                                        # a required check too
+    if: github.ref_type != 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
@@ -38,13 +54,16 @@ jobs:
           curl -fs -H "X-Team-Key: ci-key" localhost:8765/api/state > /dev/null
           docker logs hub
       - name: Push
-        if: github.event_name != 'pull_request'
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           for t in $TAGS; do docker push "$IMAGE:$t"; done
   release:
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     timeout-minutes: 20
     steps:
       - name: Name main's image after the version
