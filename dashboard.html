@@ -394,7 +394,7 @@ a.btn{text-decoration:none}
 .hero .ey{font:600 12px/1 var(--font);text-transform:uppercase;letter-spacing:.12em;color:var(--accent)}
 .hero .tr{font:700 39px/.98 var(--font);text-transform:uppercase;margin:9px 0 7px;overflow-wrap:anywhere}
 .hero .nums2{display:flex;flex-wrap:wrap;gap:10px 32px;margin:20px 0 22px}
-.hero .nums2 b{display:block;font:700 27px/1 var(--font)}.hero .nums2 span{font-size:12px;color:var(--text-secondary)}
+.hero .nums2 b{display:block;font:700 27px/1 var(--font)}.hero .nums2 span{font-size:12px;color:var(--text-secondary)}.hero .nums2 small{font:600 15px/1 var(--font);color:var(--text-secondary)}
 .hero .ac{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}.hero .ac .btn{padding:8px 17px;font-size:14px}
 .hero .mp{background:repeating-linear-gradient(115deg,#1b1a19 0 2px,transparent 2px 15px);display:flex;align-items:center;justify-content:center;padding:18px;min-width:0}
 .hero .mp svg{max-width:100%;height:auto;display:block}
@@ -980,6 +980,11 @@ function nextHtml(){                                  // our coming race: the on
   return h + (p ? `<div class="ac"><button class="btn go" data-nextplan="${esc(p.id)}">Open the plan</button><span class="note" style="margin:0">${laps}</span></div>` : `<p class="note">${laps}</p>`)
     + `</div>${map ? `<div class="mp">${map}</div>` : ""}</section>`;
 }
+function resultNum(r, num){                           // where we ended the race; with more classes the place in ours, the overall one under it
+  if (!r) return "";
+  const cls = r.cpos && (r.cpos !== r.pos || (r.class_cars && r.cars && r.class_cars < r.cars)), of = cls ? r.class_cars : r.cars;
+  return num(`P${cls ? r.cpos : r.pos}${of ? ` <small>of ${of}</small>` : ""}`, (r.flag ? "finished" : "last known position") + (cls ? ` in class, P${r.pos} overall` : ""));
+}
 function homeHtml(cars){
   const run = cars.find(x => (x.fresh || {}).state !== "ended"), ss = home.ss || [], x = home.last, tr = home.tr, a = home.co && home.co.analysis;
   let h = `<div id="home"><div class="top"><span class="team">Home</span><span class="right hst">${run ? "" : hubDown ? "" : `<span class="live ended"><i></i>No session running. The Car page starts by itself when an agent sends one.</span>`}</span></div>`;
@@ -994,7 +999,7 @@ function homeHtml(cars){
     const num = (v, t) => `<div><b>${v}</b><span>${t}</span></div>`, race = !isPractice(x), map = outlineSvg(home.map, 470, 270);
     h += `<section class="hero"${map ? "" : ` style="grid-template-columns:1fr"`}><div class="in"><div class="ey">Last session · ${esc(atText(x.when))}</div><div class="tr">${esc((x.track || "?").split(" - ")[0])}</div>
       <div class="muted">${esc([(x.track || "").split(" - ")[1], x.session_type, x.car, (x.drivers || []).join(", ")].filter(Boolean).join(" · "))}</div>
-      <div class="nums2">${num(x.best ? lapTime(x.best) : "–", "best lap")}${num(x.laps, "laps")}${num(x.stops, "pit stops")}</div>
+      <div class="nums2">${resultNum(x.result, num)}${num(x.best ? lapTime(x.best) : "–", "best lap")}${num(x.laps, "laps")}${num(x.stops, "pit stops")}</div>
       <div class="ac">${openBtn(x.key, x.session_type, x.track, x.when, race ? "Open the race" : "Open the session").replace("linkbtn", "btn go")}${race && x.field ? openBtn(x.key, x.session_type, x.track, x.when, "Rival stops", "report").replace("linkbtn", "btn") : ""}<button class="btn" data-cmp="${esc(x.track)}" data-kind="${race ? "race" : "practice"}">Compare drivers</button></div></div>
       ${map ? `<div class="mp">${map}</div>` : ""}</section>`;
   }

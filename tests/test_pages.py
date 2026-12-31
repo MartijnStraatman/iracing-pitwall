@@ -277,6 +277,13 @@ class Page2WhenItStops(Pages):
         page.wait_for_selector(".hero")
         for button in ("Open the race", "Rival stops", "Compare drivers"):
             self.assertEqual(page.locator(f".hero .btn:has-text('{button}')").count(), 1, button)
+        car, = race.hub.cars.values()                                  # the result, first
+        self.assertEqual(" ".join(page.inner_text(".hero:not(.next) .nums2 > div").split()), f"P{car.race['pos']} of {len(car.board.lineup)} finished")
+        num = "(r) => resultNum(r, (v, t) => v.replace(/<[^>]*>/g, '') + ', ' + t)"
+        for r, text in (({"pos": 7, "cars": 40, "cpos": 3, "class_cars": 25, "flag": True}, "P3 of 25, finished in class, P7 overall"),
+                        ({"pos": 1, "cars": 40, "cpos": 1, "class_cars": 25, "flag": True}, "P1 of 25, finished in class, P1 overall"),
+                        ({"pos": 4, "cars": None, "cpos": 4, "class_cars": None, "flag": False}, "P4, last known position"), (None, "")):
+            self.assertEqual(page.evaluate(num, r), text)
         page.click(".hero .btn:has-text('Open the race')")
         page.wait_for_selector("#strip .st.review")
         page.click("#backnow")

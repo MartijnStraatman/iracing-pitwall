@@ -204,8 +204,8 @@ class Hub:
 
     def sessions(self, now=None):
         """The Sessions tab: every session on the hub, newest first, but the ones that ended without
-        a lap: what, where and when, laps, stops, drivers, best lap, and the key of its opponents'
-        session (Field and Report) if the agents predicted one."""
+        a lap: what, where and when, laps, stops, drivers, best lap, a race's result, and the key of
+        its opponents' session (Field and Report) if the agents predicted one."""
         now = time.time() if now is None else now
         with self.lock:
             out, recent = [], self._shown(now)
@@ -224,7 +224,7 @@ class Hub:
                             "car": m.get("car_name"), "team": m.get("team"), "num": m.get("car_number"),
                             "when": c.race_wall or c.updated, "state": f["state"], "recent": c in recent,
                             "laps": len(laps), "stops": len(c.stops), "drivers": drivers, "best": TeamCar._best(laps),
-                            "field": fs.key if fs else None})
+                            "result": c.result(now), "field": fs.key if fs else None})
         return {"server_time": now, "sessions": out}
 
     # ---- the Race tab and the Drivers tab ------------------------------------

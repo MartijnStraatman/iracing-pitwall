@@ -506,6 +506,47 @@ class SessionList(unittest.TestCase):
                 hub.close()
 
 
+class RaceResult(unittest.TestCase):
+    """Where we ended, in the list of sessions: for the last session's card on Home."""
+
+    def result(self, classes, meta="Race", **race):
+        cars = [{"idx": 5 + i, "num": str(i), "class": c} for i, c in enumerate(classes)]     # ours is index 10
+        m = snap(10.0, race, session_type=meta)
+        m["lineup"] = cars
+        with tempfile.TemporaryDirectory() as tmp:
+            hub = Hub("k", tmp)
+            hub.push([m, {**m, "type": "lap", "lap": 1, "driver": "Jim", "lap_time": 96.0, "t": 106.0}])
+            hub.close()
+            hub = Hub("k", tmp)                                       # a race from before: as it was saved
+            try:
+                now = time.time()
+                return [hub.sessions(at)["sessions"][0]["result"] for at in (now + 1, now + 13 * 3600)]
+            finally:
+                hub.close()
+
+    def test_after_the_flag(self):
+        want = {"pos": 10, "cars": 12, "cpos": 10, "class_cars": 12, "flag": True}
+        self.assertEqual(self.result(["GT3"] * 12, state=6, pos=10, class_pos=10), [want, want])
+
+    def test_our_class_among_others(self):
+        _, r = self.result(["GTP"] * 4 + ["GT3"] * 8, state=6, pos=7, class_pos=3)
+        self.assertEqual(r, {"pos": 7, "cars": 12, "cpos": 3, "class_cars": 8, "flag": True})
+
+    def test_the_agents_stopped_before_the_flag(self):
+        during, after = self.result(["GT3"] * 12, state=4, pos=4, class_pos=4, finish_in_s=3000.0)
+        self.assertIsNone(during)                                     # it still runs
+        self.assertEqual((after["pos"], after["flag"]), (4, False))
+
+    def test_without_a_line_up_or_a_position(self):
+        self.assertEqual(self.result([], state=6, pos=4, class_pos=4)[1],
+                         {"pos": 4, "cars": None, "cpos": 4, "class_cars": None, "flag": True})
+        for pos in (None, 0, -1):
+            self.assertEqual(self.result(["GT3"] * 12, state=6, pos=pos, class_pos=pos), [None, None])
+
+    def test_practice_has_no_result(self):
+        self.assertEqual(self.result(["GT3"] * 12, meta="Practice", state=6, pos=1, class_pos=1), [None, None])
+
+
 class DriverPcDropsOut(unittest.TestCase):
     def test_plan_continues_on_an_estimate(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -208,8 +208,8 @@ in the address (`#field`, `#report`), so a second screen can stay on the field.
 
 ## What you see
 
-- **Home** (when nothing is running, or from the menu): the next race, the last session, what to work on, the
-  drivers' times at that track, recent sessions. *Car* shows the same until a session starts. The next race is the
+- **Home** (when nothing is running, or from the menu): the next race, the last session (a race with where
+  you finished), what to work on, the drivers' times at that track, recent sessions. *Car* shows the same until a session starts. The next race is the
   first one you made a stint plan for: when the session opens and the green flag comes, the laps, the stops and who
   drives when. Without a plan it's *Next in the season* (see *Stint plan*) with its starts: pick yours to make the plan.
 - **Header**: time left, lap / estimated finish lap, position (and class position), live dot.
