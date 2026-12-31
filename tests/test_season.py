@@ -90,7 +90,7 @@ class OnTheHub(unittest.TestCase):
         self.assertEqual([s["plan"] for s in self.hub.season_view(utc(2027, 1, 2, 12))["weeks"][2]["starts"]], [None, pid, None])
 
     def test_our_coming_race(self):
-        """For Home: the season's next race, the start we picked in it with its plan, or our own race before it."""
+        """For Home: the race we made a plan for, also when the season has one before it; without a plan the season's next."""
         plan = lambda w, start, **k: self.hub.plans.put({"track": w["track"], "car": "ferrari296gt3", "start": start, "minutes": 180, **k})[0]
         drivers = [{"name": n, "dry": {"lap": 115.0, "fpl": 3.4}} for n in ("Jim", "Bas")]
         nr = lambda *a: self.hub.next_race(utc(*a))
@@ -110,9 +110,13 @@ class OnTheHub(unittest.TestCase):
         self.assertEqual((r["track"], r["week"], r["at"], r["plan"]["id"], r["plan"]["stints"]), ("spa 2024 up", None, None, own, []))
         self.assertTrue(r["plan"]["missing"])
         self.hub.plans.delete(own)
+        later = plan(w4, w4["starts"][0]["green"])
+        self.assertEqual((nr(2027, 1, 1)["week"], nr(2027, 1, 1)["plan"]["id"]), (3, pid))        # two planned: the first
         self.hub.plans.delete(pid)
-        plan(w4, w4["starts"][0]["green"])                                           # planned further ahead: the next one is still the next one
-        self.assertEqual((nr(2027, 1, 1)["week"], nr(2027, 1, 1)["plan"]), (3, None))
+        r = nr(2027, 1, 1)                                                           # week 3 isn't planned: not our race
+        self.assertEqual((r["week"], r["plan"]["id"], r["at"], len(r["starts"])), (4, later, utc(2027, 1, 9, 9), 1))
+        r = nr(2027, 1, 9, 12)                                                       # raced it: without another plan the season's next
+        self.assertEqual((r["week"], r["plan"], len(r["starts"])), (5, None, 3))
         self.assertIsNone(nr(2028, 1, 1))
 
     def test_no_season_and_no_plan(self):

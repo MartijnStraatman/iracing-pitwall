@@ -962,12 +962,12 @@ function untilText(t){                                 // "in 3 h 20 min", "tomo
   const n = Math.round((day(t * 1000) - day(Date.now())) / 864e5);
   return n < 1 ? "today" : n === 1 ? "tomorrow" : `in ${n} days`;
 }
-function nextHtml(){                                  // our coming race: the start we planned with its stints, else the starts to pick from
+function nextHtml(){                                  // our coming race: the one we planned with its stints; without a plan the season's next one, with its starts to pick from
   const n = home.next, p = n && n.plan, now = Date.now() / 1000;
   if (!n || n.green <= now) return "";
   const [name, layout] = [(n.track_name || n.track).split(" - ")[0], (n.track_name || "").split(" - ").slice(1).join(" - ")], map = outlineSvg(home.nmap, 470, 230);
   const open = n.at != null && n.at <= now, num = (v, t) => `<div><b>${v}</b><span>${t}</span></div>`, date = t => esc(dayHm(t).slice(0, -6)), own = home.ntr ? home.ntr.drivers : [];
-  let h = `<section class="hero next" id="nextrace"${map ? "" : ` style="grid-template-columns:1fr"`}><div class="in"><div class="ey">Next race · ${open ? "the session is open" : esc(untilText(n.at || n.green))}</div>
+  let h = `<section class="hero next" id="nextrace"${map ? "" : ` style="grid-template-columns:1fr"`}><div class="in"><div class="ey">${p ? "Next race" : "Next in the season"} · ${open ? "the session is open" : esc(untilText(n.at || n.green))}</div>
     <div class="tr">${esc(name)}</div><div class="muted">${esc([layout, lenText(n.minutes) + " h", p && p.car_name, n.week ? `week ${n.week} of ${n.weeks}` : "", n.series].filter(Boolean).join(" · "))}</div>`;
   if (p) {
     const T = p.stints.length ? p.finish - n.green : 0;
@@ -3591,13 +3591,14 @@ async function loadPlan(force){
 const seasonAll = () => plans.season.weeks.flatMap((w, i) => w.starts.map((s, j) => ({w, s, id: `${i}-${j}`})));
 const seasonRace = id => seasonAll().find(x => x.id === id) || null;
 const dayHm = t => `${new Date(t * 1000).toLocaleDateString([], {weekday: "short", day: "numeric", month: "short"})} ${hm(t)}`;
-function seasonHtml(){                                // the next race and the whole season: a start opens its plan, or a new one for it
-  const S = plans.season, all = seasonAll(), next = all.find(x => !x.s.over);
+function seasonHtml(){                                // the next race (the one we planned, else the season's next) and the whole season: a start opens its plan, or a new one for it
+  const S = plans.season, all = seasonAll(), raced = w => w.starts.some(s => s.plan && s.over);
+  const next = all.find(x => !x.s.over && x.s.plan) || all.find(x => !x.s.over && !raced(x.w)) || all.find(x => !x.s.over);      // as Hub.next_race
   if (!S.series) return S.error ? `<p class="note">The hub couldn't load iRacing's season schedule (${esc(S.error)}): fill in the race yourself.</p>` : "";
   const races = w => `<div class="races">${all.filter(x => x.w === w).map(({s, id}) => s.plan
     ? `<button class="btn on" data-openplan="${esc(s.plan)}" title="Open its plan">✓ ${dayHm(s.at)}</button>`
     : `<button class="btn" data-race="${id}"${s.over ? " disabled" : ` title="Make a plan for it"`}>${dayHm(s.at)}</button>`).join("")}</div>`;
-  return `<div class="card" id="season"><div class="top2">${next ? `<div><div class="sub">Next race · week ${next.w.week} of ${S.weeks.length}</div><b>${esc(next.w.track_name)}</b> <span class="muted">${lenText(next.w.minutes)} h</span></div>${races(next.w)}`
+  return `<div class="card" id="season"><div class="top2">${next ? `<div><div class="sub">${next.s.plan ? "Next race" : "Next in the season"} · week ${next.w.week} of ${S.weeks.length}</div><b>${esc(next.w.track_name)}</b> <span class="muted">${lenText(next.w.minutes)} h</span></div>${races(next.w)}`
       : `<div><b>The season is over</b><div class="sub">The next one shows here once iRacing publishes it.</div></div>`}</div>
     <details id="seasonall"${seasonOpen ? " open" : ""}><summary>The whole season</summary><table class="pl"><thead><tr><th class="l">Week</th><th class="l">Track</th><th class="l">Races (your time)</th></tr></thead><tbody>
       ${S.weeks.map(w => `<tr class="${w.starts.every(x => x.over) ? "gone" : next && next.w === w ? "next" : ""}"><td class="l">${w.week}</td><td class="l">${esc(w.track_name)}</td><td class="l">${races(w)}</td></tr>`).join("")}</tbody></table></details>

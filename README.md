@@ -210,8 +210,8 @@ in the address (`#field`, `#report`), so a second screen can stay on the field.
 
 - **Home** (when nothing is running, or from the menu): the next race, the last session, what to work on, the
   drivers' times at that track, recent sessions. *Car* shows the same until a session starts. The next race is the
-  season's (see *Stint plan*) with its starts: pick yours to make the plan. From then on it shows when the session
-  opens and the green flag comes, the laps, the stops and who drives when. A race you planned yourself shows too, if it comes first.
+  first one you made a stint plan for: when the session opens and the green flag comes, the laps, the stops and who
+  drives when. Without a plan it's *Next in the season* (see *Stint plan*) with its starts: pick yours to make the plan.
 - **Header**: time left, lap / estimated finish lap, position (and class position), live dot.
 - **Driver row**: who's driving now, this stint (laps, time), team incidents (with the race's
   limits: how many to the next penalty or the limit, yellow when one contact would reach it; and
@@ -303,7 +303,7 @@ picture (one that saw the green flag); when that PC goes quiet, it switches to a
   the room, beside a compact leaderboard; *Smaller map* (under the map) gives the board its
   full width back, and the browser remembers it. In a race a dashed *pit* ghost on the map and
   a row *us after a stop now* in the board show where we'd be had we stopped this moment.
-- **Stint plan**: the race worked out beforehand. On top is the next race of the GT Endurance Series, with the whole
+- **Stint plan**: the race worked out beforehand. On top is your next race in the GT Endurance Series (the one you planned, else the season's next), with the whole
   season under it: pick a start and the track, the time and the length are filled in. It comes from iRacing's own
   schedule, which the hub fetches once a day. For any other race: fill in the track, the car, the start and the length, and
   tick the drivers. The hub takes each driver's average lap and fuel per lap at that track from the

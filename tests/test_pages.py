@@ -55,13 +55,13 @@ PARTS = {
 }
 # words anywhere on the page: the lines above, beside and under all that
 WORDS = {
-    "home": ["Live now", "driving", "Open Car", "next race · ", "Circuit Paul Ricard", "week 3 of 6", "Pick your start", "All sessions"],
+    "home": ["Live now", "driving", "Open Car", "next in the season · ", "Circuit Paul Ricard", "week 3 of 6", "Pick your start", "All sessions"],
     "team": ["time left", "lap 3", "pos P", "live", "window L", "pit menu", "driving now", "this stint", "since lap", "incidents (team)",
              "limit 17x", "watching", "race avg", "Next: Jim after lap", "stop now", "box at lap", "our plan"],
     "race": ["time left", "leader on lap", "us after a stop now", "leader", "behind us", "in the pit lane", "start/finish"],
     "field": ["time left", "leader finishes after lap", "fill rate", "No fuel data for", "download the events"],
     "report": ["predictions", "predicted stop lap", "actual stop"],
-    "plan": ["next race · week 3 of 6", "Pick a start to plan it", "iRacing's schedule", "no message for", "now"],
+    "plan": ["next in the season · week 3 of 6", "Pick a start to plan it", "iRacing's schedule", "no message for", "now"],
     "coach": ["Work on this first", "Corner 1: ", "Grades", "Habits", "It costs", "Get to full throttle", "Brake 12 m later", "Speed (km/h)", "Throttle (%)", "Brake (%)"],
     "compare": ["Alt+L", "drop them on this page", "is 0.682 s faster than", "loses most"],
 }
@@ -338,6 +338,7 @@ class Page3NewTeam(Pages):
                 page = self.open(url, "home")
                 page.wait_for_selector("#nextrace")
                 self.assertEqual(page.locator(".steps").count(), 1)
+                self.assertIn("next in the season · ", page.inner_text("#nextrace").casefold())
                 self.assertIn("Nobody in the team has driven here yet", page.inner_text("#nextrace"))
                 self.assertEqual(page.locator("#nextrace [data-nextrace]").count(), 3)
                 page.locator("#nextrace [data-nextrace]").nth(1).click()
@@ -364,6 +365,14 @@ class Page3NewTeam(Pages):
                 page.click("#nextrace [data-nextplan]")
                 page.wait_for_selector("#season")
                 self.assertIn("Paul Ricard", page.inner_text("#plan .ptop + .card"))
+                p, later = hub.plans.get(new["id"]), hub.season_view()["weeks"][3]
+                hub.plans.put({**p["doc"], "track": later["track"], "track_name": later["track_name"], "start": later["starts"][0]["green"]}, new["id"], p["version"])
+                page.reload()                                          # planned a week later instead: that's our next race, on both pages
+                page.wait_for_selector("#season")
+                self.assertRegex(page.inner_text("#season .top2").casefold(), "next race · week 4 of 6\\s+circuit des 24 heures")
+                self.go(page, "home")
+                page.wait_for_selector("#nextrace")
+                self.assertRegex(page.inner_text("#nextrace").casefold(), "next race · in [^\\n]+\\s+circuit des 24 heures")
             finally:
                 srv.shutdown()
                 srv.server_close()

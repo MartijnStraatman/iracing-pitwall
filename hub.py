@@ -440,9 +440,9 @@ class Hub:
         return {**out, "series": doc["series"], "season": doc["season"], "green_after": after, "green_races": races}
 
     def next_race(self, now=None):
-        """Our coming race, for Home: the season's next one, or one we planned ourselves that comes first. In a
-        week we planned it's the start we picked; once that race has started the week is done, also with starts
-        left. None: nothing ahead."""
+        """Our coming race, for Home: the first one we made a plan for, from the season or our own. Without any the
+        season's next one, to pick a start from; a week whose race we planned and started is done, also with
+        starts left. None: nothing ahead."""
         now = time.time() if now is None else now
         v, plans, found, used = self.season_view(now), self.plans.list(), [], set()
         green = {p["id"]: p["start"] for p in plans}      # as the plan has it: it can be moved
@@ -450,7 +450,7 @@ class Hub:
             ours = [{**s, "green": green[s["plan"]]} for s in w["starts"] if s["plan"] in green]
             used |= {s["plan"] for s in ours}
             left = [s for s in ours or w["starts"] if s["green"] > now]
-            if left and not found:
+            if left:
                 found.append({"track": w["track"], "track_name": w["track_name"], "minutes": w["minutes"], "at": left[0]["at"], "green": left[0]["green"],
                               "week": w["week"], "weeks": len(v["weeks"]), "series": v["series"], "starts": left, "plan": left[0]["plan"]})
         found += [{"track": p["track"], "track_name": p["track_name"], "minutes": p["minutes"], "at": None, "green": p["start"],
@@ -458,7 +458,7 @@ class Hub:
                   for p in plans if p["id"] not in used and p["start"] > now]
         if not found:
             return None
-        race = min(found, key=lambda r: r["green"])
+        race = min(found, key=lambda r: (r["plan"] is None, r["green"]))
         p = self.plan_view(race["plan"]) if race["plan"] else None
         if p is None:                            # deleted meanwhile
             return {**race, "plan": None}
