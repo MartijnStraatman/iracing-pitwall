@@ -260,7 +260,7 @@ class Fetch(unittest.TestCase):
             time.sleep(0.2)
             self.assertEqual(len(self.asked), n)                             # and not again that day
             teams.season.read_at -= 90000
-            until(lambda: len(self.asked) > n)
+            until(lambda: len(self.asked) > n and not teams.season.due(time.time()))    # asked and saved: its folder goes next
 
 
 if __name__ == "__main__":
