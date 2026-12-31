@@ -89,6 +89,36 @@ class OnTheHub(unittest.TestCase):
         self.hub.plans.put({"track": "monza full", "car": "ferrari296gt3", "start": w["starts"][2]["green"], "minutes": 180})     # not its track
         self.assertEqual([s["plan"] for s in self.hub.season_view(utc(2027, 1, 2, 12))["weeks"][2]["starts"]], [None, pid, None])
 
+    def test_our_coming_race(self):
+        """For Home: the season's next race, the start we picked in it with its plan, or our own race before it."""
+        plan = lambda w, start, **k: self.hub.plans.put({"track": w["track"], "car": "ferrari296gt3", "start": start, "minutes": 180, **k})[0]
+        drivers = [{"name": n, "dry": {"lap": 115.0, "fpl": 3.4}} for n in ("Jim", "Bas")]
+        nr = lambda *a: self.hub.next_race(utc(*a))
+        w3, w4 = self.hub.season_view(utc(2027, 1, 1))["weeks"][2:4]
+        r = nr(2027, 1, 1)
+        self.assertEqual((r["track_name"], r["week"], r["weeks"], r["plan"], len(r["starts"]), r["at"]), ("Circuit Paul Ricard - Grand Prix", 3, 6, None, 3, utc(2027, 1, 2, 9)))
+        self.assertEqual(len(nr(2027, 1, 2, 12)["starts"]), 2)                       # Saturday morning's is over
+        pid = plan(w3, w3["starts"][1]["green"] + 300, drivers=drivers)              # Saturday evening, the green flag set 5 minutes later
+        r = nr(2027, 1, 1)
+        self.assertEqual((r["at"], r["green"], r["plan"]["id"], r["plan"]["drivers"]), (utc(2027, 1, 2, 19), w3["starts"][1]["green"] + 300, pid, ["Jim", "Bas"]))
+        s = r["plan"]["stints"]
+        self.assertEqual((s[0]["driver"], s[0]["from"], s[-1]["to"], len(s) - 1), ("Jim", r["green"], r["plan"]["finish"], r["plan"]["stops"]))
+        self.assertEqual(self.hub.next_race(r["green"] - 1)["week"], 3)
+        self.assertEqual(self.hub.next_race(r["green"] + 1)["week"], 4)              # we raced: not Sunday's start of the same week
+        own = plan({"track": "spa 2024 up"}, utc(2027, 1, 1, 18))                    # a race of our own, before it; no drivers yet
+        r = nr(2027, 1, 1)
+        self.assertEqual((r["track"], r["week"], r["at"], r["plan"]["id"], r["plan"]["stints"]), ("spa 2024 up", None, None, own, []))
+        self.assertTrue(r["plan"]["missing"])
+        self.hub.plans.delete(own)
+        self.hub.plans.delete(pid)
+        plan(w4, w4["starts"][0]["green"])                                           # planned further ahead: the next one is still the next one
+        self.assertEqual((nr(2027, 1, 1)["week"], nr(2027, 1, 1)["plan"]), (3, None))
+        self.assertIsNone(nr(2028, 1, 1))
+
+    def test_no_season_and_no_plan(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(Hub("k", d).next_race())
+
     def test_due_once_a_day_and_kept(self):
         t = utc(2026, 12, 31, 12)
         self.assertFalse(self.hub.season.due(t + 3600))
@@ -131,8 +161,11 @@ class OnTheHub(unittest.TestCase):
         srv, url = start_server(self.hub)
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
-        with urllib.request.urlopen(urllib.request.Request(url + "/api/plans", headers={"X-Team-Key": "k"}), timeout=5) as r:
-            s = json.loads(r.read())["season"]
+        def get(path):
+            with urllib.request.urlopen(urllib.request.Request(url + path, headers={"X-Team-Key": "k"}), timeout=5) as r:
+                return json.loads(r.read())
+        self.assertIn("race", get("/api/next-race"))
+        s = get("/api/plans")["season"]
         self.assertEqual((len(s["weeks"]), s["error"], s["read_at"]), (6, None, utc(2026, 12, 31, 12)))
 
 

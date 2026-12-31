@@ -21,10 +21,10 @@ PC takes over by itself, and everyone keeps seeing the same picture.
 These come from the simulated race (`uv run simulate_team.py --live --track vir`), about an hour before
 the end. Jim and Bas share the Ferrari, and four other cars make their own stops.
 
-**Home**, when nothing is running: the last session, what to work on, the drivers' times at that track
-and the sessions before it. When a session starts, the page goes over to the car by itself.
+**Home**, when nothing is running: the coming race and who drives when, the last session, what to work on,
+the drivers' times at that track and the sessions before it. When a session starts, the page goes over to the car by itself.
 
-![Home: the last session at VIR with the track's outline, the corner to work on, the drivers' best laps and recent sessions, with the menu on the left](docs/screenshots/home.png)
+![Home: the next race at Paul Ricard with its start, laps, stops and stints, the last session at VIR with the track's outline, the corner to work on, the drivers' best laps and recent sessions, with the menu on the left](docs/screenshots/home.png)
 
 **Car**: who's driving, the fuel, when to box (red: this lap) and how much to add, how much fuel
 to save to drop a stop, where we'd come out of a stop, the team's incidents against the race's limit, the rivals' next stops, fuel per
@@ -50,10 +50,10 @@ been so far.
 
 ![Rival stops, How accurate: mean error, bias and accuracy per type of stop](docs/screenshots/report.png)
 
-**Stint plan**, before the race: who drives when, how many laps, and the fuel at each stop, from the
-drivers' own laps at the track. In this example Bas can only be there from 20:00.
+**Stint plan**, before the race: pick the next race from the season, and see who drives when, how many
+laps, and the fuel at each stop, from the drivers' own laps at the track. In this example Bas can only be there from 21:00.
 
-![Stint plan: a four-hour race at VIR with the laps, the stops, the fuel that would save one, and each stint's time, driver, laps and fuel](docs/screenshots/plan.png)
+![Stint plan: the season's next race at Paul Ricard with its three starts, and the plan for the one picked: the laps, the stops, and each stint's time, driver, laps and fuel](docs/screenshots/plan.png)
 
 **Driver stats**: each driver's laps, time driven and incidents, with the best and average lap per track.
 
@@ -208,8 +208,10 @@ in the address (`#field`, `#report`), so a second screen can stay on the field.
 
 ## What you see
 
-- **Home** (when nothing is running, or from the menu): the last session, what to work on, the
-  drivers' times at that track, recent sessions. *Car* shows the same until a session starts.
+- **Home** (when nothing is running, or from the menu): the next race, the last session, what to work on, the
+  drivers' times at that track, recent sessions. *Car* shows the same until a session starts. The next race is the
+  season's (see *Stint plan*) with its starts: pick yours to make the plan. From then on it shows when the session
+  opens and the green flag comes, the laps, the stops and who drives when. A race you planned yourself shows too, if it comes first.
 - **Header**: time left, lap / estimated finish lap, position (and class position), live dot.
 - **Driver row**: who's driving now, this stint (laps, time), team incidents (with the race's
   limits: how many to the next penalty or the limit, yellow when one contact would reach it; and

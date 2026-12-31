@@ -55,7 +55,7 @@ PARTS = {
 }
 # words anywhere on the page: the lines above, beside and under all that
 WORDS = {
-    "home": ["Live now", "driving", "Open Car", "All sessions"],
+    "home": ["Live now", "driving", "Open Car", "next race · ", "Circuit Paul Ricard", "week 3 of 6", "Pick your start", "All sessions"],
     "team": ["time left", "lap 3", "pos P", "live", "window L", "pit menu", "driving now", "this stint", "since lap", "incidents (team)",
              "limit 17x", "watching", "race avg", "Next: Jim after lap", "stop now", "box at lap", "our plan"],
     "race": ["time left", "leader on lap", "us after a stop now", "leader", "behind us", "in the pit lane", "start/finish"],
@@ -320,6 +320,50 @@ class Page3NewTeam(Pages):
                 plan, = hub.plans.list()
                 self.assertEqual((plan["track"], plan["start"], plan["minutes"]), (race["track"], race["starts"][1]["green"], 180))
                 self.assertEqual(page.locator("#season .top2 [data-race]").count(), 2)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_home_shows_our_coming_race(self):
+        """The season's next race on Home, also before anyone drove: a start picked there makes the plan, and then Home has it."""
+        with tempfile.TemporaryDirectory() as d:
+            hub = Hub("k", d)
+            hub.season.put(schedule_pdf(season_start()))
+            race = hub.season_view()["weeks"][2]
+            old = {"track": "monza full", "car": "ferrari296gt3", "start": 1.7e9, "minutes": 180,
+                   "drivers": [{"name": n, "dry": {"lap": 115.0, "fpl": 3.4}} for n in ("Jim", "Bas")]}
+            hub.plans.put(old)
+            srv, url = open_hub(hub)
+            try:
+                page = self.open(url, "home")
+                page.wait_for_selector("#nextrace")
+                self.assertEqual(page.locator(".steps").count(), 1)
+                self.assertIn("Nobody in the team has driven here yet", page.inner_text("#nextrace"))
+                self.assertEqual(page.locator("#nextrace [data-nextrace]").count(), 3)
+                page.locator("#nextrace [data-nextrace]").nth(1).click()
+                page.wait_for_selector("#pnew")
+                self.assertEqual((page.evaluate("new Date($id('plstart').value) / 1000"), page.input_value("#plt")), (race["starts"][1]["green"], "Circuit Paul Ricard - Grand Prix"))
+                page.click("#plmake")                                  # the car and the drivers come from the last plan
+                page.wait_for_selector("#season .top2 [data-openplan]")
+                self.go(page, "home")
+                page.wait_for_selector("#nextrace [data-nextplan]")
+                self.assertIn("The plan isn't finished: Jim: enter a lap time", page.inner_text("#nextrace"))
+                new = hub.plans.list()[0]
+                self.assertEqual(new["start"], race["starts"][1]["green"])
+                p = hub.plans.get(new["id"])
+                hub.plans.put({**p["doc"], "drivers": old["drivers"]}, new["id"], p["version"])
+                page.reload()
+                page.wait_for_selector("#nextrace .pbar")
+                text = page.inner_text("#nextrace")
+                plan = hub.plan_view(new["id"])["dry"]
+                for part in ("Jim", "Bas", f"{plan['laps']}\nlaps", f"{plan['stops']}\npit stop", "green flag", "session opens, "):
+                    self.assertIn(part, text)
+                for width in (360, 768, 1440):
+                    page.set_viewport_size({"width": width, "height": 900})
+                    self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0, f"scrolls sideways at {width}")
+                page.click("#nextrace [data-nextplan]")
+                page.wait_for_selector("#season")
+                self.assertIn("Paul Ricard", page.inner_text("#plan .ptop + .card"))
             finally:
                 srv.shutdown()
                 srv.server_close()

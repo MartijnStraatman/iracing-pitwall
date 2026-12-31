@@ -398,6 +398,10 @@ a.btn{text-decoration:none}
 .hero .ac{display:flex;flex-wrap:wrap;gap:8px;margin-top:auto}.hero .ac .btn{padding:8px 17px;font-size:14px}
 .hero .mp{background:repeating-linear-gradient(115deg,#1b1a19 0 2px,transparent 2px 15px);display:flex;align-items:center;justify-content:center;padding:18px;min-width:0}
 .hero .mp svg{max-width:100%;height:auto;display:block}
+.hero.next{min-height:0;margin-bottom:10px}.hero.next .nums2{margin:16px 0 14px}.hero.next .in{align-items:stretch}.hero .races{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 0}.hero .races .btn{padding:8px 15px;font-size:14px;white-space:nowrap}
+.hero.next .ac{margin-top:14px;align-items:center}.hero.next .note{margin:10px 0 0}
+@media (max-width:700px){.hero.next .mp{display:none}}
+@media (max-width:560px){.hero.next .nums2{display:grid;grid-template-columns:3fr 2fr}}
 .hgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr));gap:10px;margin-top:10px}
 .hc h3{font:600 13px/1.2 var(--font);text-transform:uppercase;letter-spacing:.05em;margin:0 0 8px}
 .hc .cost{font:700 37px/1 var(--font)}.hc .cost small{font:600 15px/1 var(--font);color:var(--text-secondary)}
@@ -902,7 +906,7 @@ function render(data){
   else { app.innerHTML = `<div id="car" data-page="${esc(key)}">${h}</div>`; tickClocks(); }
   teamDrawn = Date.now();
 }
-// ---- Home: the last session, what to work on, the drivers at that track, recent sessions. From what the
+// ---- Home: our coming race, the last session, what to work on, the drivers at that track, recent sessions. From what the
 // other pages use too; one that fails only leaves its own card out.
 let home = {at: 0}, homeTry = 0;
 async function loadHome(){
@@ -918,13 +922,17 @@ async function homeFetch(){
   if (Date.now() - home.at < 30000 || Date.now() - homeTry < 5000) return;
   homeTry = Date.now();
   const get = async (p, ms) => { try { const x = await api(p, {}, ms); return x.ok ? await x.json() : null; } catch (e) { return null; } };
-  const [ss, drv, co] = await Promise.all([get("/api/sessions", 10000), get("/api/drivers?kind=all", 10000), get("/api/coach", 15000)]);
+  const [ss, drv, co, nx] = await Promise.all([get("/api/sessions", 10000), get("/api/drivers?kind=all", 10000), get("/api/coach", 15000), get("/api/next-race", 10000)]);
   if (!ss) return;
   const last = (ss.sessions || []).find(x => x.state === "ended") || null;
   const tr = last && drv ? (drv.tracks || []).find(t => t.track === last.track && t.car === last.car) : null;
   const key = last ? last.track : null, map = key && home.mapKey === key ? home.map
     : key ? await get(`/api/trackmap?path=${encodeURIComponent((tr && tr.track_path) || "")}&track=${encodeURIComponent(key)}`, 8000) : null;
-  home = {at: Date.now(), ss: ss.sessions || [], last, tr, co, map, mapKey: map ? key : null};
+  const n = nx && nx.race, nkey = n ? n.track : null, nmap = nkey && home.nmapKey === nkey ? home.nmap
+    : nkey ? await get(`/api/trackmap?path=${encodeURIComponent(nkey)}&track=${encodeURIComponent(n.track_name || "")}`, 8000) : null;
+  const here = n && drv ? (drv.tracks || []).filter(t => t.track_path === n.track || t.track === n.track_name) : [];     // our laps where we race next: in the plan's car
+  home = {at: Date.now(), ss: ss.sessions || [], last, tr, co, map, mapKey: map ? key : null, next: n, nmap, nmapKey: nmap ? nkey : null,
+    ntr: here.find(t => n.plan && t.car === n.plan.car_name) || here[0] || null};
 }
 async function homeShow(cars){
   const g = gen;
@@ -947,12 +955,38 @@ function outlineSvg(m, W, Hmax){
     <polygon points="${line}" fill="none" stroke="var(--text-primary)" stroke-width="5" stroke-linejoin="round"/>
     <line x1="${p[0] - uy * 11}" y1="${p[1] + ux * 11}" x2="${p[0] + uy * 11}" y2="${p[1] - ux * 11}" stroke="var(--accent)" stroke-width="5"/></svg>`;
 }
+function untilText(t){                                 // "in 3 h 20 min", "tomorrow", "in 5 days"
+  const s = t - Date.now() / 1000, day = x => new Date(x).setHours(0, 0, 0, 0), m = Math.ceil(s / 60);
+  if (s <= 0) return "now";
+  if (s < 43200) return `in ${m >= 60 ? Math.floor(m / 60) + " h " : ""}${m % 60} min`;
+  const n = Math.round((day(t * 1000) - day(Date.now())) / 864e5);
+  return n < 1 ? "today" : n === 1 ? "tomorrow" : `in ${n} days`;
+}
+function nextHtml(){                                  // our coming race: the start we planned with its stints, else the starts to pick from
+  const n = home.next, p = n && n.plan, now = Date.now() / 1000;
+  if (!n || n.green <= now) return "";
+  const [name, layout] = [(n.track_name || n.track).split(" - ")[0], (n.track_name || "").split(" - ").slice(1).join(" - ")], map = outlineSvg(home.nmap, 470, 230);
+  const open = n.at != null && n.at <= now, num = (v, t) => `<div><b>${v}</b><span>${t}</span></div>`, date = t => esc(dayHm(t).slice(0, -6)), own = home.ntr ? home.ntr.drivers : [];
+  let h = `<section class="hero next" id="nextrace"${map ? "" : ` style="grid-template-columns:1fr"`}><div class="in"><div class="ey">Next race · ${open ? "the session is open" : esc(untilText(n.at || n.green))}</div>
+    <div class="tr">${esc(name)}</div><div class="muted">${esc([layout, lenText(n.minutes) + " h", p && p.car_name, n.week ? `week ${n.week} of ${n.weeks}` : "", n.series].filter(Boolean).join(" · "))}</div>`;
+  if (p) {
+    const T = p.stints.length ? p.finish - n.green : 0;
+    h += `<div class="nums2">${n.at ? num(hm(n.at), `session opens, ${date(n.at)}`) + num(hm(n.green), "green flag") : num(hm(n.green), `green flag, ${date(n.green)}`)}${p.missing ? "" : num(p.laps, "laps") + num(p.stops, p.stops === 1 ? "pit stop" : "pit stops")}</div>
+      ${p.missing ? `<p class="note">The plan isn't finished: ${esc(p.missing.join(" "))}</p>` : `<div class="pbar" role="img" aria-label="${esc(p.stints.map(s => `${s.driver} from ${hm(s.from)}`).join(", "))}">${p.stints.map(s => `<div style="flex:${s.to - s.from} 0 0;background:var(--d${Math.max(0, p.drivers.indexOf(s.driver)) % 4 + 1})" title="${esc(s.driver)}, ${hm(s.from)}–${hm(s.to)}">${s.to - s.from > T / 9 ? `<i>${esc(s.driver)}</i>` : ""}</div>`).join("")}</div>
+      <div class="pbart"><span>${hm(n.green)}</span><span>${hm(p.finish)}</span></div>`}`;
+  } else h += `<div class="races">${n.starts.map(s => `<button class="btn" data-nextrace="${s.at}" title="Make a plan for it">${dayHm(s.at)}</button>`).join("")}</div>
+    <p class="note">Pick your start to make the stint plan. At these times the session opens.</p>`;
+  const laps = own.length ? `Your best here: ${own.slice(0, 4).map(d => `${esc(d.driver)} ${lapTime(d.best)}`).join(" · ")}` : "Nobody in the team has driven here yet.";
+  return h + (p ? `<div class="ac"><button class="btn go" data-nextplan="${esc(p.id)}">Open the plan</button><span class="note" style="margin:0">${laps}</span></div>` : `<p class="note">${laps}</p>`)
+    + `</div>${map ? `<div class="mp">${map}</div>` : ""}</section>`;
+}
 function homeHtml(cars){
   const run = cars.find(x => (x.fresh || {}).state !== "ended"), ss = home.ss || [], x = home.last, tr = home.tr, a = home.co && home.co.analysis;
   let h = `<div id="home"><div class="top"><span class="team">Home</span><span class="right hst">${run ? "" : hubDown ? "" : `<span class="live ended"><i></i>No session running. The Car page starts by itself when an agent sends one.</span>`}</span></div>`;
   if (run) { const m = run.meta || {}, r = run.race || {};
     h += `<a class="golive" href="#team"><span class="t">${(run.fresh || {}).state === "live" ? "Live now" : "Session running, no data"}</span><span>${esc([m.track, m.session_type, m.current_driver ? m.current_driver + " driving" : "", r.pos > 0 ? "P" + r.pos : ""].filter(Boolean).join(" · "))}</span><span class="go2">Open Car →</span></a>`; }
   if (!home.at) return h + `<div class="banner info">Loading…</div></div>`;
+  h += nextHtml();
   if (!ss.length) return h + `<h2>Get started</h2><ol class="steps"><li class="card"><b>Start the agent on each PC</b><p class="note">It runs next to iRacing and sends the car's data here. Everyone needs an agent key: <a href="#account">Team and account</a>.</p></li>
       <li class="card"><b>Invite your teammates</b><p class="note">Make them a link under <a href="#account">Team and account</a>: they choose their own name and password.</p></li>
       <li class="card"><b>Drive a lap</b><p class="note">This page then shows your last session, and Coach where you lose time.</p></li></ol></div>`;
@@ -2079,6 +2113,9 @@ app.addEventListener("click", e => {
     location.hash = "#drivers";
     return;
   }
+  const r = e.target.closest("[data-nextrace]"), p = e.target.closest("[data-nextplan]");
+  if (r) { planWant = +r.dataset.nextrace; planNew = null; location.hash = "#plan"; return; }      // Home's coming race: a plan for this start
+  if (p) { planPick(p.dataset.nextplan); location.hash = "#plan"; return; }
   const o = e.target.closest("[data-open]");
   if (o) openSession(o.dataset.open, o.dataset.label, o.dataset.to || "team");
 });
@@ -3491,7 +3528,7 @@ function bindCoach(root){
 // ---- Stint plan: who drives which laps, when, and the fuel at each stop, made before a race. The hub
 // works it out (planner.py) from what's set here and, for every field left empty, from the team's own laps.
 let plans = null, plan = null, planId = null, planCond = "dry", planNew = null, planSig = "";
-let seasonRead, seasonOpen = false;
+let seasonRead, seasonOpen = false, planWant = null;      // planWant: the start picked on Home
 try { planId = localStorage.getItem("teamdash.plan"); } catch (e) {}
 const hm = w => new Date(w * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
 const p2 = n => String(n).padStart(2, "0");
@@ -3538,6 +3575,12 @@ async function loadPlan(force){
     if (tab !== "plan") return;
     const sig = JSON.stringify([l, p]), a = document.activeElement;
     plans = l;
+    if (planWant != null) {
+      const x = seasonAll().find(y => y.s.at === planWant && !y.s.over);
+      planWant = null;
+      if (x && x.s.plan) { planPick(x.s.plan); return loadPlan(true); }       // a teammate just made it
+      if (x) { plan = p; planStart(x.id); return; }
+    }
     if (planNew ? $id("pnew") && !force : sig === planSig && $id("plan")) return;
     if (force !== true && $id("plan") && a && a.closest("#plan") && /INPUT|SELECT/.test(a.tagName)) return;     // not while someone is typing
     planSig = sig; plan = p;
@@ -3566,7 +3609,11 @@ function greenNote(){                                 // under the new plan's fi
 }
 function planPick(id){ planId = id; planNew = null; planSig = ""; try { localStorage.setItem("teamdash.plan", id); } catch (e) {} }
 async function planSend(method, path, body){          // -> [status, answer], or null (said why)
-  try { const r = await api(path, {method, headers: {"Content-Type": "application/json"}, body: body ? JSON.stringify(body) : undefined}, 10000); return [r.status, await r.json()]; }
+  try {
+    const r = await api(path, {method, headers: {"Content-Type": "application/json"}, body: body ? JSON.stringify(body) : undefined}, 10000);
+    home.at = Math.min(home.at, 1);                                           // Home shows the coming race's plan: get it again
+    return [r.status, await r.json()];
+  }
   catch (e) { if (e.message !== "key") toast("Not saved: can't reach the hub.", "bad"); return null; }
 }
 async function planSave(change, msg, undo){

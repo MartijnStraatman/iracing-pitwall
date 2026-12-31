@@ -439,6 +439,35 @@ class Hub:
                     for at in w["starts"]]})
         return {**out, "series": doc["series"], "season": doc["season"], "green_after": after, "green_races": races}
 
+    def next_race(self, now=None):
+        """Our coming race, for Home: the season's next one, or one we planned ourselves that comes first. In a
+        week we planned it's the start we picked; once that race has started the week is done, also with starts
+        left. None: nothing ahead."""
+        now = time.time() if now is None else now
+        v, plans, found, used = self.season_view(now), self.plans.list(), [], set()
+        green = {p["id"]: p["start"] for p in plans}      # as the plan has it: it can be moved
+        for w in v["weeks"]:
+            ours = [{**s, "green": green[s["plan"]]} for s in w["starts"] if s["plan"] in green]
+            used |= {s["plan"] for s in ours}
+            left = [s for s in ours or w["starts"] if s["green"] > now]
+            if left and not found:
+                found.append({"track": w["track"], "track_name": w["track_name"], "minutes": w["minutes"], "at": left[0]["at"], "green": left[0]["green"],
+                              "week": w["week"], "weeks": len(v["weeks"]), "series": v["series"], "starts": left, "plan": left[0]["plan"]})
+        found += [{"track": p["track"], "track_name": p["track_name"], "minutes": p["minutes"], "at": None, "green": p["start"],
+                   "week": None, "weeks": None, "series": None, "starts": [], "plan": p["id"]}
+                  for p in plans if p["id"] not in used and p["start"] > now]
+        if not found:
+            return None
+        race = min(found, key=lambda r: r["green"])
+        p = self.plan_view(race["plan"]) if race["plan"] else None
+        if p is None:                            # deleted meanwhile
+            return {**race, "plan": None}
+        dry = p["dry"]
+        return {**race, "minutes": p["doc"]["minutes"],
+                "plan": {"id": p["id"], "car_name": p["doc"]["car_name"], "drivers": [d["name"] for d in p["doc"]["drivers"]],
+                         "missing": dry.get("missing"), "laps": dry.get("laps"), "stops": dry.get("stops"), "finish": dry.get("finish"),
+                         "stints": [{k: s[k] for k in ("driver", "from", "to")} for s in dry.get("stints", ())]}}
+
     def _green_after(self, when):
         """(seconds from a start on iRacing's schedule, when the session opens, to the green flag; how many of
         our races it's measured in): whole minutes, the middle one."""
@@ -985,6 +1014,8 @@ def make_handler(teams: Teams):
                                     lambda: view, gz=True)
             if path == "/api/plans":                # Stint plan: every plan, the drivers to pick from, the season's races
                 return self._json(200, {"plans": hub.plans.list(), "names": hub.plan_names(), "season": hub.season_view()})
+            if path == "/api/next-race":            # Home: our coming race and its plan
+                return self._json(200, {"race": hub.next_race()})
             if path.startswith("/api/plans/"):
                 view = self._plan_json(who, path[len("/api/plans/"):])
                 return self._json(200, view) if view else self._send(404, '{"error": "no such plan"}')
