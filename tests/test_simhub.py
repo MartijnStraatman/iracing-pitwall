@@ -16,6 +16,7 @@ from ncalc import Dash, Span                  # noqa: E402
 
 FILE = "RDP-X Fuel and Standings.simhubdash"
 RAW, GAME = "GameRawData.Telemetry.", "GameData."
+ORANGE, YELLOW, RED, WHITE = "#FFF73B00", "#FFF2C230", "#FFFF6257", "#FFFFFFFF"
 
 
 def contents(path):
@@ -51,7 +52,7 @@ class SimHubDash(unittest.TestCase):
         self.dash.frame(readings(1.0, 1, 50.0, **k), field)
         rows = [n for n in range(1, 11) if self.dash.item(f"Car {n}", "Visible")]
         return [(self.dash.item(f"Position {n}"), self.dash.item(f"Gap {n}"),
-                 self.dash.item(f"Row {n}", "BackgroundColor") == "#FFFFB020") for n in rows]
+                 self.dash.item(f"Row {n}", "BackgroundColor") == ORANGE) for n in rows]
 
     def test_the_file_is_what_the_script_builds(self):
         with tempfile.TemporaryDirectory() as d:
@@ -122,6 +123,17 @@ class SimHubDash(unittest.TestCase):
                          [("1", "Leader", False), ("2", "-0.4", True), ("3", "+1L", False)])
         self.assertEqual(self.dash.item("Header position"), "P2 / 3   GT3")
         self.assertEqual(self.shown("Lap 2", "Lap 3"), ["1:40.000", "PIT"])
+
+    def test_orange_is_ours_and_never_a_warning(self):
+        with open(os.path.join(ROOT, "dashboard.html"), encoding="utf-8") as f:
+            self.assertIn(f"--accent:#{ORANGE[3:].lower()};", f.read())             # the dashboard's orange: change both
+        field = [car(n, n, "GT3", 20.5 - 0.03 * n, None if n == 1 else 3.0 * n, us=n == 2, iscarinpitlane=n > 1) for n in (1, 2, 3)]
+        self.assertEqual([us for _, _, us in self.standings(field, cars=3)], [False, True, False])
+        self.assertEqual([self.dash.item(f"Lap {n}", "TextColor") for n in (1, 2, 3)], [WHITE, "#FF120700", YELLOW])   # PIT
+        for fuel, colour in ((11.0, WHITE), (9.0, YELLOW), (4.0, RED)):             # at 2.5 L a lap: 4.4, 3.6 and 1.6 laps
+            self.dash.frame(readings(1.0, 1, fuel))
+            self.assertEqual(self.dash.item("Fuel", "TextColor"), colour)
+        self.assertEqual(self.dash.failed, [])
 
     def test_the_top_three_and_the_cars_around_us(self):
         for ours, rows in ((2, range(1, 11)), (9, [1, 2, 3, *range(6, 13)]), (24, [1, 2, 3, *range(18, 25)])):
