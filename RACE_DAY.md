@@ -31,7 +31,7 @@ Never post the team key anywhere public.
 
 Join a team practice session together, everyone with the agent running.
 
-- [ ] Stint plan: make the race's plan (track, start, length, who can drive when) and agree on it. Look again
+- [ ] Stint plan: make the race's plan (pick its start from the season on top, check the green flag, who can drive when) and agree on it. Look again
       after the practice: by then its lap times and fuel per lap come from your own laps. To have the *Car*
       page show who's next during the race, turn on *Follow in the race*; under it you see who gets a message
       before their stint.

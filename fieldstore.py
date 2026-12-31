@@ -408,11 +408,16 @@ class Catalog:
         for t in sorted(data["tracks"], key=lambda t: not t["legacy"]):
             self._track_names[fold(t["name"])] = t["path"]
 
-    def learn(self, models):
+    def learn(self, models, tracks=()):
         """The sim's names of the car models the agents reported ([{name, path, aka}]): iRacing's
         list lags behind the sim (it says 'BMW M4 GT3' for the sim's 'BMW M4 GT3 EVO', same path,
-        and lacks cars released since). True when a name was new."""
+        and lacks cars released since). The same for tracks ([{name, path}]): Paul Ricard was in the
+        sim before it was on the list. True when a name was new."""
         new = False
+        for t in tracks:
+            if t.get("name") and t.get("path") and fold(t["name"]) not in self._track_names:
+                self._track_names[fold(t["name"])] = t["path"]
+                new = True
         for m in models:
             for name in [m.get("name")] + list(m.get("aka") or []):
                 if name and m.get("path") and fold(name) not in self._car_names:   # iRacing's names win

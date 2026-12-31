@@ -118,6 +118,11 @@ kubectl -n teamdash delete pod -l app=teamdash-hub          # it reads the Secre
 The log then says `Coach page: advice written by claude-opus-5-6, 60 reports a month per team`. With
 a network policy, the hub has to reach `api.anthropic.com` on 443. Set a spend limit in the Console.
 
+**The season's schedule** (nothing to set up). Once a day the hub fetches the schedule iRacing publishes
+as a PDF, for the Stint plan page. The log then says `season schedule: GT Endurance Series …: 12 weeks`.
+With a network policy, the hub has to reach `members-assets.iracing.com` on 443; without it the page
+says so and a race is filled in by hand.
+
 The operator now creates a proxy pod in the `tailscale` namespace, and a device
 **teamdash-hub** appears on the Machines page of the admin console. `kubectl -n teamdash get
 ingress teamdash-tailnet` shows its full name. From your own PC (in your tailnet):

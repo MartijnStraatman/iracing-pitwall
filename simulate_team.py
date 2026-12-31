@@ -418,6 +418,7 @@ def run(fast=True, speed=20.0, data_dir="sim_hub_data", port=8765, key="demo", h
         acc.add_member(1, acc.create_user("demo", "demodemo", admin=True), "owner")
         if not fast:                                               # the account page shows the race's events
             srv.teams.notifier = Notifier(srv.teams, None, Pusher.create(os.path.join(data_dir, "vapid.pem"))).start()
+            srv.teams.season.start()                               # iRacing's schedule on the Stint plan page
         threading.Thread(target=srv.serve_forever, daemon=True).start()
     clients = [HubClient(f"http://127.0.0.1:{port}", key) for _ in agents] if http else None
     dt = 0.1

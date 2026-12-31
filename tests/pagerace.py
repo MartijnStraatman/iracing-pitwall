@@ -1,5 +1,6 @@
 """For test_pages.py: a hub with everything on it (the simulated race, held at a moment and then in real
-time, laps for Compare laps and Coach, a stint plan) and a browser that only reaches that hub."""
+time, laps for Compare laps and Coach, a season's schedule, a stint plan) and a browser that only reaches that hub."""
+import datetime as dt
 import os
 import sys
 import tempfile
@@ -11,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import simulate_team as S                     # noqa: E402
 from hub import Hub, serve                    # noqa: E402
+from schedpdf import schedule_pdf             # noqa: E402
 from test_coach import drive                  # noqa: E402
 
 LIVE_T = 3650.0                               # both our drivers drove, everyone had a stop
@@ -25,6 +27,12 @@ def open_hub(hub):
     acc.set_profile(uid, iracing="Jim")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv, f"http://127.0.0.1:{srv.server_address[1]}"
+
+
+def season_start():
+    """The Saturday two weeks before the next one: a season's first week, so week 3 is the next race."""
+    today = dt.datetime.now(dt.timezone.utc).date()
+    return today + dt.timedelta(days=(4 - today.weekday()) % 7 + 1 - 14)
 
 
 class LiveRace:
@@ -56,6 +64,7 @@ class LiveRace:
         for lap in drive("Jim", True) + drive("Bas", False, seed=2):
             lap.pop("id")
             self.hub.laps.add(lap)
+        self.hub.season.put(schedule_pdf(season_start()))
         return self.hub
 
     def _plan(self):

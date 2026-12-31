@@ -425,6 +425,11 @@ a.btn{text-decoration:none}
 .switch[aria-checked=true] i{background:var(--accent);border-color:var(--accent)}.switch[aria-checked=true] i::after{left:16px;background:#fff}
 h2.sw{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
 .nextup{font-size:20px;margin-bottom:8px}.nextup .sub{font-size:14px}.nextup .dot,#stintcard td .dot{margin-right:7px}
+#season .top2{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;justify-content:space-between;margin-bottom:10px}#season .top2 b{font-size:15px}
+#season .races{display:flex;flex-wrap:wrap;gap:6px}#season .races .btn{padding:5px 9px;font-size:13px;white-space:nowrap}#season .races .btn.on{border-color:var(--accent)}#season .races .btn:disabled{opacity:.45;cursor:default}
+#season{margin-bottom:10px}#season td{white-space:normal}#season summary{cursor:pointer;font-size:13px}#season tr.gone td{color:var(--text-muted)}#season tr.next td{background:var(--surface-2)}
+@media (max-width:560px){#season thead{display:none}#season tr{display:grid;grid-template-columns:28px minmax(0,1fr);padding:7px 0;border-bottom:1px solid var(--grid)}#season tr.next{background:var(--surface-2)}
+  #season tr td{border:0;padding:2px 4px}#season tr td:last-child{grid-column:1/-1}#season .races .btn{padding:4px 6px;font-size:12px}}
 .pfollow{margin-top:14px;padding-top:10px;border-top:1px solid var(--grid)}.pfollow .note{margin:4px 0 0}
 .lit{border-radius:3px}
 #rmap .pulse{fill:none;stroke:var(--good);stroke-width:3;pointer-events:none}
@@ -3486,6 +3491,7 @@ function bindCoach(root){
 // ---- Stint plan: who drives which laps, when, and the fuel at each stop, made before a race. The hub
 // works it out (planner.py) from what's set here and, for every field left empty, from the team's own laps.
 let plans = null, plan = null, planId = null, planCond = "dry", planNew = null, planSig = "";
+let seasonRead, seasonOpen = false;
 try { planId = localStorage.getItem("teamdash.plan"); } catch (e) {}
 const hm = w => new Date(w * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
 const p2 = n => String(n).padStart(2, "0");
@@ -3519,8 +3525,10 @@ async function planIdx(){
 }
 async function loadPlan(force){
   try {
-    await planIdx();
     const l = await (await api("/api/plans")).json();
+    if (fuel && l.season.read_at !== seasonRead) fuel = await (await api("/api/fuel-config")).json();     // a new schedule: its tracks are on the list too
+    seasonRead = l.season.read_at;
+    await planIdx();
     let p = null;
     if (l.plans.length && !planNew) {
       if (!l.plans.some(x => x.id === planId)) planId = l.plans[0].id;
@@ -3535,6 +3543,26 @@ async function loadPlan(force){
     planSig = sig; plan = p;
     renderPlan();
   } catch (e) { offline(e); }
+}
+// iRacing's season schedule, as the hub read it (season.py)
+const seasonAll = () => plans.season.weeks.flatMap((w, i) => w.starts.map((s, j) => ({w, s, id: `${i}-${j}`})));
+const seasonRace = id => seasonAll().find(x => x.id === id) || null;
+const dayHm = t => `${new Date(t * 1000).toLocaleDateString([], {weekday: "short", day: "numeric", month: "short"})} ${hm(t)}`;
+function seasonHtml(){                                // the next race and the whole season: a start opens its plan, or a new one for it
+  const S = plans.season, all = seasonAll(), next = all.find(x => !x.s.over);
+  if (!S.series) return S.error ? `<p class="note">The hub couldn't load iRacing's season schedule (${esc(S.error)}): fill in the race yourself.</p>` : "";
+  const races = w => `<div class="races">${all.filter(x => x.w === w).map(({s, id}) => s.plan
+    ? `<button class="btn on" data-openplan="${esc(s.plan)}" title="Open its plan">✓ ${dayHm(s.at)}</button>`
+    : `<button class="btn" data-race="${id}"${s.over ? " disabled" : ` title="Make a plan for it"`}>${dayHm(s.at)}</button>`).join("")}</div>`;
+  return `<div class="card" id="season"><div class="top2">${next ? `<div><div class="sub">Next race · week ${next.w.week} of ${S.weeks.length}</div><b>${esc(next.w.track_name)}</b> <span class="muted">${lenText(next.w.minutes)} h</span></div>${races(next.w)}`
+      : `<div><b>The season is over</b><div class="sub">The next one shows here once iRacing publishes it.</div></div>`}</div>
+    <details id="seasonall"${seasonOpen ? " open" : ""}><summary>The whole season</summary><table class="pl"><thead><tr><th class="l">Week</th><th class="l">Track</th><th class="l">Races (your time)</th></tr></thead><tbody>
+      ${S.weeks.map(w => `<tr class="${w.starts.every(x => x.over) ? "gone" : next && next.w === w ? "next" : ""}"><td class="l">${w.week}</td><td class="l">${esc(w.track_name)}</td><td class="l">${races(w)}</td></tr>`).join("")}</tbody></table></details>
+    <p class="note">Pick a start to plan it. ${esc(S.series)}, ${esc(S.season)}, from <a href="${esc(S.url)}" target="_blank" rel="noopener">iRacing's schedule</a> (read ${new Date(S.read_at * 1000).toLocaleDateString([], {day: "numeric", month: "short"})}). At these times the session opens; the green flag is later.</p></div>`;
+}
+function greenNote(){                                 // under the new plan's fields: why the green flag isn't at the schedule's time
+  const x = planNew.race && seasonRace(planNew.race), S = plans.season, m = Math.round(S.green_after / 60);
+  return !x ? "" : `iRacing opens the session at ${hm(x.s.at)}. The green flag ${S.green_races ? `came ${m} minutes later in ${S.green_races === 1 ? "your last race" : `your last ${S.green_races} races`}` : `is set ${m} minutes later: an estimate, until the hub has seen a race of yours in this series`}.`;
 }
 function planPick(id){ planId = id; planNew = null; planSig = ""; try { localStorage.setItem("teamdash.plan", id); } catch (e) {} }
 async function planSend(method, path, body){          // -> [status, answer], or null (said why)
@@ -3556,18 +3584,25 @@ async function planSave(change, msg, undo){
   toast("Not saved: the plan keeps changing, try again.", "bad");
   return false;
 }
-function planStart(){                                 // a new plan starts from the last one, else from the latest session
+function planStart(race){                             // a new plan: for a race of the season (its id; else the next one without a plan), the car and drivers from the last one
   const d = plan && plan.doc, t = new Date(); t.setMinutes(0, 0, 0); t.setHours(t.getHours() + 1);
   const I = fuelIdx, us = (fuel.session && fuel.session.models || []).find(m => m.player);
   planNew = {track: d ? d.track : I.now.track, car: d ? d.car : us ? us.key : null, start: t / 1000, minutes: d ? d.minutes : 180,
              drivers: d ? d.drivers.map(x => x.name) : (plans.names || []).slice(0, 2)};
+  const ahead = seasonAll().filter(x => !x.s.over);
+  planRace((typeof race === "string" ? seasonRace(race) : null) || ahead.find(x => !x.s.plan) || ahead[0]);
   renderPlan();
+}
+function planRace(x){                                 // put a race of the season in the new plan
+  planNew.race = x ? x.id : "";
+  if (x) Object.assign(planNew, {track: x.w.track, start: x.s.green, minutes: x.w.minutes});
 }
 const val0 = (v, d) => v == null ? "" : String(+(+v).toFixed(d));
 const auto0 = (x, d) => x && x.v != null ? String(+(+x.v).toFixed(d)) : "–";
 function renderPlan(){
   const list = plans.plans;
   let h = connDiv() + `<div id="plan"><div class="top"><span class="team">Stint plan</span></div>`;
+  if (!planNew) h += seasonHtml();
   if (planNew) h += planNewHtml(list.length);
   else if (!plan) h += `<div class="card"><b>No plan yet</b><p class="note">Fill in the race and who can drive when. You get the stints, the driver swaps and the fuel for every stop, from your own laps at that track.</p>
     <p><button class="primary" id="pstart">Make a plan</button></p></div>`;
@@ -3576,11 +3611,14 @@ function renderPlan(){
   bindPlan($id("plan"));
 }
 function planNewHtml(back){
-  const n = planNew;
-  return `<div class="card" id="pnew"><b>New plan</b><div class="pfields" style="margin-top:10px">
+  const n = planNew, weeks = plans.season.weeks.filter(w => w.starts.some(s => !s.over)), all = seasonAll();
+  return `<div class="card" id="pnew"><b>New plan</b>${weeks.length ? `<div class="pfields" style="margin-top:10px"><label class="w">Race<select id="plrace">
+      ${weeks.map(w => `<optgroup label="Week ${w.week} · ${esc(w.track_name)}">${all.filter(x => x.w === w && !x.s.over).map(x => `<option value="${x.id}"${x.id === n.race ? " selected" : ""}>${dayHm(x.s.at)} · ${esc(w.track_name)}</option>`).join("")}</optgroup>`).join("")}
+      <option value=""${n.race ? "" : " selected"}>Another race: fill it in below</option></select></label></div>` : ""}<div class="pfields" style="margin-top:10px">
       <label class="w">Track<div id="pltrack"></div></label><label class="w">Car<div id="plcar"></div></label>
       <label>Green flag (your time)<input class="txt" type="datetime-local" id="plstart" value="${dtLocal(n.start)}"></label>
       <label>Race length (h:mm)<input class="num" id="pllen" value="${lenText(n.minutes)}"></label></div>
+    <p class="note" id="plgreen">${greenNote()}</p>
     <p class="note" style="margin-top:12px">Drivers</p><div class="chips" id="pldrv">${[...new Set([...n.drivers, ...plans.names])].slice(0, 12).map(x =>
       `<label class="chip"><input type="checkbox" value="${esc(x)}"${n.drivers.includes(x) ? " checked" : ""}>${esc(x)}</label>`).join("") || `<span class="note">You add them in the plan.</span>`}</div>
     <p class="note bad" id="plhint"></p><p><button class="primary" id="plmake">Make the plan</button>${back ? ` <button class="btn" id="plcancel">Cancel</button>` : ""}</p></div>`;
@@ -3642,11 +3680,23 @@ function planFrom(n){                                 // where a driver's two nu
 function bindPlan(root){
   const on = (id, ev, fn) => { const el = $id(id); if (el) el[ev] = fn; };
   on("pstart", "onclick", planStart); on("plnew", "onclick", planStart);
+  on("seasonall", "ontoggle", e => { seasonOpen = e.target.open; });
+  root.querySelectorAll("[data-race]").forEach(x => x.onclick = () => { planStart(x.dataset.race); scrollTo(0, 0); });
+  root.querySelectorAll("[data-openplan]").forEach(x => x.onclick = () => { planPick(x.dataset.openplan); loadPlan(true); });
+  on("plrace", "onchange", e => {
+    planNew.drivers = [...root.querySelectorAll("#pldrv input:checked")].map(x => x.value);
+    planRace(seasonRace(e.target.value));
+    renderPlan();
+  });
   on("plcancel", "onclick", () => { planNew = null; planSig = ""; loadPlan(true); });
   on("plsel", "onchange", e => { planPick(e.target.value); loadPlan(true); });
   if ($id("pltrack")) {
     fuelPick.track = planNew.track;
-    const T = combo($id("pltrack"), {id: "plt", placeholder: "search a track, e.g. spa", noun: "track", value: planNew.track, items: trackItems, onPick: k => { planNew.track = fuelPick.track = k; C.refresh(); }});
+    const T = combo($id("pltrack"), {id: "plt", placeholder: "search a track, e.g. spa", noun: "track", value: planNew.track, items: trackItems, onPick: k => {
+      planNew.track = fuelPick.track = k; C.refresh();
+      const x = planNew.race && seasonRace(planNew.race);
+      if (x && x.w.track !== k) { planNew.race = $id("plrace").value = ""; $id("plgreen").textContent = ""; }      // not that race any more
+    }});
     const C = combo($id("plcar"), {id: "plc", placeholder: "search a car, e.g. 296 gt3", noun: "car", value: planNew.car, items: carItems, onPick: k => { planNew.car = k; }});
   }
   on("plmake", "onclick", async () => {
