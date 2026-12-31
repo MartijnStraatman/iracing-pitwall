@@ -16,12 +16,14 @@ telemetry files to compare drivers (hub_data/laps/). Only the standard library i
 from __future__ import annotations
 
 import argparse
+import datetime
 import gzip
 import hashlib
 import json
 import os
 import re
 import secrets
+import statistics
 import sys
 import threading
 import time
@@ -31,11 +33,12 @@ from urllib.parse import parse_qs, urlparse
 
 import coach
 import planner
+import season
 from accounts import Accounts, Throttled
 from advisor import MONTHLY, Claude, Reports, basis, facts
 from board import TrackMaps, art_folders
 from fieldreport import report_data
-from fieldstore import Catalog, FieldStore, FuelConfig
+from fieldstore import Catalog, FieldStore, FuelConfig, fold
 from laps import IbtFiles, LapStore, compare as compare_laps
 from notify import CHANNELS, EVENTS, Mailer, Notifier, Pusher, check_subscription
 from olap import MAX_FILE as MAX_GHOST, GhostStore
@@ -87,12 +90,14 @@ class Hub:
         self._load()
         self.field = FieldStore(data_dir)
         self.catalog = Catalog(os.path.join(HERE, "iracing_catalog.json"))
-        self.catalog.learn(self.field.known()["models"])     # before the fuel data's names become keys
+        known = self.field.known()
+        self.catalog.learn(known["models"], self._tracks_seen(known))     # before the fuel data's names become keys
         self.fuel = FuelConfig(data_dir, self.catalog)
         self.maps = TrackMaps(data_dir)
         self.laps = LapStore(data_dir)
         self.ibt = IbtFiles(data_dir)      # the .ibt files the agents put in the team's bucket
         self.plans = planner.PlanStore(data_dir)   # stint plans made before a race (planner.py)
+        self.season = season.SeasonStore(data_dir)      # iRacing's schedule of our series, to plan from (season.py)
         self.reports = Reports(data_dir)   # what Claude wrote for the Coach page (advisor.py)
         self.coached = {}                  # the Coach page's latest analyses (coach_view)
         self.agent_version = agent_version()
@@ -199,8 +204,8 @@ class Hub:
 
     def sessions(self, now=None):
         """The Sessions tab: every session on the hub, newest first, but the ones that ended without
-        a lap: what, where and when, laps, stops, drivers, best lap, and the key of its opponents'
-        session (Field and Report) if the agents predicted one."""
+        a lap: what, where and when, laps, stops, drivers, best lap, a race's result, and the key of
+        its opponents' session (Field and Report) if the agents predicted one."""
         now = time.time() if now is None else now
         with self.lock:
             out, recent = [], self._shown(now)
@@ -219,7 +224,7 @@ class Hub:
                             "car": m.get("car_name"), "team": m.get("team"), "num": m.get("car_number"),
                             "when": c.race_wall or c.updated, "state": f["state"], "recent": c in recent,
                             "laps": len(laps), "stops": len(c.stops), "drivers": drivers, "best": TeamCar._best(laps),
-                            "field": fs.key if fs else None})
+                            "result": c.result(now), "field": fs.key if fs else None})
         return {"server_time": now, "sessions": out}
 
     # ---- the Race tab and the Drivers tab ------------------------------------
@@ -325,6 +330,9 @@ class Hub:
             known = self._learn()
             for m in known["models"]:
                 m["key"] = self.catalog.car_key(m.get("path") or m["name"])
+            names = {fold(t["name"]) for t in known["tracks"]}       # the season's tracks can be newer than iRacing's list
+            known["tracks"] += [{"name": w["track"], "path": season.PATHS.get(w["track"])} for w in (self.season.doc or {}).get("weeks", ())
+                                if fold(w["track"]) not in names]
             for t in known["tracks"]:
                 t["key"] = self._track_key(t["name"], t.get("path"))
             return {"version": self.fuel.version, "doc": self.fuel.doc, "resolved_version": resolved,
@@ -334,11 +342,15 @@ class Hub:
         """The key a session's track has (or gets) in the fuel data."""
         return self.fuel.track_entry(name, path) or path or (self.catalog.track_key(name) if name else None)
 
+    def _tracks_seen(self, known):
+        """The tracks the agents reported, by the sim's names: the predictor's sessions and our car's."""
+        return known["tracks"] + [{"name": c.meta.get("track"), "path": c.meta.get("track_path")} for c in self.cars.values()]
+
     def _learn(self):
-        """Teach the catalog the sim's car names the agents reported (with the lock held); fuel data
-        saved under such a name before an agent reported it moves to the car's path."""
+        """Teach the catalog the sim's car and track names the agents reported (with the lock held); fuel
+        data saved under such a name before an agent reported it moves to the path."""
         known = self.field.known()
-        if self.catalog.learn(known["models"]) and self.fuel.canonical(self.fuel.doc) != self.fuel.doc:
+        if self.catalog.learn(known["models"], self._tracks_seen(known)) and self.fuel.canonical(self.fuel.doc) != self.fuel.doc:
             self.fuel.set(self.fuel.doc)
         return known
 
@@ -407,6 +419,69 @@ class Hub:
         return out
 
     # ---- stint plans --------------------------------------------------------
+    def season_view(self, now=None):
+        """The season's races for the Stint plan page: each track's key, when the flag should be green
+        (`green`), is that over, and the plan made for it. `error`: why there's no schedule."""
+        now, s = time.time() if now is None else now, self.season
+        out = {"url": season.URL, "read_at": s.read_at or None, "error": s.error, "series": None, "weeks": []}
+        doc = s.doc                        # one and the same, also when a new one comes in meanwhile
+        if doc is None:
+            return out
+        with self.lock:
+            self._learn()
+            after, races = self._green_after(doc["when"])
+            plans = [(self._track_key(p["track"]), p["start"], p["id"]) for p in self.plans.list()]
+            for w in doc["weeks"]:
+                key = self._track_key(w["track"], season.PATHS.get(w["track"]))
+                out["weeks"].append({"week": w["week"], "track": key, "track_name": w["track"], "minutes": w["minutes"], "starts": [
+                    {"at": at, "green": at + after, "over": at + after <= now,
+                     "plan": next((pid for track, start, pid in plans if track == key and 0 <= start - at <= 2 * season.GREEN_MAX_S), None)}
+                    for at in w["starts"]]})
+        return {**out, "series": doc["series"], "season": doc["season"], "green_after": after, "green_races": races}
+
+    def next_race(self, now=None):
+        """Our coming race, for Home: the first one we made a plan for, from the season or our own. Without any the
+        season's next one, to pick a start from; a week whose race we planned and started is done, also with
+        starts left. None: nothing ahead."""
+        now = time.time() if now is None else now
+        v, plans, found, used = self.season_view(now), self.plans.list(), [], set()
+        green = {p["id"]: p["start"] for p in plans}      # as the plan has it: it can be moved
+        for w in v["weeks"]:
+            ours = [{**s, "green": green[s["plan"]]} for s in w["starts"] if s["plan"] in green]
+            used |= {s["plan"] for s in ours}
+            left = [s for s in ours or w["starts"] if s["green"] > now]
+            if left:
+                found.append({"track": w["track"], "track_name": w["track_name"], "minutes": w["minutes"], "at": left[0]["at"], "green": left[0]["green"],
+                              "week": w["week"], "weeks": len(v["weeks"]), "series": v["series"], "starts": left, "plan": left[0]["plan"]})
+        found += [{"track": p["track"], "track_name": p["track_name"], "minutes": p["minutes"], "at": None, "green": p["start"],
+                   "week": None, "weeks": None, "series": None, "starts": [], "plan": p["id"]}
+                  for p in plans if p["id"] not in used and p["start"] > now]
+        if not found:
+            return None
+        race = min(found, key=lambda r: (r["plan"] is None, r["green"]))
+        p = self.plan_view(race["plan"]) if race["plan"] else None
+        if p is None:                            # deleted meanwhile
+            return {**race, "plan": None}
+        dry = p["dry"]
+        return {**race, "minutes": p["doc"]["minutes"],
+                "plan": {"id": p["id"], "car_name": p["doc"]["car_name"], "drivers": [d["name"] for d in p["doc"]["drivers"]],
+                         "missing": dry.get("missing"), "laps": dry.get("laps"), "stops": dry.get("stops"), "finish": dry.get("finish"),
+                         "stints": [{k: s[k] for k in ("driver", "from", "to")} for s in dry.get("stints", ())]}}
+
+    def _green_after(self, when):
+        """(seconds from a start on iRacing's schedule, when the session opens, to the green flag; how many of
+        our races it's measured in): whole minutes, the middle one."""
+        seen = []
+        for c in self.cars.values():
+            r = c.race or {}
+            if (r.get("green_t") is None or not c.laps or min(c.laps) > 2          # an agent that joined later saw no start
+                    or not str(c.meta.get("session_type") or "").lower().startswith("race")):
+                continue
+            green = c.race_wall - (c.race_t - r["green_t"])
+            day = datetime.datetime.fromtimestamp(green, datetime.timezone.utc).date()
+            seen += [green - at for at in season.starts(when, day) if 0 < green - at < season.GREEN_MAX_S]
+        return (round(statistics.median(seen) / 60) * 60.0, len(seen)) if seen else (season.GREEN_S, 0)
+
     def plan_names(self):
         """Every driver the hub has seen in the team's car, most laps first: to pick from in a plan."""
         n = {}
@@ -432,8 +507,10 @@ class Hub:
         return {**p, "numbers": nums, "race": live, **{c: planner.schedule(doc, nums, c) for c in planner.CONDITIONS}}
 
     def _plan_same(self, doc, m):
-        """Is a session (its meta) at the plan's track, in its car."""
-        return (self._track_key(m.get("track"), m.get("track_path")) == doc["track"]
+        """Is a session (its meta) at the plan's track, in its car. A track iRacing's list lacks is only a
+        name in a plan made before anyone drove there."""
+        return ((self._track_key(m.get("track"), m.get("track_path")) == self._track_key(doc["track"])
+                 or fold(m.get("track") or "") == fold(doc["track"]))
                 and self.fuel.catalog.car_key(m.get("car_path") or m.get("car_name") or "") == doc["car"])
 
     def _plan_numbers(self, pid, version, doc, without=None):
@@ -446,7 +523,7 @@ class Hub:
             return kept[1]
         nums = planner.numbers(cars, lambda m: self._plan_same(doc, m))
         model = self.fuel.doc["models"].get(doc["car"]) or {}
-        nums = planner.fill_in(doc, nums, parse_fpl((self.fuel.doc["tracks"].get(doc["track"]) or {}).get(doc["car"])),
+        nums = planner.fill_in(doc, nums, parse_fpl((self.fuel.doc["tracks"].get(self._track_key(doc["track"])) or {}).get(doc["car"])),
                                parse_fpl(model.get("usable_l") or model.get("tank_l")),
                                self.fuel.doc["defaults"].get("formation_fuel_laps"), self.settings.get("pit_loss_s", 55.0))
         if without is not None and any(x["dry"][k]["v"] is None for x in nums["drivers"].values() for k in ("lap", "fpl")):
@@ -594,6 +671,7 @@ class Teams:
         new = self.accounts.team(1) is None
         self.accounts.ensure_first_team(key)
         self.hubs = {1: first} if first is not None else {}
+        self.season = first.season if first is not None else season.SeasonStore(data_dir)      # every team's (main starts it)
         self.lock = threading.Lock()
         self.notifier = None                # notify.Notifier, once started (main)
         self.bucket = None                  # s3.Bucket for the agents' .ibt files (main: from the environment)
@@ -618,11 +696,13 @@ class Teams:
                     return None
                 folder = os.path.join(self.data_dir, t["dir"]) if t["dir"] else self.data_dir
                 h = self.hubs[tid] = Hub(None, folder, self.settings)
+                h.season = self.season
             return h
 
     def close(self):
         if self.notifier:
             self.notifier.stop()
+        self.season.stop()
         with self.lock:
             for h in self.hubs.values():
                 h.close()
@@ -932,8 +1012,10 @@ def make_handler(teams: Teams):
                 view, _ = self._coach(who, q)
                 return self._cached(f'"coach-{hashlib.sha1(json.dumps(view, sort_keys=True).encode()).hexdigest()[:16]}"',
                                     lambda: view, gz=True)
-            if path == "/api/plans":                # Stint plan: every plan, and the drivers to pick from
-                return self._json(200, {"plans": hub.plans.list(), "names": hub.plan_names()})
+            if path == "/api/plans":                # Stint plan: every plan, the drivers to pick from, the season's races
+                return self._json(200, {"plans": hub.plans.list(), "names": hub.plan_names(), "season": hub.season_view()})
+            if path == "/api/next-race":            # Home: our coming race and its plan
+                return self._json(200, {"race": hub.next_race()})
             if path.startswith("/api/plans/"):
                 view = self._plan_json(who, path[len("/api/plans/"):])
                 return self._json(200, view) if view else self._send(404, '{"error": "no such plan"}')
@@ -1333,6 +1415,7 @@ def main():
     teams.hub(1)                                 # load team 1 now
     mailer, pusher = Mailer.from_env(), Pusher.create(os.path.join(args.data, "vapid.pem"))
     teams.notifier = Notifier(teams, mailer, pusher).start()
+    teams.season.start()                         # iRacing's schedule for the Stint plan page, once a day
     teams.bucket = Bucket.from_env()
     teams.claude = Claude.from_env()
     teams.ai_monthly = int(os.environ.get("TEAMDASH_AI_MONTHLY") or MONTHLY)

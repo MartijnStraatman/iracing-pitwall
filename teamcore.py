@@ -830,6 +830,22 @@ class TeamCar:
         return {"state": fresh, "ended_by": by, "age": round(age, 1), "since": round(last, 1),
                 "fuel_fresh": self.priv is not None and now_wall - self.priv_wall < STALE_PRIV_S}
 
+    def result(self, now_wall):
+        """Where we ended a race that's over: our last position, overall and in class, of how many
+        cars; `flag`: the agents saw the flag, else it's only the last one known. None for another
+        session, one that still runs, or without a position."""
+        r, f = self.race or {}, self.freshness(now_wall)
+        if (not str(self.meta.get("session_type") or "").lower().startswith("race") or f["state"] != "ended"
+                or not (r.get("pos") or 0) > 0):
+            return None
+        cars = self.board.lineup
+        ours = (cars.get(int(self.key.split("_")[2])) or {}).get("class")
+        same = sum(1 for c in cars.values() if c.get("class") == ours) if ours else None
+        cpos = r.get("class_pos") if (r.get("class_pos") or 0) > 0 else None
+        return {"pos": r["pos"], "cars": len(cars) if len(cars) >= r["pos"] else None,
+                "cpos": cpos, "class_cars": same if same and cpos and same >= cpos else None,
+                "flag": f["ended_by"] == "flag"}
+
     # ------------------------------------------------------------------ view
     def view(self, now_wall):
         st = self.stats()

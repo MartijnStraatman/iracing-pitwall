@@ -19,8 +19,9 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import simulate_team                                   # noqa: E402
-from pagerace import Browser, LiveRace, open_hub       # noqa: E402
+from pagerace import Browser, LiveRace, open_hub, season_start       # noqa: E402
 from hub import Hub                                    # noqa: E402
+from schedpdf import schedule_pdf                      # noqa: E402
 
 MENU = ["Home", "Car", "Trackmap", "Rival stops", "Stint plan", "Coach", "Compare laps", "Driver stats", "Sessions",
         "Fuel data", "demo"]
@@ -39,7 +40,7 @@ PARTS = {
     "report": ["Now", "How accurate", "Fuel stops: mean error", "Bias", "Exact lap", "Within ±1 lap", "Final stops in the window",
                "Accuracy per type of stop", "Per-car fuel learning", "Fuel stops: accuracy vs. how far ahead", "Per car",
                "Every stop", "Fuel model check on our car", "Prediction history per car"],
-    "plan": ["Dry", "Wet", "New plan", "Delete", "Green flag", "Race length", "Follow in the race", "Laps", "Stops", "One stop fewer",
+    "plan": ["The whole season", "Dry", "Wet", "New plan", "Delete", "Green flag", "Race length", "Follow in the race", "Laps", "Stops", "One stop fewer",
              "Stints", "Drivers in the dry", "Add", "Race numbers and limits", "Tank", "Stop with a full tank", "Formation lap",
              "Left at a stop", "Spare at the finish", "Most stints in a row", "Fewest laps per driver"],
     "coach": ["Track", "Driver", "Compare with", "Where the time goes", "Your best lap", "Your best corners in one lap", "Their best lap",
@@ -54,13 +55,13 @@ PARTS = {
 }
 # words anywhere on the page: the lines above, beside and under all that
 WORDS = {
-    "home": ["Live now", "driving", "Open Car", "All sessions"],
+    "home": ["Live now", "driving", "Open Car", "next in the season · ", "Circuit Paul Ricard", "week 3 of 6", "Pick your start", "All sessions"],
     "team": ["time left", "lap 3", "pos P", "live", "window L", "pit menu", "driving now", "this stint", "since lap", "incidents (team)",
              "limit 17x", "watching", "race avg", "Next: Jim after lap", "stop now", "box at lap", "our plan"],
     "race": ["time left", "leader on lap", "us after a stop now", "leader", "behind us", "in the pit lane", "start/finish"],
     "field": ["time left", "leader finishes after lap", "fill rate", "No fuel data for", "download the events"],
     "report": ["predictions", "predicted stop lap", "actual stop"],
-    "plan": ["no message for", "now"],
+    "plan": ["next in the season · week 3 of 6", "Pick a start to plan it", "iRacing's schedule", "no message for", "now"],
     "coach": ["Work on this first", "Corner 1: ", "Grades", "Habits", "It costs", "Get to full throttle", "Brake 12 m later", "Speed (km/h)", "Throttle (%)", "Brake (%)"],
     "compare": ["Alt+L", "drop them on this page", "is 0.682 s faster than", "loses most"],
 }
@@ -78,7 +79,7 @@ TABLES = {
     "report": [["Stop type", "Stops", "Predictions", "Mean abs error", "Bias", "Exact lap", "Within ±1", "In window"],
                ["Car", "Fuel/lap", "Usable tank", "Stops", "Scored (fuel)", "MAE", "Bias", "Worst"],
                ["Race time", "Car", "Lap", "Stationary", "Pit lane", "Fuel left (est.)", "Added (est.)"]],
-    "plan": [["Stint", "Time", "Driver", "Laps", "Fuel at the stop"], ["Driver", "Lap time", "Fuel per lap", "Here from", "Until"]],
+    "plan": [["Week", "Track", "Races (your time)"], ["Stint", "Time", "Driver", "Laps", "Fuel at the stop"], ["Driver", "Lap time", "Fuel per lap", "Here from", "Until"]],
     "coach": [["Corner", "Time (s)", "Way in", "Way out", "Slowest", "Brake from", "Hardest brake", "Full throttle from"]],
     "compare": [["Corner", "Time (s)", "Brake point", "Speed at braking", "Peak brake", "Apex speed", "Full throttle", "Exit speed",
                  "Top speed after"], ["Track", "Driver", "Lap", "Time", "Session"]],
@@ -276,6 +277,13 @@ class Page2WhenItStops(Pages):
         page.wait_for_selector(".hero")
         for button in ("Open the race", "Rival stops", "Compare drivers"):
             self.assertEqual(page.locator(f".hero .btn:has-text('{button}')").count(), 1, button)
+        car, = race.hub.cars.values()                                  # the result, first
+        self.assertEqual(" ".join(page.inner_text(".hero:not(.next) .nums2 > div").split()), f"P{car.race['pos']} of {len(car.board.lineup)} finished")
+        num = "(r) => resultNum(r, (v, t) => v.replace(/<[^>]*>/g, '') + ', ' + t)"
+        for r, text in (({"pos": 7, "cars": 40, "cpos": 3, "class_cars": 25, "flag": True}, "P3 of 25, finished in class, P7 overall"),
+                        ({"pos": 1, "cars": 40, "cpos": 1, "class_cars": 25, "flag": True}, "P1 of 25, finished in class, P1 overall"),
+                        ({"pos": 4, "cars": None, "cpos": 4, "class_cars": None, "flag": False}, "P4, last known position"), (None, "")):
+            self.assertEqual(page.evaluate(num, r), text)
         page.click(".hero .btn:has-text('Open the race')")
         page.wait_for_selector("#strip .st.review")
         page.click("#backnow")
@@ -283,6 +291,114 @@ class Page2WhenItStops(Pages):
 
 
 class Page3NewTeam(Pages):
+    def test_a_plan_for_the_next_race_of_the_season(self):
+        """iRacing's schedule: a race picked from it fills in the plan. The page is open before the hub has it."""
+        with tempfile.TemporaryDirectory() as d:
+            hub = Hub("k", d)
+            srv, url = open_hub(hub)
+            try:
+                page = browser.page(url)
+                self.addCleanup(page.context.close)
+                page.goto(f"{url}/#plan")
+                page.wait_for_selector("#pstart")
+                self.assertEqual(page.locator("#season").count(), 0)
+                hub.season.put(schedule_pdf(season_start()))
+                page.wait_for_selector("#season", timeout=15000)       # by itself, within 10 s
+                self.assertIn("Circuit Paul Ricard", page.inner_text("#season .top2"))
+                page.click("#season summary")
+                for width in (360, 768, 1440):
+                    page.set_viewport_size({"width": width, "height": 900})
+                    self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0, f"the season scrolls sideways at {width}")
+                    self.assertEqual(page.locator("#seasonall .btn:visible").count(), 18)
+                starts = page.locator("#season .top2 [data-race]")
+                self.assertEqual(starts.count(), 3)
+                starts.nth(1).click()
+                race = hub.season_view()["weeks"][2]
+                self.assertEqual(page.evaluate("new Date($id('plstart').value) / 1000"), race["starts"][1]["green"])
+                self.assertEqual((page.input_value("#plt"), page.input_value("#pllen")), ("Circuit Paul Ricard - Grand Prix", "3:00"))
+                page.select_option("#plrace", "3-0")                   # another week, and back
+                self.assertEqual(page.input_value("#plt"), "Circuit des 24 Heures du Mans - 24 Heures du Man")      # as iRacing's list has it
+                page.select_option("#plrace", "2-1")
+                page.click("#plc")
+                page.fill("#plc", "296 gt3")
+                page.keyboard.press("Enter")
+                page.click("#plmake")
+                page.wait_for_selector("#season .top2 [data-openplan]")
+                plan, = hub.plans.list()
+                self.assertEqual((plan["track"], plan["start"], plan["minutes"]), (race["track"], race["starts"][1]["green"], 180))
+                self.assertEqual(page.locator("#season .top2 [data-race]").count(), 2)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_home_shows_our_coming_race(self):
+        """The season's next race on Home, also before anyone drove: a start picked there makes the plan, and then Home has it."""
+        with tempfile.TemporaryDirectory() as d:
+            hub = Hub("k", d)
+            hub.season.put(schedule_pdf(season_start()))
+            race = hub.season_view()["weeks"][2]
+            old = {"track": "monza full", "car": "ferrari296gt3", "start": 1.7e9, "minutes": 180,
+                   "drivers": [{"name": n, "dry": {"lap": 115.0, "fpl": 3.4}} for n in ("Jim", "Bas")]}
+            hub.plans.put(old)
+            srv, url = open_hub(hub)
+            try:
+                page = self.open(url, "home")
+                page.wait_for_selector("#nextrace")
+                self.assertEqual(page.locator(".steps").count(), 1)
+                self.assertIn("next in the season · ", page.inner_text("#nextrace").casefold())
+                self.assertIn("Nobody in the team has driven here yet", page.inner_text("#nextrace"))
+                self.assertEqual(page.locator("#nextrace [data-nextrace]").count(), 3)
+                page.locator("#nextrace [data-nextrace]").nth(1).click()
+                page.wait_for_selector("#pnew")
+                self.assertEqual((page.evaluate("new Date($id('plstart').value) / 1000"), page.input_value("#plt")), (race["starts"][1]["green"], "Circuit Paul Ricard - Grand Prix"))
+                page.click("#plmake")                                  # the car and the drivers come from the last plan
+                page.wait_for_selector("#season .top2 [data-openplan]")
+                self.go(page, "home")
+                page.wait_for_selector("#nextrace [data-nextplan]")
+                self.assertIn("The plan isn't finished: Jim: enter a lap time", page.inner_text("#nextrace"))
+                new = hub.plans.list()[0]
+                self.assertEqual(new["start"], race["starts"][1]["green"])
+                p = hub.plans.get(new["id"])
+                hub.plans.put({**p["doc"], "drivers": old["drivers"]}, new["id"], p["version"])
+                page.reload()
+                page.wait_for_selector("#nextrace .pbar")
+                text = page.inner_text("#nextrace")
+                plan = hub.plan_view(new["id"])["dry"]
+                for part in ("Jim", "Bas", f"{plan['laps']}\nlaps", f"{plan['stops']}\npit stop", "green flag", "session opens, "):
+                    self.assertIn(part, text)
+                for width in (360, 768, 1440):
+                    page.set_viewport_size({"width": width, "height": 900})
+                    self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0, f"scrolls sideways at {width}")
+                page.click("#nextrace [data-nextplan]")
+                page.wait_for_selector("#season")
+                self.assertIn("Paul Ricard", page.inner_text("#plan .ptop + .card"))
+                p, later = hub.plans.get(new["id"]), hub.season_view()["weeks"][3]
+                hub.plans.put({**p["doc"], "track": later["track"], "track_name": later["track_name"], "start": later["starts"][0]["green"]}, new["id"], p["version"])
+                page.reload()                                          # planned a week later instead: that's our next race, on both pages
+                page.wait_for_selector("#season")
+                self.assertRegex(page.inner_text("#season .top2").casefold(), "next race · week 4 of 6\\s+circuit des 24 heures")
+                self.go(page, "home")
+                page.wait_for_selector("#nextrace")
+                self.assertRegex(page.inner_text("#nextrace").casefold(), "next race · in [^\\n]+\\s+circuit des 24 heures")
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+    def test_without_the_schedule_a_plan_is_filled_in_by_hand(self):
+        with tempfile.TemporaryDirectory() as d:
+            hub = Hub("k", d)
+            hub.season.error = "iRacing answered 403"
+            srv, url = open_hub(hub)
+            try:
+                page = self.open(url, "plan")
+                page.wait_for_selector("text=couldn't load iRacing's season schedule (iRacing answered 403)")
+                page.click("#pstart")
+                page.wait_for_selector("#pnew")
+                self.assertEqual(page.locator("#plrace").count(), 0)
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
     def test_an_empty_hub_says_how_to_start(self):
         with tempfile.TemporaryDirectory() as d:
             srv, url = open_hub(Hub("k", d))

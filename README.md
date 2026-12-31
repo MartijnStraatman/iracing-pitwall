@@ -21,10 +21,10 @@ PC takes over by itself, and everyone keeps seeing the same picture.
 These come from the simulated race (`uv run simulate_team.py --live --track vir`), about an hour before
 the end. Jim and Bas share the Ferrari, and four other cars make their own stops.
 
-**Home**, when nothing is running: the last session, what to work on, the drivers' times at that track
-and the sessions before it. When a session starts, the page goes over to the car by itself.
+**Home**, when nothing is running: the coming race and who drives when, the last session, what to work on,
+the drivers' times at that track and the sessions before it. When a session starts, the page goes over to the car by itself.
 
-![Home: the last session at VIR with the track's outline, the corner to work on, the drivers' best laps and recent sessions, with the menu on the left](docs/screenshots/home.png)
+![Home: the next race at Paul Ricard with its start, laps, stops and stints, the last session at VIR with the track's outline, the corner to work on, the drivers' best laps and recent sessions, with the menu on the left](docs/screenshots/home.png)
 
 **Car**: who's driving, the fuel, when to box (red: this lap) and how much to add, how much fuel
 to save to drop a stop, where we'd come out of a stop, the team's incidents against the race's limit, the rivals' next stops, fuel per
@@ -50,10 +50,10 @@ been so far.
 
 ![Rival stops, How accurate: mean error, bias and accuracy per type of stop](docs/screenshots/report.png)
 
-**Stint plan**, before the race: who drives when, how many laps, and the fuel at each stop, from the
-drivers' own laps at the track. In this example Bas can only be there from 20:00.
+**Stint plan**, before the race: pick the next race from the season, and see who drives when, how many
+laps, and the fuel at each stop, from the drivers' own laps at the track. In this example Bas can only be there from 21:00.
 
-![Stint plan: a four-hour race at VIR with the laps, the stops, the fuel that would save one, and each stint's time, driver, laps and fuel](docs/screenshots/plan.png)
+![Stint plan: the season's next race at Paul Ricard with its three starts, and the plan for the one picked: the laps, the stops, and each stint's time, driver, laps and fuel](docs/screenshots/plan.png)
 
 **Driver stats**: each driver's laps, time driven and incidents, with the best and average lap per track.
 
@@ -208,8 +208,10 @@ in the address (`#field`, `#report`), so a second screen can stay on the field.
 
 ## What you see
 
-- **Home** (when nothing is running, or from the menu): the last session, what to work on, the
-  drivers' times at that track, recent sessions. *Car* shows the same until a session starts.
+- **Home** (when nothing is running, or from the menu): the next race, the last session (a race with where
+  you finished), what to work on, the drivers' times at that track, recent sessions. *Car* shows the same until a session starts. The next race is the
+  first one you made a stint plan for: when the session opens and the green flag comes, the laps, the stops and who
+  drives when. Without a plan it's *Next in the season* (see *Stint plan*) with its starts: pick yours to make the plan.
 - **Header**: time left, lap / estimated finish lap, position (and class position), live dot.
 - **Driver row**: who's driving now, this stint (laps, time), team incidents (with the race's
   limits: how many to the next penalty or the limit, yellow when one contact would reach it; and
@@ -301,7 +303,9 @@ picture (one that saw the green flag); when that PC goes quiet, it switches to a
   the room, beside a compact leaderboard; *Smaller map* (under the map) gives the board its
   full width back, and the browser remembers it. In a race a dashed *pit* ghost on the map and
   a row *us after a stop now* in the board show where we'd be had we stopped this moment.
-- **Stint plan**: the race worked out beforehand. Fill in the track, the car, the start and the length, and
+- **Stint plan**: the race worked out beforehand. On top is your next race in the GT Endurance Series (the one you planned, else the season's next), with the whole
+  season under it: pick a start and the track, the time and the length are filled in. It comes from iRacing's own
+  schedule, which the hub fetches once a day. For any other race: fill in the track, the car, the start and the length, and
   tick the drivers. The hub takes each driver's average lap and fuel per lap at that track from the
   sessions it has (without any: the team's average, else the fuel data), the tank from the fuel data and
   what a stop costs from your own races. It then makes as few stops as the fuel allows, shares the driving
@@ -510,6 +514,7 @@ on the code with Claude Code.
 | `fieldreport.py` | on the hub: the report's numbers |
 | `board.py` | on the hub: the leaderboard (*Trackmap*) and track outlines |
 | `planner.py` | on the hub: the stint plans, before a race and followed during it |
+| `season.py` | on the hub: reads iRacing's season schedule (a PDF), to plan from |
 | `laps.py` | on the hub: laps from telemetry files, and comparing two |
 | `coach.py` | on the hub: the Coach page's numbers |
 | `advisor.py` | on the hub: has Claude write the Coach page's advice, and checks its numbers |
