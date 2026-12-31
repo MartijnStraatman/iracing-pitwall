@@ -45,6 +45,8 @@ var("FuelTime",f"if({v('Live')}=0,0.0,if({v('LapTime')}>0,{v('FuelLaps')}*{v('La
 var("RaceLeft",f"isnull(timespantoseconds([{G}SessionTimeLeft]),0.0)")
 var("Timed",f"if({v('RaceLeft')}>0 && {v('RaceLeft')}<=90000,1,0)")
 var("IsRace",f"if(isnull([{G}SessionTypeName],'')='Race',1,0)")
+# the race ends when the leader comes round after the clock, ours when we do after that: up to a lap each
+var("ToFlag",f"if({v('LapTime')}>0 && {v('IsRace')}=1 && {v('Timed')}=1 && {v('FuelTime')}>{v('RaceLeft')}+2*{v('LapTime')},1,0)")
 # ---- standings window: class top 3, then 7 cars around the player
 var("Me","isnull(getplayerleaderboardposition(),-1)")
 var("MyClassPos",f"if({v('Me')}>0,isnull(driverclassposition({v('Me')}),0),0)")
@@ -76,8 +78,8 @@ A.append(text("Fuel",12,44,378,150,"62.4",130,al=1,Text=f"if({v('Fuel')}>0,forma
 A.append(text("Fuel laps",12,200,378,44,"21.7 laps",32,GREY,1,"SemiBold",Text=f"if({v('Live')}=1 && {v('FuelLaps')}>0,format({v('FuelLaps')},'0.0')+' laps','')"))
 panel("Fuel time",404,6,390,250,"FUEL TIME")
 A.append(text("Fuel time",408,44,382,150,"0:39:12",100,al=1,Text=f"if({v('FuelTime')}>0,{hms(v('FuelTime'))},'--')",
-  TextColor=f"if({v('LapTime')}>0 && {v('IsRace')}=1 && {v('Timed')}=1 && {v('FuelTime')}>{v('RaceLeft')}+{v('LapTime')},'{GREEN}','{WHITE}')"))
-A.append(text("Fuel time note",408,200,382,44,"",28,GREEN,1,"SemiBold",Text=f"if({v('LapTime')}>0 && {v('IsRace')}=1 && {v('Timed')}=1 && {v('FuelTime')}>{v('RaceLeft')}+{v('LapTime')},'to the finish','')"))
+  TextColor=f"if({v('ToFlag')}=1,'{GREEN}','{WHITE}')"))
+A.append(text("Fuel time note",408,200,382,44,"",28,GREEN,1,"SemiBold",Text=f"if({v('ToFlag')}=1,'to the finish','')"))
 panel("Last lap",6,264,258,210,"LAST LAP  (L)")
 A.append(text("Last lap",10,302,250,110,"2.91",80,al=1,Text=f"if({v('F1')}>0,format({v('F1')},'0.00'),'--')"))
 panel("Average",271,264,258,210,"AVG 5 LAPS  (L)")
@@ -95,6 +97,7 @@ B=[rect("Header",0,0,W,42,PANEL),
 RH=43.4
 hp=lambda p:f"isnull(drivercurrentlaphighprecision({p}),0.0)"
 gp=lambda p:f"isnull(drivergaptoleader({p}),0.0)"
+pos=lambda p:f"isnull(driverposition({p}),0)"      # 0 on the grid: SimHub's gaps mean nothing yet
 bl=lambda p:f"isnull(timespantoseconds(driverbestlap({p})),0.0)"
 ll=lambda p:f"isnull(timespantoseconds(driverlastlap({p})),0.0)"
 for k in range(1,11):
@@ -108,8 +111,8 @@ for k in range(1,11):
     lap=lambda f,s:f"if({s}>0,toshorttime({f}({p}),3,false,true),'')"
     pit=f"isnull(driveriscarinpitlane({p}),false)"
     c.append(text(f"Lap {k}",484,y,160,h,f"1:48.{k*83+101}",27,tc,2,weight="SemiBold",Text=f"if({pit},'PIT',if({v('IsRace')}=1,{lap('driverlastlap',ll(p))},{lap('driverbestlap',bl(p))}))",TextColor=f"if({me},'#FF000000',if({pit},'{AMBER}','{WHITE}'))"))
-    race=f"if({hp(L)}-{hp(p)}>=1,'+'+format(truncate({hp(L)}-{hp(p)}),'0')+'L',if(isnull(drivergaptoleader({p})),'','+'+format({gp(p)}-{gp(L)},'0.0')))"
-    qual=f"if({bl(p)}>0 && {bl(L)}>0,'+'+format({bl(p)}-{bl(L)},'0.000'),'')"
+    race=f"if({pos(p)}<=0 || {pos(L)}<=0,'',if({hp(L)}-{hp(p)}>=1,'+'+format(truncate({hp(L)}-{hp(p)}),'0')+'L',if(isnull(drivergaptoleader({p})),'',format({gp(p)}-{gp(L)},'0.0',true))))"
+    qual=f"if({bl(p)}>0 && {bl(L)}>0,format({bl(p)}-{bl(L)},'0.000',true),'')"
     c.append(text(f"Gap {k}",650,y,138,h,"Leader" if k==1 else f"+{sp*6.3:.1f}",27,tc,2,Text=f"if({p}={L},'Leader',if({v('IsRace')}=1,{race},{qual}))",TextColor=col))
     B.append({"$type":NS+"Layer, SimHub.Plugins","Group":False,"Repetitions":0,"Childrens":c,"Visible":True,"Name":f"Car {k}","Bindings":bind(Visible=f"if(isnull({p},0)>0,1,0)")})
 B.append(rect("Window divider",0,44+3*RH-2.5,W,3,CYAN,Visible=f"if({v('From')}>4,1,0)"))
