@@ -31,6 +31,9 @@ You need [git](https://git-scm.com), [uv](https://docs.astral.sh/uv/) (it brings
 4. Push the branch to your fork and open a pull request. GitHub runs the same tests. The owner looks at it and
    merges it, or says what to change.
 
+GitHub also builds [the demo](https://martijnstraatman.github.io/iracing-pitwall/) from your change and tries every page of it: the same `dashboard.html`,
+playing a race it recorded from the hub (`demo/`). To see yours: `uv run demo/build_demo.py site`, then `uv run python -m http.server -d site 8000`.
+
 **Merging is not harmless:** each teammate's agent gets the newest `main` when it starts, on the PC they race with. The hub
 is updated separately, by the owner.
 

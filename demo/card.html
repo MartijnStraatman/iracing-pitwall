@@ -1,0 +1,37 @@
+<style>
+#demo{position:fixed;right:16px;bottom:16px;z-index:30;width:348px;padding:14px 16px 12px;background:var(--surface-2);border:1px solid var(--border);
+  border-radius:var(--r);box-shadow:0 8px 32px rgba(0,0,0,.6);font-size:13.5px;line-height:1.45;color:var(--text-secondary)}
+#demo[hidden],#demo-open[hidden]{display:none}
+#demo h2{display:flex;align-items:center;gap:9px;margin:0 28px 6px 0;font-size:15px;text-transform:none;letter-spacing:0}
+#demo h2::before{content:"";width:4px;height:16px;border-radius:2px;background:var(--accent)}
+#demo p{margin:0 0 10px}
+#demo p:last-child{margin:0;font-size:12px}
+#demo a{color:var(--text-primary)}
+#demo .go{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+#demo button,#demo-open{font:inherit;cursor:pointer;color:var(--text-primary);background:var(--surface-1);border:1px solid var(--border);border-radius:var(--r2);padding:7px 11px}
+#demo .go button:first-child{background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:600}
+#demo .x{position:absolute;right:8px;top:8px;width:32px;height:32px;padding:0;border:0;background:none;font-size:20px;line-height:1;color:var(--text-secondary)}
+#demo-open{position:fixed;right:16px;bottom:16px;z-index:30;box-shadow:0 4px 16px rgba(0,0,0,.5);font-size:13px;font-weight:600}
+@media (max-width:899px){#demo{left:10px;right:10px;width:auto;bottom:calc(var(--bar) + 8px)}#demo-open{right:10px;bottom:calc(var(--bar) + 8px)}}
+</style>
+<aside id="demo" aria-label="About this demo">
+  <button class="x" title="Close">&times;</button>
+  <h2>This is a demo</h2>
+  <p>A recorded, made-up three-hour race at VIR. You're on the pit wall of car #10, and it has to stop in about two minutes.</p>
+  <div class="go"><button data-go="%BOX%">Box this lap</button><button data-go="%PIT%">Pit stop</button><button data-go="%OUT%">Back on track</button></div>
+  <p>Then look around: <a href="#race">Trackmap</a>, <a href="#field">Rival stops</a>, <a href="#coach">Coach</a>, <a href="#compare">Compare laps</a>.</p>
+  <p>Free, open source and still being built: <a href="%REPO%">the project on GitHub</a>. Nothing you change here is saved. Not made by iRacing.</p>
+</aside>
+<button id="demo-open" hidden>Demo: what is this?</button>
+<script>
+(() => {
+  const card = document.getElementById("demo"), small = document.getElementById("demo-open");
+  const show = open => { card.hidden = !open; small.hidden = open; };
+  small.onclick = () => show(true);
+  card.onclick = e => {
+    const b = e.target.closest("button");
+    if (b?.dataset.go) { demo.go(+b.dataset.go); if (!["#race", "#field"].includes(location.hash)) location.hash = "#team"; }
+    if (b?.className === "x" || (matchMedia("(max-width:899px)").matches && (b || e.target.closest("a")))) show(false);      // on a phone it's in the way
+  };
+})();
+</script>

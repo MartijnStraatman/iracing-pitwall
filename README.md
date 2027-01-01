@@ -6,6 +6,9 @@
 > are estimates. Use it as a helper next to iRacing's own information, not instead of it, and
 > expect things to change.
 
+**[Try it in your browser](https://martijnstraatman.github.io/iracing-pitwall/)**: a recorded, made-up race that's about to need a pit
+stop. Nothing to install, no account, and nothing you do in it is saved.
+
 A live view of your team car for every teammate: who's driving, fuel, fuel per lap, when to
 box, how much to add, stints, pit stops and lap times per driver. And of the opponents: when
 every other car will pit, worked out from its fuel, with a report that scores every prediction
@@ -413,6 +416,11 @@ display names differ now and then (the list writes *Huracán*, the sim *Huracan*
 
 ## Try it without iRacing
 
+The quickest way is [the demo in your browser](https://martijnstraatman.github.io/iracing-pitwall/): every page of the app with nine
+minutes of a made-up race, on a phone too. `uv run demo/build_demo.py site` makes it from the code you have (then
+`uv run python -m http.server -d site 8000` and open `http://localhost:8000/`).
+
+To run the app itself, with a whole race:
 ```
 uv run simulate_team.py --live --speed 20
 ```
@@ -506,7 +514,8 @@ as the car comes in against where it came out in the simulated race. For the not
 simulated race once and in order, nothing twice after a restart, who gets what, and web push's
 encryption against the example in its standard (RFC 8291). The dashboard in a real browser (`tests/test_pages.py`, needs
 Playwright: see CONTRIBUTING.md): what every page must show, every screen size, the updates, no data and the review. For the Coach page: drivers with known
-differences, lap files, and Claude's advice against a stand-in for Anthropic's API. `CLAUDE.md` has the design notes for working
+differences, lap files, and Claude's advice against a stand-in for Anthropic's API. The demo is built and tried in a browser for
+every pull request (`tests/test_demo.py`). `CLAUDE.md` has the design notes for working
 on the code with Claude Code.
 
 ## Files
@@ -539,6 +548,7 @@ on the code with Claude Code.
 | `dashboard.html` | the dashboard page |
 | `simulate_team.py` | fake team race for testing |
 | `simulate_field.py` | pitpredict's fake multiclass race for testing the predictor |
+| `demo/`, `.github/workflows/demo.yml` | the demo in the browser: the dashboard with a recorded, made-up race, built for every commit on main |
 | `Dockerfile`, `.github/workflows/image.yml` | the hub's image, built for every commit on main |
 | `kustomization.yaml`, `k8s/` | run the hub on Kubernetes (`k8s/README.md`) |
 | `TAILSCALE.md` | optional: reaching the hub through Tailscale |

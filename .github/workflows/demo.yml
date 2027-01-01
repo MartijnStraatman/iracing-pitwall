@@ -1,0 +1,45 @@
+# The demo (demo/): built and tried in a browser for every pull request and every commit on main. From main it then
+# goes online as the project's website (GitHub Pages): https://<owner>.github.io/<repository>/. That's off until the
+# owner turns Pages on in the repository's settings (source: GitHub Actions).
+name: demo
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: Build
+        run: uv run demo/build_demo.py site
+      - name: Browser
+        run: uv run --group hub --group pages playwright install --with-deps --only-shell chromium
+      - name: Try it
+        env:
+          DEMO_SITE: site
+        run: uv run --group hub --group pages python -m unittest discover -s tests -p test_demo.py -v
+      - uses: actions/upload-pages-artifact@v5      # for a pull request too: to download and look at
+        with:
+          path: site
+  online:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event.repository.has_pages
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.site.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/deploy-pages@v5
+        id: site
