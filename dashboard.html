@@ -71,10 +71,10 @@ table{border-collapse:collapse;width:100%}
 th,td{padding:4px 7px;border-bottom:1px solid var(--grid);text-align:right;white-space:nowrap}
 th{color:var(--text-secondary);font-weight:500;font-size:12px}
 td.l,th.l{text-align:left}
-tr:is(.sel,.miss,.next,.bad){clip-path:inset(0 round var(--r2))}   /* a coloured row: round ends, whichever columns show */
+tr:is(.sel,.miss,.next,.bad,.dif){clip-path:inset(0 round var(--r2))}   /* a coloured row: round ends, whichever columns show */
 .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
 .tag{font-size:11px;padding:0 6px;border-radius:var(--r3);border:1px solid var(--border);color:var(--text-secondary)}
-:where(td) .tag{display:inline-block;line-height:1.21}   /* never one label over two lines: it moves as a whole */
+:where(td,.cmppick) .tag{display:inline-block;line-height:1.21}   /* never one label over two lines: it moves as a whole */
 .muted{color:var(--text-muted)}
 .tw{overflow-x:auto}
 .cars{display:flex;gap:6px;margin-bottom:8px;flex-wrap:wrap}
@@ -133,7 +133,7 @@ table.tanks td,table.tanks th{padding-left:14px}
 table.tight th{white-space:normal;vertical-align:bottom}
 .wrap{white-space:normal}.nw{white-space:nowrap}
 tr.us .sub{font-weight:400}
-@media (max-width:560px){.np{display:none}.po{display:block}
+@media (max-width:560px){.np{display:none}.po{display:block}tr.po{display:table-row}
   table.tight td,table.tight th{padding-left:4px;padding-right:4px}
   .tiles.t2{grid-template-columns:1fr 1fr}.tiles.t2 .v{font-size:24px}.tiles.t2 .tile.box{grid-column:1/-1}
   table.ov input.num.cell{width:56px}}
@@ -275,21 +275,25 @@ details.card[open] summary{margin-bottom:6px}
 #setups .h3.more{margin-top:16px}
 #setups .sub{font-size:12px;color:var(--text-muted)}
 #setups td.l{white-space:normal;overflow-wrap:anywhere}
+#setups .cmppick{align-items:flex-start}
+#setups .cmppick .car{align-self:end;padding-bottom:5px}
+.supair{flex-basis:100%;display:flex;flex-wrap:wrap;gap:10px 24px}
 .expnote::before{content:"";position:absolute;left:0;top:4px;bottom:4px;width:4px;border-radius:2px;background:var(--warn)}
 .expnote{position:relative;padding:2px 0 2px 14px;margin:0 0 12px;max-width:60em;font-size:13px;color:var(--text-secondary)}
-#handling .card{margin:10px 0}
-#handling .h3{font-weight:650;font-size:15px;margin:0 0 2px}
-#handling .sub{font-size:12px;color:var(--text-muted)}
-#handling .tag{white-space:nowrap}
-#handling .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(430px,100%),1fr));gap:10px;align-items:start}
-#handling .two .card{margin:0}
-.habox{table-layout:fixed}.habox td,.habox th{width:24%;padding:5px 4px;white-space:normal;vertical-align:top}.habox td.l,.habox th.l{width:28%;padding-left:0}
-.habox .v{display:flex;justify-content:flex-end;align-items:baseline;flex-wrap:wrap;gap:0 4px}.habox .v .dot{margin:0;align-self:center}
-.haturn{display:grid;grid-template-columns:minmax(200px,300px) minmax(0,1fr);gap:16px;align-items:start}
-.haturn table{table-layout:fixed}.haturn td,.haturn th{width:38%;white-space:normal}.haturn td.l,.haturn th.l{width:24%;padding-left:0}
-.haturn th{text-align:left}.haturn td .sub{text-align:left}.hastrip{display:block;overflow:visible}
-@media (max-width:800px){.haturn{grid-template-columns:minmax(0,1fr)}}
-.suab{max-width:760px}.suab td,.suab th{width:26%}.suab td.l,.suab th.l{width:48%}.suab td{white-space:normal}
+.sheets{columns:380px 2;column-gap:10px;margin-bottom:-10px}   /* the garage's tabs: two next to each other where they fit */
+.sheets>div{break-inside:avoid;padding-bottom:10px}      /* no margin: Safari carries one over to the next column */
+#setups .sheets .card{margin:0}
+.sheet{width:calc(100% + 12px);margin:0 -6px}         /* a tinted row sticks out a little, its text in line with the rest */
+.sheet td,.sheet th{width:26%;text-align:center;white-space:normal;padding:5px 6px}
+.sheet td.l,.sheet th.l{width:48%;text-align:left}
+.sheet tr:first-child th{padding-top:0}.sheet tr:last-child td{border-bottom:0}
+.sheet .h3{margin:0;color:var(--text-primary)}
+.sheet .u{font-size:11px;color:var(--text-muted);white-space:nowrap}
+.sheet tr.box th{padding-top:12px;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--text-muted)}
+.sheet tr.fol td{color:var(--text-secondary)}
+.sheet tr.dif td{background:var(--surface-2)}
+.sheet .two{display:inline-grid;grid-template-columns:auto auto;gap:2px 0;align-items:baseline;text-align:left}
+#setups .linkbtn{text-align:left;font-weight:600;text-decoration-color:var(--text-muted)}
 #coach .card{margin:10px 0}
 #coach .h3{font-weight:650;font-size:15px;margin-bottom:2px}
 #coach .sub{font-size:12px;color:var(--text-muted)}
@@ -653,7 +657,7 @@ const TABS = {home: {every: 5000, load: loadHome}, team: {every: 1000, load: loa
               report: {every: 10000, load: loadReport, nav: "field"}, drivers: {every: 10000, load: loadDrivers},
               sessions: {every: 30000, load: loadSessions}, fuel: {every: 5000, load: loadFuel},
               compare: {every: 30000, load: loadCompare}, plan: {every: 10000, load: loadPlan},
-              coach: {every: 30000, load: loadCoach}, setups: {every: 30000, load: loadSetups}, handling: {every: 30000, load: loadHandling},
+              coach: {every: 30000, load: loadCoach}, setups: {every: 30000, load: loadSetups},
               account: {every: 30000, load: loadAccount}};
 let tab = "team", gen = 0, timer = null;
 // ---- the menu: the same pages in the sidebar and, on a phone, in the bar and its sheet
@@ -662,13 +666,12 @@ const ICON = {home: '<path d="M3 11l9-8 9 8M5 9.5V21h14V9.5M10 21v-6h4v6"/>', te
   coach: '<path d="M4 20V4M4 5h13l-3 4 3 4H4"/>', compare: '<path d="M3 16c4 0 4-9 8-9s4 7 10 7M3 11c5 0 5 8 9 8s4-11 9-11"/>', drivers: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-9 16-9 16 0"/>',
   plan: '<path d="M3 6h9M8 12h9M13 18h8"/><path d="M3 3v18"/>',
   setups: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
-  handling: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="M3.3 10h7M13.7 10h7M12 14v7"/>',
   sessions: '<path d="M4 5h16v16H4zM4 10h16M8 2v5M16 2v5"/>', fuel: '<path d="M4 21V4h9v17M3 21h11M4 10h9M13 8l4 3v6a2 2 0 0 0 4 0V9l-3-3"/>', account: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-9 16-9 16 0"/>',
   more: '<path d="M4 6h16M4 12h16M4 18h16"/>'};
 const MENU = [["", ["home"]], ["Race", ["team", "race", "field", "plan"]], ["Improve", ["coach", "compare", "drivers"]],
-              ["Setup", ["setups", "handling"], "experimental"], ["Team", ["sessions", "fuel"]]];
+              ["Setup", ["setups"], "experimental"], ["Team", ["sessions", "fuel"]]];
 const PAGE = {home: "Home", team: "Car", race: "Trackmap", field: "Rival stops", plan: "Stint plan", coach: "Coach", compare: "Compare laps", drivers: "Driver stats",
-              setups: "Setups", handling: "Handling", sessions: "Sessions", fuel: "Fuel data", account: "Team and account"};
+              setups: "Setups", sessions: "Sessions", fuel: "Fuel data", account: "Team and account"};
 const STRIP_TABS = ["team", "race", "field", "report"];       // the pages about one session
 const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
 let carLive = false, liveAt = 0;
@@ -3348,7 +3351,7 @@ function coMap(a, W, Hmax, only){
   };
   const label = only ? `Where corner ${only} is on the track` : `Track map with the corners' numbers`;
   let s = `<svg class="comap${only ? " comini" : ""}" viewBox="0 0 ${w1} ${h1}" width="${w1}" height="${h1}" role="img" aria-label="${label}"><title>${label}</title><polygon class="trk" points="${line(0, N - 1)}"/>`;
-  s += (only ? [only] : a.worst).map(n => hot(a.corners.find(c => c.n === n))).join("");
+  s += (only ? [only] : a.worst).map(n => hot(a.corners[n - 1])).join("");
   const [p, q] = [S[0], S[Math.min(3, N - 1)]], dl = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, ux = (q[0] - p[0]) / dl, uy = (q[1] - p[1]) / dl, t = only ? 5 : 8;
   s += `<line x1="${p[0] - uy * t}" y1="${p[1] + ux * t}" x2="${p[0] + uy * t}" y2="${p[1] - ux * t}" stroke="var(--text-primary)" stroke-width="2"/>`;
   if (only) return s + `</svg>`;
@@ -3369,7 +3372,7 @@ function coMap(a, W, Hmax, only){
     }
     best = best || [o[0], o[1]];
     put.push(best);
-    s += `<g class="num${a.worst.includes(c.n) ? " w" : ""}" data-corner="${c.n}" transform="translate(${best[0].toFixed(1)},${best[1].toFixed(1)})"><title>${esc(c.tip || `Corner ${c.n}, at ${c.apex_d} m: ${c.loss >= 0 ? f1(c.loss, 2) + " s lost" : f1(-c.loss, 2) + " s gained"}`)}</title><circle r="${String(c.n).length > 2 ? 12.5 : 10}"/><text y="4">${c.n}</text></g>`;
+    s += `<g class="num${a.worst.includes(c.n) ? " w" : ""}" data-corner="${c.n}" transform="translate(${best[0].toFixed(1)},${best[1].toFixed(1)})"><title>Corner ${c.n}, at ${c.apex_d} m: ${c.loss >= 0 ? f1(c.loss, 2) + " s lost" : f1(-c.loss, 2) + " s gained"}</title><circle r="10"/><text y="4">${c.n}</text></g>`;
   }
   return s + `</svg>`;
 }
@@ -3559,14 +3562,12 @@ function bindCoach(root){
   root.addEventListener("drop", e => { e.preventDefault(); root.classList.remove("drop"); if (e.dataTransfer.files.length) coAddFiles([...e.dataTransfer.files]); });
 }
 
-// ---- Setup (experimental): which setup each lap was driven on, and what differs between two (setups.py).
-// The laps come from the agents (ibtcar.py). Every page of this group says it's experimental, in the same words.
-const expTop = title => `<div class="top"><span class="team">${esc(title)}</span><span class="tag c">Experimental</span></div>
-  <p class="expnote">Experimental: these numbers and suggestions can be wrong. Keep your old setup, and test a change in practice, never first in a race.</p>`;
-let suView = null, suEtag = null, suSel = {}, suBusy = 0;
+// ---- Setup (experimental): a setup as a sheet, laid out like iRacing's garage with the front beside the rear, and another
+// one's values where they differ; then who drove which here (setups.py). The setups come with the agents' laps (ibtcar.py).
+let suView = null, suEtag = null, suSel = {}, suBusy = 0;      // suSel: what was picked; its `only` (just what differs) is the page's own
 try { suSel = JSON.parse(sessionStorage.getItem("teamdash.setups") || "{}") || {}; } catch (e) {}
 async function loadSetups(){
-  const n = ++suBusy, q = new URLSearchParams(Object.entries(suSel).filter(([, v]) => v)).toString();
+  const n = ++suBusy, q = new URLSearchParams(Object.entries(suSel).filter(([k, v]) => v && k !== "only")).toString();
   let r, d = null;
   try {
     r = await api("/api/setup" + (q ? "?" + q : ""), {headers: suEtag ? {"If-None-Match": suEtag} : {}}, 15000);
@@ -3577,194 +3578,99 @@ async function loadSetups(){
   if (d) { suView = d; suEtag = r.headers.get("ETag"); }
   if (d || !document.getElementById("setups")) renderSetups();
 }
-function suPick(change){                               // from what's shown now; another track or driver has other setups
-  const s = suView && suView.sel || {};
-  suSel = {track: s.track, car: s.car, driver: s.driver, a: s.a, b: s.b, ...change};
-  try { sessionStorage.setItem("teamdash.setups", JSON.stringify(suSel)); } catch (e) {}
+function suKeep(sel){ suSel = sel; try { sessionStorage.setItem("teamdash.setups", JSON.stringify(sel)); } catch (e) {} }
+function suPick(change){                               // from what's shown now; "only A" stays until a B is picked
+  const s = suView && suView.sel || {}, alone = suSel.b === "none";
+  const next = {track: s.track, car: s.car, driver: s.driver, a: s.a, b: s.b, only: suSel.only, ...change};
+  suKeep({...next, b: next.b || (alone && change.b === undefined ? "none" : null)});
   loadSetups();
 }
 const suRange = (r, d, unit = "") => !r ? "–" : f1(r[0], d) === f1(r[1], d) ? f1(r[0], d) + unit : `${f1(r[0], d)}–${f1(r[1], d)}${unit}`;
 const suDot = w => `<span class="dot" style="background:var(--d${w === "a" ? 1 : 2})"></span>`;
+const suOf = (v, w) => v.setups.find(g => g.id === v.sel[w]);
 function renderSetups(){
   if (tab !== "setups" || !suView) return;
-  const v = suView, s = v.sel, open = (document.getElementById("suall") || {}).open;
-  let h = connDiv() + `<div id="setups">${expTop("Setups")}`;
+  const v = suView, s = v.sel, n = v.unknown;
+  let h = connDiv() + `<div id="setups"><div class="top"><span class="team">Setups</span><span class="tag c">Experimental</span></div>
+    <p class="expnote">Experimental: these are the values iRacing wrote into the telemetry file as the car left the garage. Check them in your own garage before you copy a setup, and try it in practice first.</p>`;
   if (!s) h += `<div class="banner info">No clean laps on the hub yet. Record with <b>Alt+L</b> in the car: once you're out of it, the agent sends your clean laps with the setup they were driven on.</div>`;
   else {
     h += suPickHtml(v);
-    if (v.setups.length) h += suTable(v) + (v.setups.length > 1 ? suCompare(v) : `<div class="banner info">One setup so far. Change something in the garage, drive a few laps, and this page shows what differs.</div>`) + suGarage(v, open);
-    if (v.unknown) h += `<p class="note">${v.setups.length ? "" : "No setup is known here yet. "}${plural(v.unknown, "clean lap")} here ${v.unknown === 1 ? "doesn't" : "don't"} say which setup ${v.unknown === 1 ? "it was" : "they were"} driven on: added by hand, or sent by an agent from before this. A restarted agent sends the setups of the files still on that PC.</p>`;
+    if (v.sheet) h += suSheet(v);
+    if (v.setups.length === 1) h += `<div class="banner info">One setup so far. Change something in the garage, drive a few laps, and this page shows what differs.</div>`;
+    if (v.setups.length) h += suTable(v);
+    if (n && !v.setups.length) h += `<div class="banner info"><b>No setup is known here yet.</b> Restart the teamdash agent on the PC you race on: it then sends the setups of the recordings that are still there. The ${n === 1 ? "clean lap here was" : `${n} clean laps here were`} sent before it could do that, or added by hand.</div>`;
+    else if (n) h += `<p class="note">${plural(n, "clean lap")} here ${n === 1 ? "doesn't" : "don't"} say which setup ${n === 1 ? "it was" : "they were"} driven on: added by hand, or sent by an agent from before this. A restarted agent sends the setups of the files still on that PC.</p>`;
   }
   app.innerHTML = h + `</div>`;
-  document.getElementById("setups").addEventListener("change", e => {
+  const root = document.getElementById("setups");
+  root.addEventListener("change", e => {
     const t = e.target;
-    if (t.id === "sutrack") { const g = v.options[Number(t.value)]; suPick({track: g.track_path, car: g.car_path, driver: null, a: null, b: null}); }
-    else if (t.id === "sudriver") suPick({driver: t.value || null, a: null, b: null});
-    else if (t.id === "suA") suPick({a: t.value, b: t.value === s.b ? s.a : s.b});          // the same twice: they change places
+    if (t.id === "sutrack") { const g = v.options[Number(t.value)]; suPick({track: g.track_path, car: g.car_path, driver: null, a: null, ...(s.b ? {b: null} : {})}); }
+    else if (t.id === "sudriver") suPick({driver: t.value || null, a: null, ...(s.b ? {b: null} : {})});
+    else if (t.id === "suA") suPick({a: t.value, ...(t.value === s.b ? {b: s.a} : {})});          // the same twice: they change places
     else if (t.id === "suB") suPick({b: t.value, a: t.value === s.a ? s.b : s.a});
+  });
+  root.addEventListener("click", e => {
+    const t = e.target.closest("[data-only],[data-setup]");
+    if (!t) return;
+    if (t.dataset.only !== undefined) { suKeep({...suSel, only: t.dataset.only === "1"}); return renderSetups(); }
+    const id = t.dataset.setup;
+    if (id !== s.a) suPick({a: id, ...(id === s.b ? {b: s.a} : {})});
+    scrollTo(0, 0);
   });
 }
 function suPickHtml(v){
   const s = v.sel, cur = v.options.find(g => g.track_path === s.track && g.car_path === s.car), many = t => v.options.filter(g => g.track_path === t).length > 1;
   const opt = (val, text, on) => `<option value="${esc(val)}"${on ? " selected" : ""}>${esc(text)}</option>`;
+  const setup = w => {                                // the setup's picker with who drove it
+    const g = suOf(v, w), name = v.setups.length > 1 ? `${suDot(w)}Setup ${w.toUpperCase()}` : "Setup";
+    return `<label><span class="k">${name}</span><select id="su${w.toUpperCase()}">${w === "b" ? opt("none", "None: only A", !g) : ""}${v.setups.map(x => opt(x.id, `${x.label} · ${dayText(x.last)}`, x === g)).join("")}</select>
+      ${g ? `<span class="sub">${esc(g.drivers.map(d => d.name).join(", "))} · ${plural(g.laps, "clean lap")}, best ${lapTime(g.best)}${g.modified ? ` <span class="tag">changed since saved</span>` : ""}</span>` : ""}</label>`;
+  };
   return `<div class="card cmppick">
     <label><span class="k">Track</span><select id="sutrack">${v.options.map((g, i) => opt(i, g.track + (many(g.track_path) ? ` · ${g.car}` : ""), g === cur)).join("")}</select></label>
     <label><span class="k">Driver</span><select id="sudriver">${opt("", "Everyone", !s.driver)}${cur.drivers.map(d => opt(d.name, d.name, d.name === s.driver)).join("")}</select></label>
-    <div class="sub">${esc(cur.car || "")}</div></div>`;
+    <div class="sub car">${esc(cur.car || "")}</div>
+    ${v.setups.length ? `<div class="supair">${setup("a")}${v.setups.length > 1 ? setup("b") : ""}</div>` : ""}</div>`;
+}
+function suSheet(v){
+  const two = !!v.sel.b, all = v.sheet.flatMap(t => t.groups.filter(g => !g.follows).flatMap(g => g.rows)), differ = all.filter(r => r.differs).length, only = two && suSel.only;
+  const num = x => x == null ? "–" : esc(x).replace(/^-(?=\d)/, "−");
+  const val = x => Array.isArray(x) ? `<span class="nw">L ${num(x[0])}</span> <span class="nw">R ${num(x[1])}</span>` : num(x);
+  const cell = c => !two || JSON.stringify(c.a) === JSON.stringify(c.b) ? val(c.a)
+    : `<span class="two">${suDot("a")}<span>${val(c.a)}</span>${suDot("b")}<span>${val(c.b)}</span></span>`;
+  const row = (r, g) => `<tr class="${r.differs ? "dif" : ""}${g.follows ? " fol" : ""}"><td class="l">${esc(r.what)}${r.unit ? ` <span class="u">${esc(r.unit)}</span>` : ""}${r.garage ? `<div class="sub">as it left the garage</div>` : ""}</td>`
+    + (r.only ? `<td colspan="2">${cell(r.only)}</td>` : `<td>${cell(r.front)}</td><td>${cell(r.rear)}</td>`) + `</tr>`;
+  let h = two ? `<div class="seg"><button data-only="0" class="${only ? "" : "on"}">Every option</button><button data-only="1" class="${only ? "on" : ""}">Only what differs (${differ})</button></div>` : "";
+  h += `<div class="sheets">`;
+  for (const t of v.sheet) {                          // one card per tab of iRacing's garage, the last one for what's on the wheel
+    const gs = t.groups.map(g => ({...g, rows: only ? g.rows.filter(r => r.differs) : g.rows})).filter(g => g.rows.length);
+    if (!gs.length) continue;
+    const pairs = gs.some(g => g.rows.some(r => r.front));
+    h += `<div><section class="card"><table class="sheet"><tr><th class="l"${pairs ? "" : ` colspan="3"`}><h3 class="h3">${esc(t.name)}</h3></th>${pairs ? "<th>Front</th><th>Rear</th>" : ""}</tr>
+      ${gs.map(g => (g.name ? `<tr class="box"><th class="l" colspan="3">${esc(g.name)}</th></tr>` : "") + g.rows.map(r => row(r, g)).join("")).join("")}</table></section></div>`;
+  }
+  return h + (two ? `<div>${suTimes(v)}</div>` : "") + `</div>${only ? `<p class="note">${plural(all.length - differ, "other option")} ${all.length - differ === 1 ? "is" : "are"} the same on both.</p>` : ""}`;
+}
+function suTimes(v){
+  const ga = suOf(v, "a"), gb = suOf(v, "b"), both = ga.drivers.map(x => [x, gb.drivers.find(y => y.name === x.name)]).filter(([, y]) => y);
+  const row = (what, a, b) => `<tr><td class="l">${esc(what)}</td><td>${a}</td><td>${b}</td></tr>`, lap = d => `${lapTime(d.typical)}<div class="sub">${plural(d.laps, "lap")}</div>`;
+  const title = `<h3 class="h3">Lap times on both</h3>`;
+  if (!both.length) return `<section class="card">${title}<p class="note">Nobody has driven both yet.</p></section>`;
+  return `<section class="card"><table class="sheet"><tr><th class="l">${title}</th><th>${suDot("a")}A</th><th>${suDot("b")}B</th></tr>
+      <tr class="box"><th class="l" colspan="3">Typical lap</th></tr>${both.map(([x, y]) => row(x.name, lap(x), lap(y))).join("")}
+      <tr class="box"><th class="l" colspan="3">Driven with</th></tr>${row("Fuel at the line", suRange(ga.fuel, 0, " L"), suRange(gb.fuel, 0, " L"))}${row("Track temperature", suRange(ga.track_temp, 0, " °C"), suRange(gb.track_temp, 0, " °C"))}</table>
+    <p class="note">A faster time doesn't prove a better setup: fuel, temperature, traffic and practice change it too.</p></section>`;
 }
 function suTable(v){
-  const s = v.sel, mark = g => g.id === s.a ? suDot("a") : g.id === s.b ? suDot("b") : "";
-  return `<section class="card"><h3 class="h3">Setups driven here</h3><div class="tw"><table class="ov tight"><tr><th class="l">Setup</th><th class="l np">Driver</th><th>Clean laps</th><th>Best</th><th>Typical</th><th class="np">Fuel (L)</th><th class="np">Track (°C)</th><th class="nm">Last driven</th></tr>
-    ${v.setups.map(g => g.drivers.map((d, i) => `<tr><td class="l">${i ? "" : `${v.setups.length > 1 ? mark(g) : ""}<b>${esc(g.label)}</b>${g.modified ? ` <span class="tag">changed since saved</span>` : ""}${g.names.length > 1 ? `<div class="sub">also called ${esc(g.names.slice(1).join(", "))}</div>` : ""}`}<div class="sub po">${esc(d.name)}</div></td>
-      <td class="l np">${esc(d.name)}</td><td>${d.laps}</td><td>${lapTime(d.best)}</td><td>${lapTime(d.typical)}</td>
+  const s = v.sel, mark = g => v.setups.length < 2 ? "" : g.id === s.a ? suDot("a") : g.id === s.b ? suDot("b") : "";
+  const name = g => `<div class="carc">${mark(g)}<span><button class="linkbtn" data-setup="${esc(g.id)}">${esc(g.label)}</button>${g.modified ? ` <span class="tag">changed since saved</span>` : ""}</span></div>${g.names.length > 1 ? `<div class="sub">also called ${esc(g.names.slice(1).join(", "))}</div>` : ""}`;
+  return `<section class="card"><h3 class="h3">Setups driven here</h3><div class="tw"><table class="ov tight"><tr><th class="l np">Setup</th><th class="l">Driver</th><th>Clean laps</th><th>Best</th><th>Typical</th><th class="np">Fuel (L)</th><th class="np">Track (°C)</th><th class="nm">Last driven</th></tr>
+    ${v.setups.map(g => `<tr class="po"><td class="l" colspan="4">${name(g)}</td></tr>` + g.drivers.map((d, i) => `<tr><td class="l np">${i ? "" : name(g)}</td>
+      <td class="l">${esc(d.name)}</td><td>${d.laps}</td><td>${lapTime(d.best)}</td><td>${lapTime(d.typical)}</td>
       <td class="np">${i ? "" : suRange(g.fuel, 0)}</td><td class="np">${i ? "" : suRange(g.track_temp, 0)}</td><td class="nm">${i ? "" : esc(dayText(g.last))}</td></tr>`).join("")).join("")}</table></div>
     <p class="note">Laps with the same options in the garage are one setup, whatever it's called. Fuel, and what you set on the wheel, don't make it another one. Typical: the middle one of a driver's laps within 3 % of their best.</p></section>`;
-}
-function suCompare(v){
-  const s = v.sel, d = v.diff, ga = v.setups.find(g => g.id === s.a), gb = v.setups.find(g => g.id === s.b);
-  const pick = (id, cur) => `<select id="${id}">${v.setups.map(g => `<option value="${g.id}"${g.id === cur ? " selected" : ""}>${esc(g.label)} · ${esc(dayText(g.last))}</option>`).join("")}</select>`;
-  let h = `<section class="card"><h3 class="h3">What differs</h3><div class="cmppick" style="margin-bottom:8px"><label><span class="k">${suDot("a")}Setup A</span>${pick("suA", s.a)}</label><label><span class="k">${suDot("b")}Setup B</span>${pick("suB", s.b)}</label></div>`;
-  if (!d) return h + `<div class="sub">One of these laps is gone from the hub: pick another setup.</div></section>`;
-  const row = (what, where, a, b) => `<tr><td class="l">${esc(what)}${where ? `<div class="sub">${esc(where)}</div>` : ""}</td><td>${a}</td><td>${b}</td></tr>`, val = x => x == null ? "–" : esc(x);
-  const wheel = d.wheel.filter(w => JSON.stringify(w.a) !== JSON.stringify(w.b)), dec = w => w.what === "Brake bias" ? [2, " %"] : [0, ""];
-  h += `<table class="ov tight suab"><tr><th class="l">Option</th><th>A</th><th>B</th></tr>
-    ${d.changed.map(r => row(r.what, r.where, val(r.a), val(r.b))).join("")}${wheel.map(w => row(w.what, "on the wheel, as driven", suRange(w.a, ...dec(w)), suRange(w.b, ...dec(w)))).join("")}</table>
-    <p class="note">${plural(d.same, "other option")} in the garage ${d.same === 1 ? "is" : "are"} the same.${d.follows.length ? ` Different because of this or the fuel: ${esc(d.follows.map(r => `${r.what.toLowerCase()} ${r.where.toLowerCase()} (${r.a ?? "–"} / ${r.b ?? "–"})`).join(", "))}.` : ""}</p>`;
-  const both = ga.drivers.filter(x => gb.drivers.some(y => y.name === x.name)).map(x => [x, gb.drivers.find(y => y.name === x.name)]);
-  h += `<h3 class="h3 more">Lap times on both</h3>` + (both.length ? `<table class="ov tight suab"><tr><th class="l">Typical lap</th><th>A</th><th>B</th></tr>${both.map(([x, y]) =>
-      row(x.name, "", `${lapTime(x.typical)}<div class="sub">${plural(x.laps, "lap")}</div>`, `${lapTime(y.typical)}<div class="sub">${plural(y.laps, "lap")}</div>`)).join("")}
-      ${row("Fuel at the line", "", suRange(ga.fuel, 0, " L"), suRange(gb.fuel, 0, " L"))}${row("Track temperature", "", suRange(ga.track_temp, 0, " °C"), suRange(gb.track_temp, 0, " °C"))}</table>
-    <p class="note">A faster time doesn't prove a better setup: fuel, temperature, traffic and practice change it too.</p>` : `<div class="sub">Nobody has driven both yet.</div>`);
-  return h + `</section>`;
-}
-function suGarage(v, open){
-  if (!v.garage) return "";
-  const two = v.garage.some(r => r.b != null) && v.diff, A = v.setups.find(g => g.id === v.sel.a);
-  return `<details class="card" id="suall"${open ? " open" : ""}><summary>Every option${two ? " of both" : ""}</summary><div class="tw"><table class="ov tight suab"><tr><th class="l">Option</th><th>${two ? "A" : esc(A.label)}</th>${two ? "<th>B</th>" : ""}</tr>
-    ${v.garage.map(r => `<tr><td class="l">${esc(r.what)}<div class="sub">${esc(r.where)}${r.kind === "follows" ? " · follows from the others" : ""}</div></td><td>${esc(r.a ?? "–")}</td>${two ? `<td>${r.a !== r.b && r.kind === "set" ? `<b>${esc(r.b ?? "–")}</b>` : esc(r.b ?? "–")}</td>` : ""}</tr>`).join("")}</table></div>
-    <p class="note">As iRacing wrote it into the telemetry file when the car left the garage.</p></details>`;
-}
-
-// ---- Handling (experimental): how the car behaves in the corners on one setup, or on two (handling.py)
-let haView = null, haEtag = null, haSel = {}, haBusy = 0;
-try { haSel = JSON.parse(sessionStorage.getItem("teamdash.handling") || "{}") || {}; } catch (e) {}
-async function loadHandling(){
-  const n = ++haBusy, q = new URLSearchParams(Object.entries(haSel).filter(([, v]) => v)).toString();
-  let r, d = null;
-  try {
-    r = await api("/api/handling" + (q ? "?" + q : ""), {headers: haEtag ? {"If-None-Match": haEtag} : {}}, 20000);
-    if (r.status !== 304) d = await r.json();
-  } catch (e) { if (n === haBusy && offline(e) && haView && !document.getElementById("handling")) renderHandling(); return; }
-  if (n !== haBusy || tab !== "handling") return;              // another choice was made meanwhile
-  if (d && !r.ok) { app.innerHTML = connDiv() + `<div class="banner">${esc(d.error || "The hub refused (" + r.status + ").")}</div>`; return; }
-  if (d) { haView = d; haEtag = r.headers.get("ETag"); }
-  if (d || !document.getElementById("handling")) renderHandling();
-}
-function haPick(change){                               // from what's shown now; another track or driver has other setups
-  const s = haView && haView.sel || {};
-  haSel = {track: s.track, car: s.car, driver: s.driver, a: s.a, b: s.b || "none", ...change};
-  try { sessionStorage.setItem("teamdash.handling", JSON.stringify(haSel)); } catch (e) {}
-  loadHandling();
-}
-const HA_SPEED = {slow: ["Slow corners", "under 110 km/h"], medium: ["Medium corners", "110 to 165 km/h"], fast: ["Fast corners", "over 165 km/h"]};
-const HA_PHASE = {in: "Way in", mid: "Middle", out: "Way out"};
-const HA_WHAT = {front: ["Front: extra steering", "degrees at the wheel, per g of cornering", "How much more the driver steers than the corner needs. More: the front slides wider, the car pushes (understeer). Around 0 or below: it turns by the rear (oversteer).", 1],
-                 rear: ["Rear: slip", "degrees, per g of cornering", "How far the rear steps out. More: the rear slides more.", 2]};
-function renderHandling(){
-  if (tab !== "handling" || !haView) return;
-  const v = haView, s = v.sel;
-  let h = connDiv() + `<div id="handling">${expTop("Handling")}`;
-  if (!s) h += `<div class="banner info">${v.known ? `No lap on the hub says yet how the car behaved. Start your agent again: it then sends that for the recordings (.ibt files) still on your PC, and for every new one.`
-                                                    : `No clean laps on the hub yet. Record with <b>Alt+L</b> in the car: once you're out of it, the agent sends your clean laps with how the car behaved.`}</div>`;
-  else {
-    const A = v.sides.a, B = v.sides.b, a = A && A.numbers, b = B && B.numbers;
-    h += haPickHtml(v) + (A ? haLaps(v, A, B) : `<div class="banner info">The hub can't tell yet how much this car steers when nothing slides. It learns that from slow driving, like leaving the pits: record a run from the pit stall on.</div>`);
-    if (a || b) {
-      const both = a && b, one = {a, b};                       // with too few laps on A the page shows B, and says so
-      h += `<div class="two">${["front", "rear"].map(k => haBoxes(v, k, one)).join("")}</div>
-        <p class="note">${both ? `“B more” or “B less”: the gap is well over what chance gives. Nothing there: about the same, or too few laps to tell. ` : ""}Way in: on the brakes. Way out: on the throttle (over 40 %). Middle: neither. ± is how much it changes from lap to lap. Hold a number against the same one on another setup or of another driver, not a slow corner's against a fast one's.</p>`;
-      if (a) h += haMates(v);
-      h += haTurns(v, one) + haCar(one);
-    }
-  }
-  app.innerHTML = h + `</div>`;
-  document.getElementById("handling").addEventListener("change", e => {
-    const t = e.target;
-    if (t.id === "hatrack") { const g = v.options[Number(t.value)]; haPick({track: g.track_path, car: g.car_path, driver: null, a: null, b: null}); }
-    else if (t.id === "hadriver") haPick({driver: t.value, a: null, b: null});
-    else if (t.id === "haA") haPick({a: t.value, b: t.value === s.b ? s.a : s.b || "none"});      // the same twice: they change places
-    else if (t.id === "haB") haPick({b: t.value, a: t.value === s.a ? s.b : s.a});
-  });
-}
-function haPickHtml(v){
-  const s = v.sel, cur = v.options.find(g => g.track_path === s.track && g.car_path === s.car), many = t => v.options.filter(g => g.track_path === t).length > 1;
-  const opt = (val, text, on) => `<option value="${esc(val)}"${on ? " selected" : ""}>${esc(text)}</option>`, set = g => `${g.label} · ${plural(g.laps, "lap")} · ${dayText(g.last)}`;
-  return `<div class="card cmppick">
-    <label><span class="k">Track</span><select id="hatrack">${v.options.map((g, i) => opt(i, g.track + (many(g.track_path) ? ` · ${g.car}` : ""), g === cur)).join("")}</select></label>
-    <label><span class="k">Driver</span><select id="hadriver">${cur.drivers.map(d => opt(d.name, d.name, d.name === s.driver)).join("")}</select></label>
-    <label><span class="k">${v.setups.length > 1 ? suDot("a") + "Setup A" : "Setup"}</span><select id="haA">${v.setups.map(g => opt(g.id, set(g), g.id === s.a)).join("")}</select></label>
-    ${v.setups.length > 1 ? `<label><span class="k">${suDot("b")}Setup B</span><select id="haB">${opt("none", "None: only A", !s.b)}${v.setups.filter(g => g.id !== s.a || s.b).map(g => opt(g.id, set(g), g.id === s.b)).join("")}</select></label>` : ""}</div>`;
-}
-function haLaps(v, A, B){                                // which laps these are, and why others don't count
-  const WHY = {old: n => `${plural(n, "lap")} without driving data`, wet: n => plural(n, "wet lap"), cold: n => `${plural(n, "lap")} on tyres still warming up`, slow: n => `${plural(n, "lap")} over 3 % slower`};
-  const two = A && B, line = (k, x) => {
-    const left = Object.entries(x.left_out).map(([w, n]) => WHY[w](n)).join(", ");
-    return `<div>${two ? suDot(k) + `<b>${k.toUpperCase()}</b>: ` : ""}${x.numbers ? `${plural(x.laps, "lap")}, fuel ${suRange(x.fuel, 0, " L")}, track ${suRange(x.track_temp, 0, " °C")}` : `<span class="warn">too few laps: ${x.laps} of the ${v.need} this page needs</span>`}.${left ? ` <span class="muted">Not counted: ${left}.</span>` : ""}</div>`;
-  };
-  const not = v.conditions.map(c => { const d = c.unit === "%" ? 2 : 0, val = x => Array.isArray(x) ? suRange(x, d) : f1(x, d); return `${c.what.toLowerCase().replace("abs", "ABS")} (A ${val(c.a)}, B ${val(c.b)}${c.unit ? " " + c.unit : ""})`; });
-  return `<div class="card">${A ? line("a", A) : ""}${B ? line("b", B) : ""}${not.length ? `<div class="warn">Not the same for A and B, and that changes the handling too: ${esc(not.join(", "))}.</div>` : ""}</div>`;
-}
-const haNum = (x, d) => x ? `${f1(x.mean, d)} <span class="sub">± ${f1(x.sd, d)}</span>` : "–";
-const haGap = g => g ? `<span class="tag">B ${g > 0 ? "more" : "less"}</span>` : "";
-function haBoxes(v, k, one){
-  const [name, unit, text, dec] = HA_WHAT[k], two = one.a && one.b, T = (one.a || one.b).table;
-  const cell = (s, p) => {
-    const xs = ["a", "b"].filter(w => one[w]).map(w => [w, one[w].table[s][p][k]]);
-    if (xs.every(([, x]) => !x)) return `<td class="muted">–</td>`;
-    return `<td>${xs.map(([w, x]) => `<div class="v">${two ? suDot(w) : ""}${haNum(x, dec)}</div>`).join("")}${two ? haGap(v.gaps.table[s][p][k]) : ""}</td>`;
-  };
-  return `<section class="card" id="ha${k}"><h3 class="h3">${name}</h3><div class="sub">${unit}</div>
-    <table class="habox"><tr><th class="l">Corners</th>${Object.values(HA_PHASE).map(n => `<th>${n}</th>`).join("")}</tr>
-    ${Object.keys(T).map(s => `<tr><td class="l">${HA_SPEED[s][0]}<div class="sub">${HA_SPEED[s][1]}</div></td>${Object.keys(HA_PHASE).map(p => cell(s, p)).join("")}</tr>`).join("")}</table>
-    <p class="note">${text}</p></section>`;
-}
-function haMates(v){                                     // a teammate on the same setup without the problem: then it's probably the driving
-  const me = esc(v.sel.driver), on = v.sides.b ? "setup A" : "this setup", box = x => `${HA_SPEED[x.speed][0].toLowerCase()}, ${HA_PHASE[x.phase].toLowerCase()}: ${x.what === "front" ? "extra steering" : "rear slip"} ${f1(x.theirs, HA_WHAT[x.what][3])} against ${f1(x.mine, HA_WHAT[x.what][3])}`;
-  const lines = v.mates.map(m => m.less.length ? `<p><b>${esc(m.driver)}</b> (${plural(m.laps, "lap")} on ${on}) clearly has less of it than ${me} in ${plural(m.less.length, "place")}. That's probably the driving, not the setup:</p><ul>${m.less.slice(0, 4).map(x => `<li>${box(x)}</li>`).join("")}</ul>`
-    : `<p><b>${esc(m.driver)}</b> (${plural(m.laps, "lap")} on ${on}) clearly has less of it nowhere. So it's more likely the setup than ${me}'s driving.</p>`);
-  return `<section class="card" id="hamates"><h3 class="h3">The setup or the driving?</h3>${lines.join("") || `<div class="sub">No teammate has ${plural(v.need, "lap")} on ${on} here, so this page can't tell the car from the driving.</div>`}</section>`;
-}
-function haTurns(v, one){                                 // every turn: where it is, and both numbers as a dot with its spread
-  const two = one.a && one.b, ws = ["a", "b"].filter(w => one[w]), R = {};
-  for (const k of ["front", "rear"]) {
-    const xs = ws.flatMap(w => one[w].turns.map(t => t[k])).filter(Boolean), lo = Math.min(0, ...xs.map(x => x.mean - x.sd)), hi = Math.max(0, ...xs.map(x => x.mean + x.sd));
-    R[k] = [lo, hi - lo || 1];
-  }
-  const differs = i => two && ["front", "rear"].some(k => v.gaps.turns[i][k]);
-  const strip = (i, k) => {
-    const xs = ws.map(w => [w, one[w].turns[i][k]]).filter(([, x]) => x), at = x => (3 + 94 * (x - R[k][0]) / R[k][1]).toFixed(2) + "%", d = HA_WHAT[k][3];
-    if (!xs.length) return `<span class="muted">–</span>`;
-    const H = two ? 26 : 16, say = xs.map(([w, x]) => `${two ? w.toUpperCase() + " " : ""}${f1(x.mean, d)} ± ${f1(x.sd, d)}`).join(", ");
-    return `<svg class="hastrip" width="100%" height="${H}" role="img" aria-label="${say}"><title>${say}</title><rect width="100%" height="${H}" fill="transparent"/><line x1="${at(0)}" x2="${at(0)}" y1="0" y2="${H}" stroke="var(--border)"/>
-      ${xs.map(([w, x]) => { const y = !two ? 8 : w === "a" ? 7 : 19, c = `var(--d${w === "a" ? 1 : 2})`; return `<line x1="${at(x.mean - x.sd)}" x2="${at(x.mean + x.sd)}" y1="${y}" y2="${y}" stroke="${c}" stroke-width="2" opacity=".6"/><circle cx="${at(x.mean)}" cy="${y}" r="5" fill="${c}" stroke="var(--surface-1)" stroke-width="2"/>`; }).join("")}</svg>
-      <div class="sub">${xs.map(([, x]) => f1(x.mean, d)).join(" / ")} ${two ? haGap(v.gaps.turns[i][k]) : ""}</div>`;
-  };
-  const map = v.map && coMap({map: v.map, worst: v.turns.filter((t, i) => differs(i)).map(t => t.name),
-    corners: v.turns.map(t => ({...t, n: t.name, tip: `Corner ${t.name}, slowest at ${t.apex_d} m: ${t.v} km/h`, mine: {brake_d: t.from_d, full_d: t.to_d}, ref: {}}))}, 300, 300);
-  return `<section class="card" id="haturns"><h3 class="h3">Corner by corner</h3>${two ? `<div class="legend"><span>${suDot("a")}Setup A</span><span>${suDot("b")}Setup B</span></div>` : ""}<div class="haturn"><div>${map || ""}</div>
-    <table class="tight"><tr><th class="l">Corner</th><th>Extra steering (°/g)</th><th>Rear slip (°/g)</th></tr>
-    ${v.turns.map((t, i) => `<tr><td class="l"><b>${t.name}</b><div class="sub">${t.v} km/h</div></td><td>${strip(i, "front")}</td><td>${strip(i, "rear")}</td></tr>`).join("")}</table></div>
-    <p class="note">The dot is the average${two ? " (the numbers: A / B)" : ""}, the line through it the spread from lap to lap, the thin upright line is 0. Corners are numbered where the fastest lap here brakes, a letter is a bend after that without braking.${two ? " Marked on the map: where A and B clearly differ." : ""}</p></section>`;
-}
-function haCar(one){                                      // what the car did over the whole lap
-  const ws = ["a", "b"].filter(w => one[w]), two = ws.length > 1, cells = f => ws.map(w => `<td>${f(one[w])}</td>`).join(""), mm = x => x ? `${f1(x.mean, 1)} mm` : "–";
-  const row = (what, sub, f) => ws.some(w => f(one[w]) !== "–") ? `<tr><td class="l">${what}<div class="sub">${sub}</div></td>${cells(f)}</tr>` : "";
-  const rows = row("Front ride height", "average over 150 km/h", x => mm(x.front_mm)) + row("Rear ride height", "average over 150 km/h", x => mm(x.rear_mm))
-    + row("Lowest under the splitter", "0 or less: it touches the road or a kerb", x => x.low ? `${f1(x.low.mm, 1)} mm<div class="sub">at ${x.low.at} m, usually ${f1(x.low.typical, 1)} mm</div>` : "–")
-    + row("ABS at work", "part of the braking", x => x.abs ? `${f1(x.abs.mean, 0)} %` : "–")
-    + [["LF", "Left front tyre"], ["RF", "Right front tyre"], ["LR", "Left rear tyre"], ["RR", "Right rear tyre"]].map(([w, n]) =>
-        row(n, "surface: outside / middle / inside", x => x.tyres ? `${f1(x.tyres[w].p, 0)} kPa<div class="sub">${x.tyres[w].t.map(c => f1(c, 0)).join(" / ")} °C</div>` : "–")).join("");
-  return rows ? `<section class="card" id="hacar"><h3 class="h3">Ride height, brakes and tyres</h3><table class="ov tight suab"><tr><th class="l">Over the whole lap</th>${ws.map(w => `<th>${two ? w.toUpperCase() : ""}</th>`).join("")}</tr>${rows}</table></section>` : "";
 }
 
 // ---- Stint plan: who drives which laps, when, and the fuel at each stop, made before a race. The hub

@@ -14,7 +14,6 @@ import simulate_team as S                     # noqa: E402
 from hub import Hub, serve                    # noqa: E402
 from schedpdf import schedule_pdf             # noqa: E402
 from test_coach import drive                  # noqa: E402
-from test_handling import STIFF, turning      # noqa: E402
 from test_setups import BASE, change          # noqa: E402
 
 LIVE_T = 3650.0                               # both our drivers drove, everyone had a stop
@@ -63,14 +62,6 @@ class LiveRace:
 
     def _make_hub(self, *a, **k):
         self.hub = Hub(*a, **k)
-        # for the Handling page; on the hub first and the oldest, so the other pages start with the laps below
-        oval = {"track": "Test Oval", "track_path": "testoval full", "noise": 0.08}
-        for n in range(1, 8):
-            for lap in (turning(n, driver="Jim", start=1797100000, time=n / 50, **oval), turning(n, driver="Bas", start=1797100100, time=n / 40, push=6.0, **oval),
-                        turning(n, driver="Jim", start=1797200000, time=n / 50, values=STIFF, push=5.0, slip=2.0, fuel=80.0, **oval)):
-                self.hub.laps.add(lap)
-        for n in range(1, 5):
-            self.hub.laps.add(turning(n, driver="Tom", start=1797000000, warm=0.9 if n == 1 else 1.0, **oval))         # too few
         for lap in drive("Jim", True) + drive("Bas", False, seed=2):
             lap.pop("id")
             soft = lap["driver"] == "Jim" and lap["lap"] > 3              # Jim changed the rear after three laps
