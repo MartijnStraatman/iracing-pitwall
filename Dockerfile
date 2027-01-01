@@ -11,7 +11,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 RUN pip install --no-cache-dir "cryptography==51.0.1" "anthropic==2.25.0"
 
 WORKDIR /app
-COPY hub.py accounts.py notify.py teamcore.py fieldstore.py fieldreport.py board.py laps.py pitcore.py s3.py coach.py advisor.py olap.py planner.py season.py setups.py \
+COPY hub.py accounts.py notify.py teamcore.py fieldstore.py fieldreport.py board.py laps.py pitcore.py s3.py coach.py advisor.py olap.py planner.py season.py handling.py setups.py \
      dashboard.html iracing_catalog.json agent.py fieldwatch.py ibt.py ibtcar.py ibtsync.py ./
 COPY static/ ./static/
 

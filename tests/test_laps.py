@@ -143,7 +143,7 @@ class WithSetup(unittest.TestCase):
             st = LapStore(tmp)
             lid, _ = st.add(make_lap())                                        # added by hand
             before, up = st.version, st.get(lid)["uploaded"]
-            self.assertFalse(st.has_rig(lid))
+            self.assertEqual(st.rig_v(lid), 0)
             self.assertEqual(st.add({**make_lap(), "rig": self.RIG}), (lid, False))      # the agent's
             self.assertNotEqual(st.version, before)
             for s in (st, LapStore(tmp)):
