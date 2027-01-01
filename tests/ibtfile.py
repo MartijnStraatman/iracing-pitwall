@@ -17,14 +17,84 @@ VARS = [("SessionTime", 5, 1), ("SessionNum", 2, 1), ("SessionState", 2, 1), ("L
         ("LapDistPct", 4, 1), ("Speed", 4, 1), ("RPM", 4, 1), ("Throttle", 4, 1), ("Brake", 4, 1), ("Gear", 2, 1),
         ("SteeringWheelAngle", 4, 1), ("LongAccel", 4, 1), ("LatAccel", 4, 1), ("Lat", 5, 1), ("Lon", 5, 1),
         ("OnPitRoad", 1, 1), ("PlayerTrackSurface", 2, 1), ("CarIdxLapDistPct", 4, 64),
-        ("PlayerCarMyIncidentCount", 2, 1), ("IsOnTrack", 1, 1), ("LapLastLapTime", 4, 1), ("SessionFlags", 3, 1)]
+        ("PlayerCarMyIncidentCount", 2, 1), ("IsOnTrack", 1, 1), ("LapLastLapTime", 4, 1), ("SessionFlags", 3, 1),
+        ("dcBrakeBias", 4, 1), ("dcABS", 4, 1), ("dcTractionControl", 4, 1), ("AirTemp", 4, 1), ("TrackTempCrew", 4, 1),
+        ("FuelLevel", 4, 1)]
+# a garage laid out as iRacing writes it into the session info; the values are made up
+GARAGE = """ UpdateCount: 2
+ TiresAero:
+  TireType:
+   TireType: Dry
+  LeftFront:
+   StartingPressure: 161 kPa
+   LastHotPressure: 161 kPa
+   LastTempsOMI: 35C, 35C, 35C
+   TreadRemaining: 100%, 100%, 100%
+  RightFront:
+   StartingPressure: 161 kPa
+   LastHotPressure: 161 kPa
+   LastTempsIMO: 35C, 35C, 35C
+   TreadRemaining: 100%, 100%, 100%
+  AeroBalanceCalc:
+   FrontRhAtSpeed: 44 mm
+   WingSetting: 9.0 degrees
+   FrontDownforce: 40.1%
+ Chassis:
+  FrontBrakesLights:
+   ArbSetting: 4
+   FuelLevel: 60.0 L
+   NightLedStripColor: White
+   FrontSplitterHeight: 50.5 mm
+  LeftFront:
+   CornerWeight: 3200 N
+   RideHeight: 51.0 mm
+   SpringRate: 240 N/mm
+   Camber: -3.8 deg
+   ToeIn: -1.0 mm
+  LeftRear:
+   CornerWeight: 3900 N
+   RideHeight: 68.0 mm
+   SpringRate: 310 N/mm
+   Camber: -2.9 deg
+   ToeIn: +1.0 mm
+  Rear:
+   RarbSetting: 3
+   WingSetting: 9.0 degrees
+  InCarAdjustments:
+   BrakePressureBias: 50.0%
+   AbsSetting: 4 (ABS)
+   TcSetting: 5 (TC)
+   DashDisplayPage: Race 1
+   FWtdist: 45.0%
+   CrossWeight: 50.0%
+  RightFront:
+   CornerWeight: 3200 N
+   RideHeight: 51.0 mm
+   SpringRate: 240 N/mm
+   Camber: -3.8 deg
+   ToeIn: -1.0 mm
+  RightRear:
+   CornerWeight: 3900 N
+   RideHeight: 68.0 mm
+   SpringRate: 310 N/mm
+   Camber: -2.9 deg
+   ToeIn: +1.0 mm
+  GearsDifferential:
+   DiffPreload: 80 Nm
+ Dampers:
+  FrontDampers:
+   LowSpeedCompressionDamping: 7 clicks
+  RearDampers:
+   LowSpeedCompressionDamping: 9 clicks
+"""
 SIZE = {1: 1, 2: 4, 3: 4, 4: 4, 5: 8}
 CODE = {1: "?", 2: "i", 3: "I", 4: "f", 5: "d"}
 
 
 def yaml(driver="Bas Tester", uid=123456, car="Ferrari 296 GT3", car_path="ferrari296gt3", sub=0,
          track="Virginia International Raceway", track_path="virginia 2022 full", length_m=L,
-         session_type="Offline Testing", team="BP-Racing"):
+         session_type="Offline Testing", team="BP-Racing", setup="Test\\practice_base.sto", modified=0, garage=GARAGE):
+    """The session info; garage="": a file without the setup."""
     return f"""---
 WeekendInfo:
  TrackName: {track_path}
@@ -43,6 +113,8 @@ DriverInfo:
  DriverCarIdx: 0
  DriverUserID: {uid}
  PaceCarIdx: -1
+ DriverSetupName: {setup}
+ DriverSetupIsModified: {modified}
  Drivers:
  - CarIdx: 0
    UserName: {driver}
@@ -60,7 +132,7 @@ SessionInfo:
    SessionTime: unlimited
    SessionType: {session_type}
    SessionName: TESTING
-...
+{"CarSetup:" + chr(10) + garage if garage else ""}...
 """
 
 
@@ -115,12 +187,12 @@ def speed(pct, k):
     return v / k
 
 
-def drive(laps=5, pace=None, off=None, incident=None, reset=None, gap=None, through=(), t0=0.0, gps=True):
+def drive(laps=5, pace=None, off=None, incident=None, reset=None, gap=None, through=(), t0=0.0, gps=True, bias=None):
     """Rows of one session: from the pit stall (lap 0, short of the line) through the out-lap (lap 1,
     on pit road for its first 8 %), `laps` laps (2 .. laps+1), then 2 s into the next. In lap n
     (iRacing's Lap): off={n: seconds off the track}, incident={n: points}, reset={n: progress it
     jumps}, gap={n: seconds missing from the file}, through={n}: a drive-through (on pit road over
-    the line into lap n+1), pace={n: factor}. Returns (rows, truth): truth[n] = (start time, lap
+    the line into lap n+1), pace={n: factor}, bias={n: brake bias}. Returns (rows, truth): truth[n] = (start time, lap
     time) of every lap driven line to line."""
     off, incident, reset, gap = dict(off or {}), dict(incident or {}), dict(reset or {}), dict(gap or {})
     through, spoiled = set(through), set()
@@ -148,7 +220,8 @@ def drive(laps=5, pace=None, off=None, incident=None, reset=None, gap=None, thro
                      "Brake": 0.0 if v > 30 else 0.6, "Gear": 3 + int(v // 12), "SteeringWheelAngle": 0.2,
                      "LongAccel": 1.0, "LatAccel": 3.0, "Lat": lat, "Lon": lon, "OnPitRoad": pit,
                      "PlayerTrackSurface": surf, "PlayerCarMyIncidentCount": inc, "IsOnTrack": True,
-                     "LapLastLapTime": llt, "SessionFlags": 0})
+                     "LapLastLapTime": llt, "SessionFlags": 0, "dcBrakeBias": (bias or {}).get(lap, 50.0), "dcABS": 4.0,
+                     "dcTractionControl": 5.0, "AirTemp": 19.0, "TrackTempCrew": 27.0, "FuelLevel": 60.0 - (t - t0) * 0.03})
         dp = v * dt / L
         t2, p2 = t + dt, p + dp
         if p2 >= 1.0:                                     # the line, between this frame and the next

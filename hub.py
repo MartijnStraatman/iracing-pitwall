@@ -34,6 +34,7 @@ from urllib.parse import parse_qs, urlparse
 import coach
 import planner
 import season
+import setups
 from accounts import Accounts, Throttled
 from advisor import MONTHLY, Claude, Reports, basis, facts
 from board import TrackMaps, art_folders
@@ -51,7 +52,7 @@ MAX_LAP_BODY = 4_000_000  # one lap from an .ibt (Compare laps): ~150 KB, a 25 k
 IBT_PUT_S = 1800          # an agent's upload link to the bucket: it starts the upload within this
 IBT_GET_S = 300           # a browser's download link
 RECENT_S = 12 * 3600      # sessions shown on the dashboard: active in the last 12 hours
-AGENT_FILES = ("agent.py", "fieldwatch.py", "pitcore.py", "ibt.py", "ibtsync.py")    # = agent.AGENT_FILES (in the image)
+AGENT_FILES = ("agent.py", "fieldwatch.py", "pitcore.py", "ibt.py", "ibtcar.py", "ibtsync.py")    # = agent.AGENT_FILES (in the image)
 SESSION_COOKIE = "teamdash_session"
 SESSION_MAX_AGE = 400 * 86400   # a browser stays logged in this long (browsers keep cookies 400 days at most)
 STATIC = {   # served without a login: the service worker (web push), the app's manifest and icons (iPhone: Home Screen)
@@ -416,6 +417,35 @@ class Hub:
                     self.coached.pop(next(iter(self.coached)))
                 self.coached[key] = a
         out["analysis"] = a
+        return out
+
+    # ---- setups -------------------------------------------------------------
+    def setup_view(self, me=None, track=None, car=None, driver=None, a=None, b=None):
+        """The Setups page (setups.py): what can be picked, the setups driven there by `driver` (None:
+        everyone) and what differs between two of them, a and b (else the last two). me: the user's iRacing
+        name, for the track it starts with."""
+        index = self.laps.list()
+        opts = coach.options(index)
+        sel = coach.choose(opts, me, track=track, car=car)
+        if sel is None:
+            return {"options": opts, "sel": None, "setups": [], "unknown": 0, "diff": None}
+        here = next(g for g in opts if g["track_path"] == sel["track"] and g["car_path"] == sel["car"])
+        who = next((d["name"] for d in here["drivers"] if driver and coach.same(d["name"], driver)), None)
+        found, unknown = setups.groups([s for s in index if coach.clean(s) and coach.same(s.get("track_path"), sel["track"])
+                                        and coach.same(s.get("car_path"), sel["car"]) and (who is None or coach.same(s.get("driver"), who))], coach.NEAR)
+        ids = [g["id"] for g in found]
+        a = a if a in ids else next((i for i in ids if i != b), None)
+        b = b if b in ids and b != a else next((i for i in ids if i != a), None)
+        out = {"options": opts, "sel": {"track": sel["track"], "car": sel["car"], "driver": who, "a": a, "b": b},
+               "setups": found, "unknown": unknown, "diff": None, "garage": None}
+        by = {g["id"]: g for g in found}
+        garage = {i: ((self.laps.get(by[i]["lap"]) or {}).get("rig") or {}).get("setup") for i in (a, b) if i}
+        if a and garage.get(a):
+            out["garage"] = [r for r in setups.options(garage[a], garage.get(b) if b else None) if r["kind"] != "wheel"]
+            if b and garage.get(b):
+                out["diff"] = setups.compare(by[a], by[b], garage[a], garage[b])
+        for g in found:
+            g.pop("lap")
         return out
 
     # ---- stint plans --------------------------------------------------------
@@ -1007,11 +1037,15 @@ def make_handler(teams: Teams):
                 lap = hub.laps.get(path[len("/api/laps/"):])
                 if lap is None:
                     return self._send(404, '{"error": "no such lap"}')
-                return self._cached(f'"lap-{lap["id"]}"', lambda: lap, gz=True)
+                return self._cached(f'"lap-{lap["id"]}-{(lap.get("rig") or {}).get("v", 0)}"', lambda: lap, gz=True)
             if path == "/api/coach":                # Coach page: this user's laps against another's
                 view, _ = self._coach(who, q)
                 return self._cached(f'"coach-{hashlib.sha1(json.dumps(view, sort_keys=True).encode()).hexdigest()[:16]}"',
                                     lambda: view, gz=True)
+            if path == "/api/setup":                # Setups page: what each lap was driven on, and two side by side
+                me = acc.profile(who.user["id"])["iracing"] or who.user["name"] if who.user else None
+                view = hub.setup_view(me, **{k: q.get(k) or None for k in ("track", "car", "driver", "a", "b")})
+                return self._cached(f'"setup-{hashlib.sha1(json.dumps(view, sort_keys=True).encode()).hexdigest()[:16]}"', lambda: view, gz=True)
             if path == "/api/plans":                # Stint plan: every plan, the drivers to pick from, the season's races
                 return self._json(200, {"plans": hub.plans.list(), "names": hub.plan_names(), "season": hub.season_view()})
             if path == "/api/next-race":            # Home: our coming race and its plan
@@ -1065,6 +1099,18 @@ def make_handler(teams: Teams):
                 except KeyError as e:
                     return self._json(404, {"error": e.args[0]})
                 return self._json(200, self._plan_json(who, pid))
+            if path == "/api/laps/rig":             # the setup of a lap that came without it (an agent, ibtsync.py)
+                who = self._who(write=True)
+                args = self._args() if who is not None else None
+                if args is None:
+                    return
+                try:
+                    done = who.hub.laps.complete(args.get("lap"), args.get("rig"))
+                except ValueError as e:
+                    return self._json(400, {"error": str(e)})
+                if done is None:
+                    return self._json(404, {"error": "no such lap", "no_lap": True})
+                return self._json(200, {"id": done[0], "new": done[1]})
             if path in ("/api/push", "/api/laps"):
                 who = self._who(write=True)
                 if who is None:
@@ -1086,7 +1132,7 @@ def make_handler(teams: Teams):
                     return self._json(400, {"error": str(e)})
                 except OverflowError as e:
                     return self._json(507, {"error": str(e)})
-                return self._json(200, {"id": lid, "new": new})
+                return self._json(200, {"id": lid, "new": new, **({"rig": True} if who.hub.laps.has_rig(lid) else {})})
             if path in ("/api/notify", "/api/notify/test"):
                 who = self._who(login=True, write=True)
                 if who is None:

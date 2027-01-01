@@ -23,10 +23,10 @@ from pagerace import Browser, LiveRace, open_hub, season_start       # noqa: E40
 from hub import Hub                                    # noqa: E402
 from schedpdf import schedule_pdf                      # noqa: E402
 
-MENU = ["Home", "Car", "Trackmap", "Rival stops", "Stint plan", "Coach", "Compare laps", "Driver stats", "Sessions",
+MENU = ["Home", "Car", "Trackmap", "Rival stops", "Stint plan", "Coach", "Compare laps", "Driver stats", "Setups", "Sessions",
         "Fuel data", "demo"]
 TITLE = {"home": "Home", "team": "Car #10", "race": "Trackmap", "field": "Rival stops", "report": "Rival stops", "plan": "Stint plan",
-         "coach": "Coach", "compare": "Compare laps", "drivers": "Driver stats", "sessions": "Sessions", "fuel": "Fuel data",
+         "coach": "Coach", "compare": "Compare laps", "drivers": "Driver stats", "setups": "Setups", "sessions": "Sessions", "fuel": "Fuel data",
          "account": "Team and account"}
 
 # headings, tiles, buttons and fields during a race: a label on the page starts with it
@@ -47,12 +47,15 @@ PARTS = {
               "Every corner", "My lap files", "Add a lap file"],
     "compare": ["Add .ibt files", "Track", "Lap A", "Lap B", "Time", "Speed", "Laps on the hub"],
     "drivers": ["Races", "Practice", "All sessions", "Best lap per track", "Best", "Average", "Per race"],
+    "setups": ["Track", "Driver", "Setups driven here", "What differs", "Setup A", "Setup B", "Lap times on both", "Every option of both"],
     "sessions": ["Trackmap", "Rival stops"],
     "fuel": ["Track", "Car", "Fuel per lap (VRS)", "Tank (every track)", "Add", "Overview", "Tanks per car model", "Settings", "Save settings"],
     "account": ["You: demo", "Change your password", "Log out", "Notifications in", "Your agent key", "New key", "Team BP-Racing",
                 "Leave the team", "Invite a teammate", "Make an invite link", "The team's agent keys", "New key for the whole team",
                 "Name", "Rename", "Teams on this hub", "Add a team"],
 }
+# under the title of every page in the menu's Setup group
+EXPERIMENTAL = "Experimental: these numbers and suggestions can be wrong. Keep your old setup, and test a change in practice, never first in a race."
 # words anywhere on the page: the lines above, beside and under all that
 WORDS = {
     "home": ["Live now", "driving", "Open Car", "next in the season · ", "Circuit Paul Ricard", "week 3 of 6", "Pick your start", "All sessions"],
@@ -63,6 +66,8 @@ WORDS = {
     "report": ["predictions", "predicted stop lap", "actual stop"],
     "plan": ["next in the season · week 3 of 6", "Pick a start to plan it", "iRacing's schedule", "no message for", "now"],
     "coach": ["Work on this first", "Corner 1: ", "Grades", "Habits", "It costs", "Get to full throttle", "Brake 12 m later", "Speed (km/h)", "Throttle (%)", "Brake (%)"],
+    "setups": [EXPERIMENTAL, "high_downforce_endurance (2)", "changed since saved", "Rear ARB setting", "on the wheel, as driven", "49.50 %",
+               "other options in the garage are the same", "Different because of this or the fuel", "doesn't prove a better setup", "Fuel at the line"],
     "compare": ["Alt+L", "drop them on this page", "is 0.682 s faster than", "loses most"],
 }
 # charts and maps
@@ -84,6 +89,7 @@ TABLES = {
     "compare": [["Corner", "Time (s)", "Brake point", "Speed at braking", "Peak brake", "Apex speed", "Full throttle", "Exit speed",
                  "Top speed after"], ["Track", "Driver", "Lap", "Time", "Session"]],
     "drivers": [["Driver", "Best", "Gap", "Average", "Laps"], ["Sector"]],
+    "setups": [["Setup", "Driver", "Clean laps", "Best", "Typical", "Fuel (L)", "Track (°C)", "Last driven"], ["Option", "A", "B"], ["Typical lap", "A", "B"]],
     "sessions": [["Session", "Drivers", "Laps", "Stops", "Best lap"]],
     "fuel": [["Car", "Fuel per lap", "Tank", "Laps / tank"], ["Car", "Tank (L)", "Usable (L)", "Fill rate (L/s)", "Tracks"]],
     "account": [["When", "Email", "Push"], ["Member", "Role", "Since"], ["Key", "Starts", "Made", "Last used"], ["Team", "Members", "Owners"]],
@@ -204,6 +210,35 @@ class Page1DuringTheRace(Pages):
             link.click()
             self.loaded(page, tab)
             self.assertEqual(page.locator("#side .navl.on").get_attribute("data-tab"), tab)
+
+    def test_the_setup_pages_say_theyre_experimental(self):
+        page = self.open(race.url, "setups")
+        for menu in ("#side", "#sheet"):
+            group = page.locator(f"{menu} .navg:has-text('Setup')")
+            self.assertEqual(group.text_content(), "Setupexperimental")
+        for tab in page.evaluate("MENU.find(g => g[0] === 'Setup')[1]"):
+            self.go(page, tab)
+            self.assertEqual(page.locator("#app .top .tag").inner_text(), "Experimental")
+            self.assertEqual(page.locator("#app .expnote").inner_text(), EXPERIMENTAL)
+        for tab in ("home", "team", "coach"):                          # and nothing of it anywhere else
+            self.go(page, tab)
+            self.assertNotIn("experimental", page.inner_text("#app").casefold())
+
+    def test_two_setups_side_by_side(self):
+        page = self.open(race.url, "setups")
+        page.wait_for_selector("#suA")
+        first = lambda: page.locator(".suab").first.locator("tr").nth(1).inner_text().split()
+        self.assertEqual(first()[-2:], ["1", "3"])
+        other = page.input_value("#suB")
+        page.select_option("#suA", other)                              # the same twice: they change places
+        page.wait_for_function("v => $id('suA').value === v && $id('suB').value !== v", arg=other)
+        self.assertEqual(first()[-2:], ["3", "1"])
+        page.select_option("#sudriver", "Bas")
+        page.wait_for_selector("text=One setup so far")
+        page.click("#suall summary")
+        self.assertIn("-3.8 deg", page.inner_text("#suall"))
+        page.select_option("#sudriver", "")
+        page.wait_for_selector("#suA")
 
     def test_the_menu_on_a_phone(self):
         page = self.open(race.url, "home", width=390, height=844)

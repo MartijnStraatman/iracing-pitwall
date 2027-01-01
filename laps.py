@@ -10,7 +10,8 @@ never uploaded whole) and sends the hub each complete lap on a grid of STEP metr
             "ax": [g, long], "ay": [g, lat], "lat": [deg], "lon": [deg]}}
 
 The agents send the same laps by themselves (ibt.py, ibtsync.py), each with "ibt": the id of its
-file in the team's bucket (IbtFiles: <data>/ibt.json).
+file in the team's bucket (IbtFiles: <data>/ibt.json), and "rig": the setup it was driven on (ibtcar.py,
+setups.py). A lap the hub has without that (added by hand, or from before) is completed when it comes.
 
 LapStore keeps them in <data>/laps/<id>.json.gz plus index.json; compare(a, b) is what the
 dashboard draws: the gap along the lap, the corners (where either lap brakes) with each
@@ -26,6 +27,8 @@ import os
 import re
 import threading
 import time
+
+import setups
 
 STEP = 2.0                     # metres between grid points
 COMPARE_V = 2                  # bump when compare() changes (part of its ETag)
@@ -115,6 +118,11 @@ def validate(lap):
         raise ValueError("channel t must run from the line to the lap time")
     out["step"] = STEP
     out["ch"] = chans
+    if lap.get("rig") is not None:
+        try:
+            out["rig"] = setups.validate(lap["rig"])
+        except ValueError:
+            pass                               # the lap is worth keeping without it
     return out
 
 
@@ -128,6 +136,8 @@ def summary(m, lid):
     s = {k: m.get(k) for k in TEXT + INTS + FLOATS}
     v = m["ch"]["v"]
     s.update(id=lid, top_speed=max(v) if v else None, line="lat" in m["ch"], points=len(v))
+    if m.get("rig"):
+        s.update(setups.summary(m["rig"]))
     return s
 
 
@@ -179,7 +189,7 @@ class LapStore:
 
     @property
     def version(self):
-        return hashlib.sha1("|".join(sorted(self.index)).encode()).hexdigest()[:12]
+        return hashlib.sha1("|".join(sorted(f"{lid}:{s.get('rig_v') or ''}" for lid, s in self.index.items())).encode()).hexdigest()[:12]
 
     def add(self, lap, now=None):
         """(id, True if new). ValueError if the lap isn't valid, OverflowError if the hub is full.
@@ -188,20 +198,62 @@ class LapStore:
         lid = lap_id(m)
         with self.lock:
             if lid in self.index:
+                if m.get("rig"):
+                    self._complete(lid, m["rig"])
                 return lid, False
             if self._full() and not (m.get("ibt") and self._make_room()):
                 raise OverflowError("the hub is full of laps: delete old ones first")
             m["uploaded"] = now or time.time()
-            data = gzip.compress(json.dumps(m, separators=(",", ":")).encode("utf-8"), 6)
-            tmp = self._file(lid) + ".tmp"
-            with open(tmp, "wb") as f:
-                f.write(data)
-            os.replace(tmp, self._file(lid))
-            s = summary(m, lid)
-            s.update(uploaded=m["uploaded"], bytes=len(data))
-            self.index[lid] = s
-            self._save_index()
+            self._write(lid, m)
         return lid, True
+
+    def _write(self, lid, m):
+        data = gzip.compress(json.dumps(m, separators=(",", ":")).encode("utf-8"), 6)
+        tmp = self._file(lid) + ".tmp"
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, self._file(lid))
+        s = summary(m, lid)
+        s.update(uploaded=m["uploaded"], bytes=len(data))
+        self.index[lid] = s
+        self._save_index()
+
+    def _read(self, lid):
+        try:
+            with gzip.open(self._file(lid), "rt", encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return None
+
+    def has_rig(self, lid):
+        """Is this lap's setup known?"""
+        with self.lock:
+            return bool((self.index.get(lid) or {}).get("rig_v"))
+
+    def _complete(self, lid, rig):
+        """Put a lap's "rig" with a lap that's here (self.lock held); False if it says no more than what's there."""
+        if (self.index[lid].get("rig_v") or 0) >= rig["v"]:
+            return False
+        m = self._read(lid)
+        if m is None:
+            return False
+        m["rig"] = rig
+        m.setdefault("uploaded", self.index[lid].get("uploaded") or time.time())
+        self._write(lid, m)
+        return True
+
+    def complete(self, lap, rig):
+        """(id, True if it was new) of the lap with these LAP_ID fields, now with its "rig"; None: no such
+        lap (deleted: it stays deleted). ValueError if they aren't valid."""
+        rig = setups.validate(rig)
+        if not isinstance(lap, dict) or not isinstance(lap.get("driver"), str) or lap.get("lap") is None:
+            raise ValueError("send the lap's driver, session, lap and start")
+        m = {"driver": lap["driver"].strip()[:120], "t_start": float(_num(lap.get("t_start"), "t_start"))}
+        for k in ("driver_id", "sub", "session_num", "start", "lap"):
+            m[k] = None if lap.get(k) is None else int(_num(lap[k], k))
+        lid = lap_id(m)
+        with self.lock:
+            return (lid, self._complete(lid, rig)) if lid in self.index else None
 
     def _full(self, laps=0, size=0):
         return (len(self.index) >= self.MAX_LAPS - laps
@@ -244,11 +296,9 @@ class LapStore:
         with self.lock:
             if lid not in self.index:
                 return None
-            try:
-                with gzip.open(self._file(lid), "rt", encoding="utf-8") as f:
-                    m = json.load(f)
-            except (OSError, ValueError):
-                return None
+            m = self._read(lid)
+        if m is None:
+            return None
         m["id"] = lid
         return m
 

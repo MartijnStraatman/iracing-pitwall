@@ -267,6 +267,13 @@ td details summary{cursor:pointer;margin-top:3px;width:max-content}
 .sesslist{margin:4px 0 2px;padding-left:16px;font-size:12px;color:var(--text-secondary);white-space:normal}
 .sesslist li{margin:3px 0}
 details.card[open] summary{margin-bottom:6px}
+#setups .card{margin:10px 0}
+#setups .h3{font-weight:650;font-size:15px;margin:0 0 4px}
+#setups .h3.more{margin-top:16px}
+#setups .sub{font-size:12px;color:var(--text-muted)}
+#setups td.l{white-space:normal;overflow-wrap:anywhere}
+.expnote{border-left:3px solid var(--warn);padding:2px 0 2px 10px;margin:0 0 12px;max-width:60em;font-size:13px;color:var(--text-secondary)}
+.suab{max-width:760px}.suab td,.suab th{width:26%}.suab td.l,.suab th.l{width:48%}.suab td{white-space:normal}
 #coach .card{margin:10px 0}
 #coach .h3{font-weight:650;font-size:15px;margin-bottom:2px}
 #coach .sub{font-size:12px;color:var(--text-muted)}
@@ -314,6 +321,7 @@ body.in #side{display:flex}
 overflow-wrap:anywhere;border-bottom:3px solid var(--accent);margin-bottom:8px}
 #side .brand small{display:block;font:500 12px/1.3 var(--font);letter-spacing:.12em;color:var(--accent);margin-top:5px}
 .navg{font:600 12px/1 var(--font);letter-spacing:.14em;text-transform:uppercase;color:var(--text-muted);padding:16px 16px 6px}
+.navg .tag{letter-spacing:.02em;text-transform:none;font-weight:500;margin-left:6px;vertical-align:1px}
 .navl{display:flex;align-items:center;gap:10px;padding:8px 16px 8px 13px;border-left:3px solid transparent;color:var(--text-secondary);
 text-decoration:none;font-weight:500;font-size:14.5px}
 .navl svg{width:17px;height:17px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
@@ -627,7 +635,7 @@ const TABS = {home: {every: 5000, load: loadHome}, team: {every: 1000, load: loa
               report: {every: 10000, load: loadReport, nav: "field"}, drivers: {every: 10000, load: loadDrivers},
               sessions: {every: 30000, load: loadSessions}, fuel: {every: 5000, load: loadFuel},
               compare: {every: 30000, load: loadCompare}, plan: {every: 10000, load: loadPlan},
-              coach: {every: 30000, load: loadCoach},
+              coach: {every: 30000, load: loadCoach}, setups: {every: 30000, load: loadSetups},
               account: {every: 30000, load: loadAccount}};
 let tab = "team", gen = 0, timer = null;
 // ---- the menu: the same pages in the sidebar and, on a phone, in the bar and its sheet
@@ -635,18 +643,20 @@ const ICON = {home: '<path d="M3 11l9-8 9 8M5 9.5V21h14V9.5M10 21v-6h4v6"/>', te
   race: '<path d="M7 20c-4 0-4-5-1-6l9-3c3-1 2-3 0-3H9C5 8 6 4 9 4h8c5 0 5 8 1 9l-6 2c-2 1-1 3 1 3h5"/>', field: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M10 2h4"/>',
   coach: '<path d="M4 20V4M4 5h13l-3 4 3 4H4"/>', compare: '<path d="M3 16c4 0 4-9 8-9s4 7 10 7M3 11c5 0 5 8 9 8s4-11 9-11"/>', drivers: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-9 16-9 16 0"/>',
   plan: '<path d="M3 6h9M8 12h9M13 18h8"/><path d="M3 3v18"/>',
+  setups: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
   sessions: '<path d="M4 5h16v16H4zM4 10h16M8 2v5M16 2v5"/>', fuel: '<path d="M4 21V4h9v17M3 21h11M4 10h9M13 8l4 3v6a2 2 0 0 0 4 0V9l-3-3"/>', account: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-9 16-9 16 0"/>',
   more: '<path d="M4 6h16M4 12h16M4 18h16"/>'};
-const MENU = [["", ["home"]], ["Race", ["team", "race", "field", "plan"]], ["Improve", ["coach", "compare", "drivers"]], ["Team", ["sessions", "fuel"]]];
+const MENU = [["", ["home"]], ["Race", ["team", "race", "field", "plan"]], ["Improve", ["coach", "compare", "drivers"]],
+              ["Setup", ["setups"], "experimental"], ["Team", ["sessions", "fuel"]]];
 const PAGE = {home: "Home", team: "Car", race: "Trackmap", field: "Rival stops", plan: "Stint plan", coach: "Coach", compare: "Compare laps", drivers: "Driver stats",
-              sessions: "Sessions", fuel: "Fuel data", account: "Team and account"};
+              setups: "Setups", sessions: "Sessions", fuel: "Fuel data", account: "Team and account"};
 const STRIP_TABS = ["team", "race", "field", "report"];       // the pages about one session
 const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
 let carLive = false, liveAt = 0;
 const isRunning = c => ["live", "frozen"].includes((c.fresh || {}).state);
 function navDraw(){
   const link = k => `<a class="navl" href="#${k}" data-tab="${k}">${icon(k)}<span>${esc(PAGE[k])}</span></a>`, t = myTeam();
-  const groups = MENU.map(([g, ks]) => (g ? `<div class="navg">${g}</div>` : "") + ks.map(link).join("")).join("");
+  const groups = MENU.map(([g, ks, tag]) => (g ? `<div class="navg">${g}${tag ? `<span class="tag c">${tag}</span>` : ""}</div>` : "") + ks.map(link).join("")).join("");
   const user = `<div class="navu">${ME.teams.length > 1 ? `<select class="teamsel" aria-label="Team">${teamOptions()}</select>` : ""}
     <a class="navl" href="#account" data-tab="account">${icon("account")}<span>${esc(ME.user.name)}</span></a></div>`;
   document.getElementById("side").innerHTML = `<a class="brand" href="#home">${esc(t ? t.name : "teamdash")}<small>TEAMDASH</small></a>` + groups + user;
@@ -3528,6 +3538,92 @@ function bindCoach(root){
   root.addEventListener("dragover", e => { if ([...(e.dataTransfer.types || [])].includes("Files")) { e.preventDefault(); root.classList.add("drop"); } });
   root.addEventListener("dragleave", e => { if (e.target === root || !root.contains(e.relatedTarget)) root.classList.remove("drop"); });
   root.addEventListener("drop", e => { e.preventDefault(); root.classList.remove("drop"); if (e.dataTransfer.files.length) coAddFiles([...e.dataTransfer.files]); });
+}
+
+// ---- Setup (experimental): which setup each lap was driven on, and what differs between two (setups.py).
+// The laps come from the agents (ibtcar.py). Every page of this group says it's experimental, in the same words.
+const expTop = title => `<div class="top"><span class="team">${esc(title)}</span><span class="tag c">Experimental</span></div>
+  <p class="expnote">Experimental: these numbers and suggestions can be wrong. Keep your old setup, and test a change in practice, never first in a race.</p>`;
+let suView = null, suEtag = null, suSel = {}, suBusy = 0;
+try { suSel = JSON.parse(sessionStorage.getItem("teamdash.setups") || "{}") || {}; } catch (e) {}
+async function loadSetups(){
+  const n = ++suBusy, q = new URLSearchParams(Object.entries(suSel).filter(([, v]) => v)).toString();
+  let r, d = null;
+  try {
+    r = await api("/api/setup" + (q ? "?" + q : ""), {headers: suEtag ? {"If-None-Match": suEtag} : {}}, 15000);
+    if (r.status !== 304) d = await r.json();
+  } catch (e) { if (n === suBusy && offline(e) && suView && !document.getElementById("setups")) renderSetups(); return; }
+  if (n !== suBusy || tab !== "setups") return;                // another choice was made meanwhile
+  if (d && !r.ok) { app.innerHTML = connDiv() + `<div class="banner">${esc(d.error || "The hub refused (" + r.status + ").")}</div>`; return; }
+  if (d) { suView = d; suEtag = r.headers.get("ETag"); }
+  if (d || !document.getElementById("setups")) renderSetups();
+}
+function suPick(change){                               // from what's shown now; another track or driver has other setups
+  const s = suView && suView.sel || {};
+  suSel = {track: s.track, car: s.car, driver: s.driver, a: s.a, b: s.b, ...change};
+  try { sessionStorage.setItem("teamdash.setups", JSON.stringify(suSel)); } catch (e) {}
+  loadSetups();
+}
+const suRange = (r, d, unit = "") => !r ? "–" : f1(r[0], d) === f1(r[1], d) ? f1(r[0], d) + unit : `${f1(r[0], d)}–${f1(r[1], d)}${unit}`;
+const suDot = w => `<span class="dot" style="background:var(--d${w === "a" ? 1 : 2})"></span>`;
+function renderSetups(){
+  if (tab !== "setups" || !suView) return;
+  const v = suView, s = v.sel, open = (document.getElementById("suall") || {}).open;
+  let h = connDiv() + `<div id="setups">${expTop("Setups")}`;
+  if (!s) h += `<div class="banner info">No clean laps on the hub yet. Record with <b>Alt+L</b> in the car: once you're out of it, the agent sends your clean laps with the setup they were driven on.</div>`;
+  else {
+    h += suPickHtml(v);
+    if (v.setups.length) h += suTable(v) + (v.setups.length > 1 ? suCompare(v) : `<div class="banner info">One setup so far. Change something in the garage, drive a few laps, and this page shows what differs.</div>`) + suGarage(v, open);
+    if (v.unknown) h += `<p class="note">${v.setups.length ? "" : "No setup is known here yet. "}${plural(v.unknown, "clean lap")} here ${v.unknown === 1 ? "doesn't" : "don't"} say which setup ${v.unknown === 1 ? "it was" : "they were"} driven on: added by hand, or sent by an agent from before this. A restarted agent sends the setups of the files still on that PC.</p>`;
+  }
+  app.innerHTML = h + `</div>`;
+  document.getElementById("setups").addEventListener("change", e => {
+    const t = e.target;
+    if (t.id === "sutrack") { const g = v.options[Number(t.value)]; suPick({track: g.track_path, car: g.car_path, driver: null, a: null, b: null}); }
+    else if (t.id === "sudriver") suPick({driver: t.value || null, a: null, b: null});
+    else if (t.id === "suA") suPick({a: t.value, b: t.value === s.b ? s.a : s.b});          // the same twice: they change places
+    else if (t.id === "suB") suPick({b: t.value, a: t.value === s.a ? s.b : s.a});
+  });
+}
+function suPickHtml(v){
+  const s = v.sel, cur = v.options.find(g => g.track_path === s.track && g.car_path === s.car), many = t => v.options.filter(g => g.track_path === t).length > 1;
+  const opt = (val, text, on) => `<option value="${esc(val)}"${on ? " selected" : ""}>${esc(text)}</option>`;
+  return `<div class="card cmppick">
+    <label><span class="k">Track</span><select id="sutrack">${v.options.map((g, i) => opt(i, g.track + (many(g.track_path) ? ` · ${g.car}` : ""), g === cur)).join("")}</select></label>
+    <label><span class="k">Driver</span><select id="sudriver">${opt("", "Everyone", !s.driver)}${cur.drivers.map(d => opt(d.name, d.name, d.name === s.driver)).join("")}</select></label>
+    <div class="sub">${esc(cur.car || "")}</div></div>`;
+}
+function suTable(v){
+  const s = v.sel, mark = g => g.id === s.a ? suDot("a") : g.id === s.b ? suDot("b") : "";
+  return `<section class="card"><h3 class="h3">Setups driven here</h3><div class="tw"><table class="ov tight"><tr><th class="l">Setup</th><th class="l np">Driver</th><th>Clean laps</th><th>Best</th><th>Typical</th><th class="np">Fuel (L)</th><th class="np">Track (°C)</th><th class="nm">Last driven</th></tr>
+    ${v.setups.map(g => g.drivers.map((d, i) => `<tr><td class="l">${i ? "" : `${v.setups.length > 1 ? mark(g) : ""}<b>${esc(g.label)}</b>${g.modified ? ` <span class="tag">changed since saved</span>` : ""}${g.names.length > 1 ? `<div class="sub">also called ${esc(g.names.slice(1).join(", "))}</div>` : ""}`}<div class="sub po">${esc(d.name)}</div></td>
+      <td class="l np">${esc(d.name)}</td><td>${d.laps}</td><td>${lapTime(d.best)}</td><td>${lapTime(d.typical)}</td>
+      <td class="np">${i ? "" : suRange(g.fuel, 0)}</td><td class="np">${i ? "" : suRange(g.track_temp, 0)}</td><td class="nm">${i ? "" : esc(dayText(g.last))}</td></tr>`).join("")).join("")}</table></div>
+    <p class="note">Laps with the same options in the garage are one setup, whatever it's called. Fuel, and what you set on the wheel, don't make it another one. Typical: the middle one of a driver's laps within 3 % of their best.</p></section>`;
+}
+function suCompare(v){
+  const s = v.sel, d = v.diff, ga = v.setups.find(g => g.id === s.a), gb = v.setups.find(g => g.id === s.b);
+  const pick = (id, cur) => `<select id="${id}">${v.setups.map(g => `<option value="${g.id}"${g.id === cur ? " selected" : ""}>${esc(g.label)} · ${esc(dayText(g.last))}</option>`).join("")}</select>`;
+  let h = `<section class="card"><h3 class="h3">What differs</h3><div class="cmppick" style="margin-bottom:8px"><label><span class="k">${suDot("a")}Setup A</span>${pick("suA", s.a)}</label><label><span class="k">${suDot("b")}Setup B</span>${pick("suB", s.b)}</label></div>`;
+  if (!d) return h + `<div class="sub">One of these laps is gone from the hub: pick another setup.</div></section>`;
+  const row = (what, where, a, b) => `<tr><td class="l">${esc(what)}${where ? `<div class="sub">${esc(where)}</div>` : ""}</td><td>${a}</td><td>${b}</td></tr>`, val = x => x == null ? "–" : esc(x);
+  const wheel = d.wheel.filter(w => JSON.stringify(w.a) !== JSON.stringify(w.b)), dec = w => w.what === "Brake bias" ? [2, " %"] : [0, ""];
+  h += `<table class="ov tight suab"><tr><th class="l">Option</th><th>A</th><th>B</th></tr>
+    ${d.changed.map(r => row(r.what, r.where, val(r.a), val(r.b))).join("")}${wheel.map(w => row(w.what, "on the wheel, as driven", suRange(w.a, ...dec(w)), suRange(w.b, ...dec(w)))).join("")}</table>
+    <p class="note">${plural(d.same, "other option")} in the garage ${d.same === 1 ? "is" : "are"} the same.${d.follows.length ? ` Different because of this or the fuel: ${esc(d.follows.map(r => `${r.what.toLowerCase()} ${r.where.toLowerCase()} (${r.a ?? "–"} / ${r.b ?? "–"})`).join(", "))}.` : ""}</p>`;
+  const both = ga.drivers.filter(x => gb.drivers.some(y => y.name === x.name)).map(x => [x, gb.drivers.find(y => y.name === x.name)]);
+  h += `<h3 class="h3 more">Lap times on both</h3>` + (both.length ? `<table class="ov tight suab"><tr><th class="l">Typical lap</th><th>A</th><th>B</th></tr>${both.map(([x, y]) =>
+      row(x.name, "", `${lapTime(x.typical)}<div class="sub">${plural(x.laps, "lap")}</div>`, `${lapTime(y.typical)}<div class="sub">${plural(y.laps, "lap")}</div>`)).join("")}
+      ${row("Fuel at the line", "", suRange(ga.fuel, 0, " L"), suRange(gb.fuel, 0, " L"))}${row("Track temperature", "", suRange(ga.track_temp, 0, " °C"), suRange(gb.track_temp, 0, " °C"))}</table>
+    <p class="note">A faster time doesn't prove a better setup: fuel, temperature, traffic and practice change it too.</p>` : `<div class="sub">Nobody has driven both yet.</div>`);
+  return h + `</section>`;
+}
+function suGarage(v, open){
+  if (!v.garage) return "";
+  const two = v.garage.some(r => r.b != null) && v.diff, A = v.setups.find(g => g.id === v.sel.a);
+  return `<details class="card" id="suall"${open ? " open" : ""}><summary>Every option${two ? " of both" : ""}</summary><div class="tw"><table class="ov tight suab"><tr><th class="l">Option</th><th>${two ? "A" : esc(A.label)}</th>${two ? "<th>B</th>" : ""}</tr>
+    ${v.garage.map(r => `<tr><td class="l">${esc(r.what)}<div class="sub">${esc(r.where)}${r.kind === "follows" ? " · follows from the others" : ""}</div></td><td>${esc(r.a ?? "–")}</td>${two ? `<td>${r.a !== r.b && r.kind === "set" ? `<b>${esc(r.b ?? "–")}</b>` : esc(r.b ?? "–")}</td>` : ""}</tr>`).join("")}</table></div>
+    <p class="note">As iRacing wrote it into the telemetry file when the car left the garage.</p></details>`;
 }
 
 // ---- Stint plan: who drives which laps, when, and the fuel at each stop, made before a race. The hub
