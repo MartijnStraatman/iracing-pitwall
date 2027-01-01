@@ -103,6 +103,7 @@ LABELS = """() => [...document.querySelectorAll('#app :is(h1,h2,h3,.k,button,.bt
     .map(x => x.textContent.trim().replace(/\\s+/g, ' '))"""
 CHART = """() => [...document.querySelectorAll('#app svg')].filter(x => x.getBoundingClientRect().width > 60).length"""
 COLUMNS = """() => [...document.querySelectorAll('#app table')].map(t => [...t.querySelectorAll('th')].map(x => x.textContent.trim()))"""
+BROKEN = """() => [...document.querySelectorAll('.tag')].filter(x => x.getClientRects().length > 1).map(x => x.textContent.trim())"""
 
 # each draw() against the same HTML written from scratch: what the smooth updates left must be equal
 WATCH = """() => {
@@ -286,6 +287,7 @@ class Page1DuringTheRace(Pages):
                     text = page.inner_text("#app")
                     for bad in ("undefined", "NaN", "[object"):
                         self.assertNotIn(bad, text)
+                    self.assertEqual(page.evaluate(BROKEN), [], "a label's box falls apart over two lines")
 
     def test_updates_draw_what_a_new_page_would(self):
         for tab, clock, wait in (("team", "#car", 6000), ("race", "#rhead", 6000), ("field", "#field", 9000)):

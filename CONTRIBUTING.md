@@ -64,6 +64,8 @@ These came up before. Please don't redo them:
 - **The app only reads iRacing.** It doesn't set the fuel in the pit menu or anything else in the game.
 - **Colours:** black with the team's orange (`#f73b00`), dark only. Drivers and laps are blue, orange, cream and sand: the blue stays in the
   charts and on the map, no pink. Red is only for BOX and problems.
+- **Shapes:** round corners in three sizes, at the top of `dashboard.html`: `--r` for panels, `--r2` for what you press or fill in, `--r3` for
+  labels. No hard edges.
 - **Font:** Inter, for everything.
 - **One HTML file, plain JavaScript,** no framework or build step. The hub uses Python's own library.
 - **Page addresses stay** (`#team`, `#race`, ...), even where the page has another name: notifications and bookmarks use them.
