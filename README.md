@@ -101,8 +101,8 @@ slower in three corners.
 - The **dashboard** refreshes by itself: the team car and the race every second, the field
   every 2 seconds, the report and the drivers every 10 seconds. The menu (on the left; on a phone at
   the bottom) has *Home*; under *Race*: *Car*, *Trackmap*, *Rival stops*, *Stint plan*; under *Improve*: *Coach*,
-  *Compare laps*, *Driver stats*; under *Setup* (experimental): *Setups*; under *Team*: *Sessions*, *Fuel data*; and your name, for the
-  team and your account.
+  *Compare laps*, *Driver stats*; under *Setup* (experimental): *Setups*, *Setup files*; under *Team*: *Sessions*, *Fuel data*;
+  and your name, for the team and your account.
 
 ## Install (every teammate)
 
@@ -349,7 +349,7 @@ picture (one that saw the green flag); when that PC goes quiet, it switches to a
 
   **A top driver's lap, for example from a VRS datapack:** open *My lap files* at the bottom of the
   page, click *Add a lap file* (or drop the file on the page) and pick the ghost lap, a `.blap` or
-  `.olap` file (`.sto` files are car setups). The page compares you with it at once; later it's
+  `.olap` file (`.sto` files are car setups: for *Setup files*). The page compares you with it at once; later it's
   under *Compare with*. It has to be the same car and track layout as clean laps of your own. Only
   you see your lap files. They have speed, throttle and brake, but no steering or driving line,
   and the fuel in that car isn't known.
@@ -378,6 +378,12 @@ picture (one that saw the green flag); when that PC goes quiet, it switches to a
   every setup on that track with who drove it, their best and typical lap, the fuel and the track temperature. Everyone in
   the team sees every setup, also one somebody bought: check whether its seller allows that. A faster lap doesn't prove a
   better setup, and the app can't change anything in the garage: you do. Laps added by hand have no setup.
+- **Setup files** (experimental): hand each other your setups. Choose the setup files (`.sto`, iRacing keeps them in
+  `Documents\iRacing\setups`) or drop them on the page, say which car and track they're for, add a note and share them.
+  Everyone in the team can download them; who shared a file, or an owner of the team, can delete it. Each car's list says
+  which folder a download goes into and how to load it in iRacing. iRacing encrypts the values in a setup file, so the
+  app can't show them from the file: once somebody has driven it, with the agent running, they're on *Setups*, and the
+  download is there too. Did you buy a setup? Check first whether its seller allows sharing.
 - **Sessions**: every session on the hub, newest first (the other pages list only the last
   12 hours): when, where, car, drivers, laps, stops and best lap. Open one (or *open* on a race
   in *Driver stats*) to see it on the three *Race* pages as it ended; the strip above them says
@@ -523,7 +529,7 @@ on the code with Claude Code.
 | `planner.py` | on the hub: the stint plans, before a race and followed during it |
 | `season.py` | on the hub: reads iRacing's season schedule (a PDF), to plan from |
 | `laps.py` | on the hub: laps from telemetry files, and comparing two |
-| `setups.py` | on the hub: the setup a lap was driven on as a sheet, and where another differs (experimental) |
+| `setups.py` | on the hub: the setup a lap was driven on as a sheet, and where another differs; the setup files the team shares (experimental) |
 | `coach.py` | on the hub: the Coach page's numbers |
 | `advisor.py` | on the hub: has Claude write the Coach page's advice, and checks its numbers |
 | `olap.py` | on the hub: reads iRacing's lap files (`.blap`, `.olap`) and keeps each user's own |

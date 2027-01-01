@@ -1,5 +1,5 @@
-"""The Setups page (experimental): the setup each lap was driven on, as a sheet laid out like iRacing's garage, and where
-another one differs. Hub side, standard library only.
+"""The Setup pages (experimental): on Setups the setup each lap was driven on, as a sheet laid out like iRacing's garage, and
+where another one differs; on Setup files the team's own setup files (SetupFiles). Hub side, standard library only.
 
 An agent's lap has its "rig" (ibtcar.py): the garage as iRacing writes it ("Chassis/LeftFront/Camber":
 "-4.0 deg"; every car has its own options and names for them), the setup's name, and what the driver had on
@@ -9,10 +9,20 @@ fuel) doesn't count, and neither does what's on the wheel, which is the sheet's 
 """
 from __future__ import annotations
 
+import base64
+import gzip
 import hashlib
+import json
 import math
+import os
 import re
 import statistics
+import struct
+import threading
+import time
+import unicodedata
+import zlib
+from urllib.parse import quote
 
 KNOWN_V = 2                    # the "rig" this hub keeps whole (ibtcar.RIG_V), and the version it's stored as
 RIG_V = 9                      # a newer agent's is taken too, up to here; that agent sends it again once the hub knows more
@@ -201,8 +211,14 @@ def _typical(ls, near):
     return round(statistics.median(s["lap_time"] for s in ls if s["lap_time"] <= best * near), 3)
 
 
+def _when(s):
+    """Puts laps in the order they were driven: `start` is when their file began, `t_start` the session's clock."""
+    return s.get("start") or 0, s.get("t_start") or 0, s["id"]
+
+
 def groups(laps, near=1.03):
-    """The setups of these laps (the index's, of one track and car), the last one driven first: [{"id", "label", "names", "modified", "laps", "best", "last", "lap" (one with it),
+    """The setups of these laps (the index's, of one track and car), the last one driven first: [{"id", "label", "names", "saved" (the names
+    it was driven under as it's saved), "modified", "laps", "best", "last", "lap" (one with it),
     "drivers": [{"name", "laps", "best", "typical"}], "fuel", "track_temp", "air", "wheel"}], and how many
     laps have no setup."""
     by, unknown = {}, 0
@@ -211,16 +227,18 @@ def groups(laps, near=1.03):
             by.setdefault(s["setup_id"], []).append(s)
         else:
             unknown += 1
-    out = []
+    out, first, last = [], {}, {}
     for sid, ls in by.items():
-        when = lambda s: ((s.get("start") or 0) + (s.get("t_start") or 0), s["id"])
-        ls.sort(key=when)
-        who, names = {}, {}
+        ls.sort(key=_when)
+        first[sid], last[sid] = _when(ls[0]), _when(ls[-1])
+        who, names, saved = {}, {}, set()
         for s in ls:
             who.setdefault(s["driver"].lower(), []).append(s)
             if s.get("setup_name"):
                 names[s["setup_name"]] = names.get(s["setup_name"], 0) + 1
-        out.append({"id": sid, "names": sorted(names, key=lambda n: (-names[n], n)), "modified": bool(ls[-1].get("setup_modified")),
+                if not s.get("setup_modified"):
+                    saved.add(s["setup_name"])
+        out.append({"id": sid, "names": sorted(names, key=lambda n: (-names[n], n)), "saved": sorted(saved), "modified": bool(ls[-1].get("setup_modified")),
                     "laps": len(ls), "best": min(s["lap_time"] for s in ls), "first": ls[0].get("start") or 0, "last": ls[-1].get("start") or 0,
                     "lap": ls[-1]["id"], "fuel": _range(s.get("fuel") for s in ls), "track_temp": _range(s.get("track_temp") for s in ls),
                     "air": _range(s.get("air") for s in ls),
@@ -229,11 +247,11 @@ def groups(laps, near=1.03):
                                        for x in who.values()), key=lambda d: d["best"])})
     # one name for several setups (it was changed): numbered as they were first driven
     seen = {}
-    for g in sorted(out, key=lambda g: (g["first"], g["id"])):
+    for g in sorted(out, key=lambda g: first[g["id"]]):
         n = g["names"][0] if g["names"] else "Setup without a name"
         seen[n] = seen.get(n, 0) + 1
         g["label"] = n + (f" ({seen[n]})" if seen[n] > 1 else "")
-    return sorted(out, key=lambda g: (-g["last"], g["id"])), unknown
+    return sorted(out, key=lambda g: last[g["id"]], reverse=True), unknown
 
 
 def wheel(ga, a, gb=None, b=None):
@@ -260,3 +278,150 @@ def _span(r, digits):
     if digits > 1 and all(t.endswith("0") for t in texts):
         texts = [t[:-1] for t in texts]
     return "–".join(dict.fromkeys(texts))
+
+
+# ---- setup files (.sto), shared in the team ------------------------------------------------------------
+MAX_FILE = 500_000             # bytes; a GT3's is 18 KB, most of it iRacing's own notes on it
+FILE_ID = re.compile(r"^[0-9a-f]{16}$")
+
+
+def check_file(data):
+    """ValueError unless this is an iRacing setup file. The values in it are encrypted, so its start has to tell:
+    a version (3 in 2026), and then how long the rest is."""
+    version, size = struct.unpack_from("<2I", data) if len(data) >= 16 else (0, 0)
+    if not 1 <= version <= 99:
+        raise ValueError("This isn't an iRacing setup file (.sto).")
+    if version == 3 and 16 + size > len(data):
+        raise ValueError("This setup file is cut short: copy it again from the PC it was made on.")
+
+
+def _line(text, most):
+    """What someone typed as one line, without control or invisible characters."""
+    text = "".join(" " if unicodedata.category(c)[0] == "C" else c for c in str(text or ""))
+    return " ".join(text.split())[:most].strip()
+
+
+def file_name(name):
+    """A file's name without its folder and .sto, and without what Windows doesn't take in one."""
+    name = re.sub(r'[<>:"|?*]', "", re.split(r"[\\/]", _line(name, 300))[-1])
+    return re.sub(r"(\.sto)+$", "", name.strip(), flags=re.I).strip(" .")[:100].strip(" .") or "setup"
+
+
+def download_header(name):
+    """Content-Disposition for a setup file, its name in plain letters and as it is."""
+    plain = re.sub(r"[^A-Za-z0-9 ._()+-]+", "_", name)
+    return f"attachment; filename=\"{plain}.sto\"; filename*=UTF-8''{quote(name + '.sto', safe='')}"
+
+
+class SetupFiles:
+    """The setup files the team shares, <data>/setups/<id>.json.gz: each with the file as it came and what was said
+    about it. The same file again is the one that's here, unless it's for another track (or car)."""
+
+    MAX_FILES, MAX_BYTES = 1000, 100_000_000
+
+    def __init__(self, data_dir):
+        self.dir = os.path.join(data_dir, "setups")
+        self.lock = threading.Lock()
+        self._known = None             # id -> what's listed; read when it's first asked for
+
+    def _path(self, fid):
+        return os.path.join(self.dir, fid + ".json.gz")
+
+    def _read(self, fid):
+        try:
+            with gzip.open(self._path(fid), "rt", encoding="utf-8") as f:
+                return {**json.load(f), "id": fid}
+        except (OSError, EOFError, ValueError, TypeError, zlib.error):
+            return None
+
+    def _all(self):
+        if self._known is None:
+            try:
+                ids = [n[:-8] for n in os.listdir(self.dir) if n.endswith(".json.gz") and FILE_ID.match(n[:-8])]
+            except OSError:
+                ids = []
+            self._known = {fid: {k: v for k, v in e.items() if k != "data"} for fid in ids if (e := self._read(fid))}
+        return self._known
+
+    def add(self, data, name, car, track=None, note=None, by=None, uid=None, now=None):
+        """(what's listed of it, True if new). car, track: their keys (Catalog), no track: for any. by, uid: who shares it.
+        ValueError: no setup file, or no car; OverflowError: no room."""
+        if not str(name or "").lower().endswith(".sto"):
+            raise ValueError("This isn't an iRacing setup file (.sto).")
+        check_file(data)
+        car, track = _line(car, 80), _line(track, 80) or None
+        if not car:
+            raise ValueError("Pick the car this setup is for.")
+        fid = hashlib.sha256(b"\0".join((data, car.encode(), (track or "").encode()))).hexdigest()[:16]
+        e = {"name": file_name(name), "car": car, "track": track, "note": _line(note, 300) or None, "by": by, "uid": uid,
+             "at": time.time() if now is None else now, "size": len(data)}
+        with self.lock:
+            have = self._all()
+            if fid in have:
+                return dict(have[fid]), False
+            if len(have) >= self.MAX_FILES or sum(x["size"] for x in have.values()) + len(data) > self.MAX_BYTES:
+                raise OverflowError("There's no room for another setup file: delete some old ones first.")
+            os.makedirs(self.dir, exist_ok=True)
+            tmp = self._path(fid) + ".tmp"
+            with open(tmp, "wb") as f:
+                f.write(gzip.compress(json.dumps({**e, "data": base64.b64encode(data).decode()}).encode("utf-8"), 6))
+            os.replace(tmp, self._path(fid))
+            have[fid] = {**e, "id": fid}
+            return dict(have[fid]), True
+
+    def list(self):
+        """What's listed of every file, the newest first."""
+        with self.lock:
+            return sorted((dict(e) for e in self._all().values()), key=lambda e: (-e["at"], e["id"]))
+
+    def get(self, fid):
+        """One file, its bytes in "data", or None."""
+        if not isinstance(fid, str) or not FILE_ID.match(fid):
+            return None
+        with self.lock:
+            e = self._read(fid)
+        return {**e, "data": base64.b64decode(e["data"])} if e else None
+
+    def delete(self, fid):
+        with self.lock:
+            if self._all().pop(fid, None) is None:
+                return False
+            try:
+                os.remove(self._path(fid))
+            except FileNotFoundError:
+                pass
+            return True
+
+
+# iRacing writes the name of the file a setup was loaded from into the telemetry: that's how a file and the laps on it find
+# each other, in the file's car and, when it's for one track, there
+def _called(name, car):
+    return ((name or "").strip().casefold()[:MAX_TEXT].strip(), (car or "").strip().casefold())
+
+
+def _there(f, track):
+    return f["track"] is None or f["track"].casefold() == (track or "").strip().casefold()
+
+
+def driven(files, laps):
+    """Per file (its id) what was driven on it last: {"track", "car", "setup" (its id in groups), "laps", "best", "drivers"}. laps: the
+    index's; on a setup that was changed since it was saved they aren't on the file."""
+    by, out = {}, {}
+    for s in laps:
+        if s.get("setup_id") and s.get("setup_name") and not s.get("setup_modified"):
+            by.setdefault(_called(s["setup_name"], s.get("car_path")), []).append(s)
+    for f in files:
+        ls = [s for s in by.get(_called(f["name"], f["car"]), ()) if _there(f, s.get("track_path"))]
+        if ls:
+            last = max(ls, key=_when)
+            ls = sorted((s for s in ls if (s["setup_id"], s.get("track_path")) == (last["setup_id"], last.get("track_path"))), key=lambda s: s["lap_time"])
+            out[f["id"]] = {"track": last.get("track_path"), "car": last.get("car_path"), "setup": last["setup_id"], "laps": len(ls),
+                            "best": ls[0]["lap_time"], "drivers": list(dict.fromkeys(s["driver"] for s in ls))}
+    return out
+
+
+def file_of(g, files, track, car):
+    """The newest of the shared files that hold this setup (one of groups'), or None. Changed in the garage it still has the name of the
+    file it came from, so only the names it was saved under count."""
+    names = {_called(n, car) for n in g["saved"]}
+    return next((f["id"] for f in files if _called(f["name"], f["car"]) in names and _there(f, track)), None)

@@ -1,12 +1,17 @@
-"""The Setups page (experimental): the setup read from an .ibt (ibtcar.py), what makes two laps' setups the
-same, the sheet of one setup or of two (setups.py), and the page's endpoint. Every setup here is made up."""
+"""The Setup pages (experimental): the setup read from an .ibt (ibtcar.py), what makes two laps' setups the
+same, the sheet of one setup or of two (setups.py), the setup files the team shares, and the pages' endpoints.
+Every setup here is made up."""
+import gzip
+import http.client
 import json
 import os
 import random
 import re
+import struct
 import sys
 import tempfile
 import unittest
+import urllib.error
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -17,7 +22,8 @@ import ibt                                                    # noqa: E402
 import ibtcar                                                 # noqa: E402
 import ibtfile                                                # noqa: E402
 import setups                                                 # noqa: E402
-from hub import Hub                                           # noqa: E402
+from hub import Hub, Teams                                    # noqa: E402
+from test_hub import Browser                                  # noqa: E402
 from test_laps import make_lap, start_server                  # noqa: E402
 
 BASE = ibtcar.setup("CarSetup:\n" + ibtfile.GARAGE)
@@ -47,6 +53,12 @@ def lap(n, values=BASE, driver="Bas", time=None, name="base", start=1797500000, 
     if values:
         x["rig"] = {"v": 1, "setup": values, "name": name, "modified": False, "dc": {"bias": bias, "abs": 4, "tc": 5}, "air": 19.0, "track_temp": 27.0, "fuel": fuel}
     return {**x, **kw}
+
+
+def sto(seed=1, notes="Made up."):
+    """A setup file as iRacing writes it: a version and three lengths, the values (encrypted: here noise), the garage's notes."""
+    values, text = random.Random(seed).randbytes(1904), notes.encode("utf-16-le")
+    return struct.pack("<4I", 3, len(values) + len(text) + 40, len(values), len(text)) + values + text + bytes(40)
 
 
 class Reading(unittest.TestCase):
@@ -224,6 +236,16 @@ class Page(unittest.TestCase):
         self.assertEqual((jim["sel"]["driver"], [g["laps"] for g in jim["setups"]], jim["sel"]["b"], jim["setups"][0]["label"]), ("Jim", [2], None, "jims name"))
         self.assertEqual(lines(jim["sheet"])[2], ("Chassis", None, "ARB setting", None, "4", "3"))
 
+    def test_in_the_order_they_were_driven(self):
+        """Numbered from the first, listed and picked from the last, whatever their ids are: within one recording by the session's clock,
+        which says nothing about another session's."""
+        on = lambda n: change(BASE, RarbSetting=str(n))
+        self.add(lap(90, on(7), start=1797495000), *[lap(n, on(n)) for n in (4, 1, 3, 6, 2, 5)])       # the older one from 2.5 h into its session
+        v = self.hub.setup_view()
+        self.assertEqual([(g["id"], g["label"]) for g in v["setups"]],
+                         [(setups.setup_id(on(n)), label) for n, label in ((6, "base (7)"), (5, "base (6)"), (4, "base (5)"), (3, "base (4)"), (2, "base (3)"), (1, "base (2)"), (7, "base"))])
+        self.assertEqual((v["sel"]["a"], v["sel"]["b"]), (setups.setup_id(on(6)), setups.setup_id(on(5))))
+
     def test_one_of_them_alone(self):
         self.add(lap(1), lap(2, change(BASE, RarbSetting="1"), start=1797600000))
         new, old = (g["id"] for g in self.hub.setup_view()["setups"])
@@ -282,6 +304,232 @@ class Page(unittest.TestCase):
             urllib.request.urlopen(urllib.request.Request(url + "/api/setup?driver=Bas", headers={"X-Team-Key": "k", "If-None-Match": etag}), timeout=5)
         self.assertEqual(e.exception.code, 304)
         self.assertEqual(call("/api/setup", **{"X-Team-Key": "wrong"})[0], 401)
+
+
+class Files(unittest.TestCase):
+    """The setup files the team shares (SetupFiles)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.files = setups.SetupFiles(self.tmp.name)
+
+    def test_a_file_comes_back_as_it_was_shared(self):
+        e, new = self.files.add(sto(), "C:\\setups\\race v3.STO", "ferrari296gt3", "misano gp", " softer\n rear ", "Bas", 7, now=100)
+        self.assertEqual(({k: v for k, v in e.items() if k != "id"}, new),
+                         ({"name": "race v3", "car": "ferrari296gt3", "track": "misano gp", "note": "softer rear", "by": "Bas", "uid": 7, "at": 100, "size": len(sto())}, True))
+        self.assertEqual(self.files.get(e["id"]), {**e, "data": sto()})
+        self.assertEqual(self.files.add(sto(), "other name.sto", "ferrari296gt3", "misano gp", now=200), (e, False))            # it's here already
+        more = [self.files.add(sto(), "race v3.sto", "ferrari296gt3", track, now=at)[0] for track, at in (("monza full", 300), ("", 400))]     # for other tracks
+        self.assertEqual([(f["id"], f["track"]) for f in self.files.list()], [(more[1]["id"], None), (more[0]["id"], "monza full"), (e["id"], "misano gp")])
+        again = setups.SetupFiles(self.tmp.name)                       # a restarted hub
+        self.assertEqual((again.list(), again.get(e["id"])["data"]), (self.files.list(), sto()))
+        self.assertEqual([again.delete(e["id"]), again.delete(e["id"]), again.get(e["id"])], [True, False, None])
+        self.assertEqual([f["id"] for f in setups.SetupFiles(self.tmp.name).list()], [more[1]["id"], more[0]["id"]])
+        for odd in (None, "", "../index", "0" * 15, 5):
+            self.assertIsNone(again.get(odd))
+
+    def test_only_setup_files(self):
+        for bad in (b"", b"MZ\x90\0" + bytes(99), b"PK\3\4" + bytes(99), b"<html>" + bytes(99), bytes(99), sto()[:-60]):
+            with self.assertRaises(ValueError, msg=bad[:9]):
+                self.files.add(bad, "a.sto", "ferrari296gt3")
+        for name, car in (("a.exe", "ferrari296gt3"), (None, "ferrari296gt3"), ("a.sto", ""), ("a.sto", None)):
+            with self.assertRaises(ValueError, msg=name):
+                self.files.add(sto(), name, car)
+        self.assertEqual((self.files.list(), os.listdir(self.tmp.name)), ([], []))
+        self.assertTrue(self.files.add(sto() + bytes(24), "a.sto", "ferrari296gt3")[1])                 # some have more behind it
+
+    def test_names_windows_and_a_header_can_take(self):
+        for name, want in (("a/b\\c d.sto", "c d"), ("x\r\nSet-Cookie: y.sto", "x Set-Cookie y"), ('q<"1">|?*.sto', "q1"), ("v1.sto.STO", "v1"),
+                           ("..sto", "setup"), ("spa\u202eexe.sto", "spa exe"), ("Zürich é.sto", "Zürich é"), ("x" * 400 + ".sto", "x" * 100)):
+            self.assertEqual(setups.file_name(name), want)
+            header = setups.download_header(want)
+            self.assertRegex(header, r'^attachment; filename="[A-Za-z0-9 ._()+-]+\.sto"; filename\*=UTF-8\'\'[A-Za-z0-9._~%-]+\.sto$')
+        self.assertIn("UTF-8''Z%C3%BCrich%20%C3%A9.sto", setups.download_header("Zürich é"))
+
+    def test_there_is_a_limit(self):
+        self.files.MAX_FILES = 2
+        for i in (1, 2):
+            self.files.add(sto(i), f"{i}.sto", "ferrari296gt3")
+        with self.assertRaises(OverflowError):
+            self.files.add(sto(3), "3.sto", "ferrari296gt3")
+        self.assertFalse(self.files.add(sto(1), "1.sto", "ferrari296gt3")[1])                           # what's here stays here
+        self.files.MAX_FILES, self.files.MAX_BYTES = 9, 2 * len(sto()) + 9
+        with self.assertRaises(OverflowError):
+            self.files.add(sto(3), "3.sto", "ferrari296gt3")
+        self.files.delete(self.files.list()[0]["id"])
+        self.assertTrue(self.files.add(sto(3), "3.sto", "ferrari296gt3")[1])
+
+    def test_a_damaged_one_is_left_out(self):
+        e, _ = self.files.add(sto(), "a.sto", "ferrari296gt3")
+        with open(self.files._path(e["id"]), "rb") as f:
+            whole = f.read()
+        for i, text in enumerate((b"", b"no gzip", whole[:-200], whole[:40] + b"xx" + whole[42:], gzip.compress(b"[1]"), gzip.compress(b"{"))):
+            with open(self.files._path(f"{i:016x}"), "wb") as f:
+                f.write(text)
+        self.assertEqual([f["id"] for f in setups.SetupFiles(self.tmp.name).list()], [e["id"]])
+
+
+class FilesAndLaps(unittest.TestCase):
+    """A file and the laps driven on it find each other by the name iRacing writes into the telemetry."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.hub = Hub("k", self.tmp.name)
+        self.addCleanup(self.hub.close)
+        soft = change(BASE, RarbSetting="1")
+        changed = lap(7, soft, start=1797700000)
+        changed["rig"]["modified"] = True                              # changed in the garage, and not saved
+        for x in (lap(1, time=41.0), lap(2, time=40.5), lap(3, driver="Jim", time=40.0), lap(4, time=39.0, incidents=4),
+                  lap(5, soft, name="Base v2", start=1797600000), changed):
+            self.hub.laps.add(x)
+
+    def share(self, name, track="testring full", at=1.0, car="ferrari296gt3"):
+        return self.hub.shared.add(sto(name + str(at)), name + ".sto", car, track, by="Bas", uid=1, now=at)[0]["id"]
+
+    def test_what_was_driven_on_a_file(self):
+        base, v2, unused = self.share("base"), self.share("BASE V2"), self.share("never driven")
+        files = {f["id"]: f for f in self.hub.setup_files()["files"]}
+        d = files[base]["driven"]
+        self.assertEqual({k: v for k, v in d.items() if k != "setup"},
+                         {"track": "testring full", "car": "ferrari296gt3", "laps": 3, "best": 40.0, "drivers": ["Jim", "Bas"]})
+        self.assertEqual((files[v2]["driven"]["laps"], files[unused]["driven"]), (1, None))
+        v = self.hub.setup_view(track=d["track"], car=d["car"], a=d["setup"], b="none")               # "see its values"
+        self.assertEqual((v["sel"]["a"], lines(v["sheet"])[2][-2:]), (d["setup"], ("4", "3")))
+        self.assertEqual({g["label"]: g["file"] for g in v["setups"]}, {"base": base, "Base v2": v2})
+
+    def test_a_changed_setup_isn_t_the_file(self):
+        """Changed in the garage it still has the name of the file it was loaded from; saved under another, it's that file."""
+        stiff = change(BASE, RarbSetting="5")
+        changed = lap(30, stiff, start=1797800000)
+        changed["rig"]["modified"] = True
+        self.hub.laps.add(changed)
+        base = self.share("base")
+        mine = lambda: next(g for g in self.hub.setup_view()["setups"] if g["id"] == setups.setup_id(stiff))
+        self.assertEqual((mine()["label"], mine()["modified"], mine()["file"]), ("base (2)", True, None))
+        driven = next(f for f in self.hub.setup_files()["files"] if f["id"] == base)["driven"]
+        self.assertEqual((driven["setup"], driven["laps"]), (setups.setup_id(BASE), 3))
+        self.hub.laps.add(lap(31, stiff, name="base v3", start=1797800000))
+        self.assertEqual((mine()["names"], mine()["modified"], mine()["file"]), (["base", "base v3"], False, None))      # not the file "base"
+        v3 = self.share("base v3")
+        self.assertEqual(mine()["file"], v3)
+
+    def test_the_same_name_elsewhere(self):
+        other = self.share("base", "monza full", at=9)
+        car = self.share("base", at=8, car="bmwm4gt3")
+        file = lambda: next(g["file"] for g in self.hub.setup_view()["setups"] if g["label"] == "base")
+        self.assertIsNone(file())
+        self.assertEqual([f["driven"] for f in self.hub.setup_files()["files"]], [None, None])
+        anywhere = self.share("base", None, at=2)                       # for any track: this one too
+        self.assertEqual(file(), anywhere)
+        newer = self.share("base", at=3)
+        self.assertEqual(file(), newer)
+        self.assertEqual(len({other, car, anywhere, newer}), 4)
+
+    def test_a_file_for_any_track(self):
+        """It shows where it was driven last: in the newest recording, though the older one is from later in its session."""
+        fid = self.share("base", None)
+        there = lap(2, start=1797995000, driver="Jim")
+        there.update(track="Other Ring", track_path="otherring full")
+        for x in (lap(90, start=1797990000), there):
+            self.hub.laps.add(x)
+        d = next(f for f in self.hub.setup_files()["files"] if f["id"] == fid)["driven"]
+        self.assertEqual((d["track"], d["laps"], d["drivers"]), ("otherring full", 1, ["Jim"]))
+
+    def test_a_long_name(self):
+        name = "a name with more than sixty characters, as some shops give their setups v12"
+        self.hub.laps.add(lap(20, change(BASE, RarbSetting="5"), name=name[:setups.MAX_TEXT].strip(), start=1797900000))      # as the agent cuts it
+        fid = self.share(name)
+        self.assertEqual(self.hub.setup_files()["files"][0]["driven"]["laps"], 1)
+        self.assertEqual(self.hub.setup_view()["setups"][0]["file"], fid)
+
+    def test_what_the_page_fills_in(self):
+        v = self.hub.setup_files()
+        self.assertEqual((v["files"], v["drove"]), ([], {n: ["ferrari296gt3", "testring full"] for n in ("base", "base v2")}))
+        self.assertEqual(v["names"], {"cars": {"ferrari296gt3": "Ferrari 296 GT3"}, "tracks": {"testring full": "Test Ring"}})
+
+
+class FilesOverHttp(unittest.TestCase):
+    """Who may share, see and delete a setup file. Jim owns the team, Bas is in it, Eve is in another."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.teams = Teams(self.tmp.name, "k", first=Hub("k", self.tmp.name))
+        self.addCleanup(self.teams.close)
+        self.srv, self.base = start_server(self.teams)
+        self.addCleanup(self.srv.server_close)
+        self.addCleanup(self.srv.shutdown)
+        self.jim, self.bas, self.eve = (Browser(self.base) for _ in range(3))
+        self.assertEqual(self.jim("/api/setup", {"key": "k", "name": "Jim", "password": "jim-secret"})[0], 200)
+        for who, name, path in ((self.bas, "Bas", "/api/team/invites"), (self.eve, "Eve", "/api/admin/teams")):
+            token = self.jim(path, {"name": "Other Racing"})[1]["token"]
+            self.assertEqual(who("/api/link", {"token": token, "name": name, "password": name.lower() + "-secret"})[0], 200)
+
+    def raw(self, who, path, data=None, **headers):
+        h = {"Cookie": who.cookie if who else None, "X-Teamdash": "1", **headers}
+        try:
+            with urllib.request.urlopen(urllib.request.Request(self.base + path, data=data, headers={k: v for k, v in h.items() if v}), timeout=5) as r:
+                return r.status, r.read(), r.headers
+        except urllib.error.HTTPError as e:
+            return e.code, e.read(), e.headers
+
+    def share(self, who, name="race%20v3.sto", data=None, more="&car=Ferrari+296+GT3&track=misano+gp&note=full+tank+%26+stable", **headers):
+        code, body, _ = self.raw(who, f"/api/setup/files?name={name}{more}", data or sto(), **headers)
+        return code, json.loads(body)
+
+    def test_shared_downloaded_and_deleted(self):
+        code, d = self.share(self.bas)
+        self.assertEqual((code, d["name"], d["new"]), (200, "race v3", True))
+        path = "/api/setup/files/" + d["id"]
+        code, v = self.jim("/api/setup/files")
+        f = v["files"][0]
+        self.assertEqual((code, f["name"], f["car"], f["track"], f["note"], f["by"], f["mine"]), (200, "race v3", "ferrari296gt3", "misano gp", "full tank & stable", "Bas", True))
+        self.assertNotIn("uid", f)
+        for who in (self.jim, self.bas):
+            code, body, h = self.raw(who, path)
+            self.assertEqual((code, body, h["Content-Type"], h["X-Content-Type-Options"]), (200, sto(), "application/octet-stream", "nosniff"))
+            self.assertEqual(h["Content-Disposition"], "attachment; filename=\"race v3.sto\"; filename*=UTF-8''race%20v3.sto")
+        self.assertEqual(self.share(self.jim)[1], {**d, "new": False})
+        etag = self.raw(self.bas, "/api/setup/files")[2]["ETag"]
+        self.assertEqual(self.raw(self.bas, "/api/setup/files", **{"If-None-Match": etag})[0], 304)
+        self.assertEqual(self.bas(path, method="DELETE")[0], 200)
+        self.assertEqual((self.raw(self.jim, path)[0], self.jim("/api/setup/files")[1]["files"], self.bas(path, method="DELETE")[0]), (404, [], 404))
+
+    def test_only_who_shared_it_or_an_owner_deletes(self):
+        mine = self.share(self.jim)[1]["id"]
+        his = self.share(self.bas, "b.sto", sto(2))[1]["id"]
+        self.assertEqual({f["id"]: f["mine"] for f in self.bas("/api/setup/files")[1]["files"]}, {mine: False, his: True})
+        self.assertEqual(self.bas("/api/setup/files/" + mine, method="DELETE")[0], 403)
+        self.assertEqual(self.jim("/api/setup/files/" + his, method="DELETE", page=False)[0], 403)      # not from the dashboard
+        self.assertEqual(len(self.jim("/api/setup/files")[1]["files"]), 2)
+        self.assertEqual(self.jim("/api/setup/files/" + his, method="DELETE")[0], 200)
+
+    def test_another_team_and_nobody(self):
+        fid = self.share(self.bas)[1]["id"]
+        self.assertEqual((self.eve("/api/setup/files")[1]["files"], self.raw(self.eve, "/api/setup/files/" + fid)[0]), ([], 404))
+        self.assertEqual(self.eve("/api/setup/files/" + fid, method="DELETE")[0], 404)
+        self.assertEqual(self.raw(self.eve, f"/api/setup/files/{fid}?team=1")[0], 403)
+        for path in ("/api/setup/files", "/api/setup/files/" + fid):
+            self.assertEqual(self.raw(None, path)[0], 401)
+        self.assertEqual(self.share(None)[0], 401)
+        self.assertEqual(self.share(self.bas, **{"X-Teamdash": None})[0], 403)
+        key = {"X-Team-Key": "k"}                                                                       # an agent's key reads, but shares nothing
+        self.assertEqual((self.raw(None, "/api/setup/files/" + fid, **key)[1], self.share(None, **key)[0]), (sto(), 403))
+        self.assertEqual(json.loads(self.raw(None, "/api/setup/files", **key)[1])["files"][0]["mine"], False)
+
+    def test_what_is_refused(self):
+        self.assertEqual(self.share(self.bas, data=b"PK\3\4" + bytes(99)), (400, {"error": "This isn't an iRacing setup file (.sto)."}))
+        self.assertEqual(self.share(self.bas, more=""), (400, {"error": "Pick the car this setup is for."}))
+        self.teams.hub(1).shared.MAX_FILES = 0
+        self.assertEqual(self.share(self.bas)[0], 507)
+        for size, want in ((setups.MAX_FILE + 1, 413), (0, 400)):
+            con = http.client.HTTPConnection(self.base[7:], timeout=5)
+            con.request("POST", "/api/setup/files?name=a.sto", headers={"Cookie": self.bas.cookie, "X-Teamdash": "1", "Content-Length": str(size)})
+            self.assertEqual(con.getresponse().status, want)
+            con.close()
+        self.assertEqual(self.bas("/api/setup/files")[1]["files"], [])
 
 
 if __name__ == "__main__":

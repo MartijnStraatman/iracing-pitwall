@@ -270,11 +270,11 @@ td details summary{cursor:pointer;margin-top:3px;width:max-content}
 .sesslist{margin:4px 0 2px;padding-left:16px;font-size:12px;color:var(--text-secondary);white-space:normal}
 .sesslist li{margin:3px 0}
 details.card[open] summary{margin-bottom:6px}
-#setups .card{margin:10px 0}
-#setups .h3{font-weight:650;font-size:15px;margin:0 0 4px}
+:is(#setups,#sfiles) .card{margin:10px 0}
+:is(#setups,#sfiles) .h3{font-weight:650;font-size:15px;margin:0 0 4px}
 #setups .h3.more{margin-top:16px}
-#setups .sub{font-size:12px;color:var(--text-muted)}
-#setups td.l{white-space:normal;overflow-wrap:anywhere}
+:is(#setups,#sfiles) .sub{font-size:12px;color:var(--text-muted)}
+:is(#setups,#sfiles) td.l{white-space:normal;overflow-wrap:anywhere}
 #setups .cmppick{align-items:flex-start}
 #setups .cmppick .car{align-self:end;padding-bottom:5px}
 .supair{flex-basis:100%;display:flex;flex-wrap:wrap;gap:10px 24px}
@@ -297,6 +297,16 @@ details.card[open] summary{margin-bottom:6px}
 #coach .card{margin:10px 0}
 #coach .h3{font-weight:650;font-size:15px;margin-bottom:2px}
 #coach .sub{font-size:12px;color:var(--text-muted)}
+.sfnew{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin-top:10px}
+.sfnew b{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}.sfnew input.txt{flex:1 1 240px;min-width:0;height:34px;font-size:13px}.sfnew .err{flex-basis:100%;order:4}
+@media (max-width:560px){.sfnew b{flex:1 1 0}.sfnew input.txt{order:3;flex-basis:100%}.sfhead select{flex:1 1 100%}}
+#sfiles .cmpadd{margin-top:12px}#sfiles .pfields{margin-top:10px}
+.sfhead{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 14px;margin-top:20px}
+.sfhead h2{margin:0}.sfhead select{min-width:0;max-width:100%}
+#sfiles td{vertical-align:baseline;padding-bottom:7px}#sfiles :is(th,.nw){white-space:nowrap}
+#sfiles th:nth-child(2){width:32%}#sfiles th:nth-child(3){width:112px}      /* a card's columns under the other's */
+#sfiles td.sfdo{white-space:nowrap;text-align:right;width:1%}
+#sfiles.drop{outline:2px dashed var(--accent);outline-offset:6px;border-radius:var(--r)}
 #coach.drop{outline:2px dashed var(--accent);outline-offset:6px;border-radius:var(--r)}
 #coach .row{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 #coach .row .card{margin:0}
@@ -657,7 +667,7 @@ const TABS = {home: {every: 5000, load: loadHome}, team: {every: 1000, load: loa
               report: {every: 10000, load: loadReport, nav: "field"}, drivers: {every: 10000, load: loadDrivers},
               sessions: {every: 30000, load: loadSessions}, fuel: {every: 5000, load: loadFuel},
               compare: {every: 30000, load: loadCompare}, plan: {every: 10000, load: loadPlan},
-              coach: {every: 30000, load: loadCoach}, setups: {every: 30000, load: loadSetups},
+              coach: {every: 30000, load: loadCoach}, setups: {every: 30000, load: loadSetups}, setupfiles: {every: 30000, load: loadSetupFiles},
               account: {every: 30000, load: loadAccount}};
 let tab = "team", gen = 0, timer = null;
 // ---- the menu: the same pages in the sidebar and, on a phone, in the bar and its sheet
@@ -666,12 +676,13 @@ const ICON = {home: '<path d="M3 11l9-8 9 8M5 9.5V21h14V9.5M10 21v-6h4v6"/>', te
   coach: '<path d="M4 20V4M4 5h13l-3 4 3 4H4"/>', compare: '<path d="M3 16c4 0 4-9 8-9s4 7 10 7M3 11c5 0 5 8 9 8s4-11 9-11"/>', drivers: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-9 16-9 16 0"/>',
   plan: '<path d="M3 6h9M8 12h9M13 18h8"/><path d="M3 3v18"/>',
   setups: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',
+  setupfiles: '<path d="M12 3v11M7.5 9.5L12 14l4.5-4.5M4 16v5h16v-5"/>',
   sessions: '<path d="M4 5h16v16H4zM4 10h16M8 2v5M16 2v5"/>', fuel: '<path d="M4 21V4h9v17M3 21h11M4 10h9M13 8l4 3v6a2 2 0 0 0 4 0V9l-3-3"/>', account: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-9 16-9 16 0"/>',
   more: '<path d="M4 6h16M4 12h16M4 18h16"/>'};
 const MENU = [["", ["home"]], ["Race", ["team", "race", "field", "plan"]], ["Improve", ["coach", "compare", "drivers"]],
-              ["Setup", ["setups"], "experimental"], ["Team", ["sessions", "fuel"]]];
+              ["Setup", ["setups", "setupfiles"], "experimental"], ["Team", ["sessions", "fuel"]]];
 const PAGE = {home: "Home", team: "Car", race: "Trackmap", field: "Rival stops", plan: "Stint plan", coach: "Coach", compare: "Compare laps", drivers: "Driver stats",
-              setups: "Setups", sessions: "Sessions", fuel: "Fuel data", account: "Team and account"};
+              setups: "Setups", setupfiles: "Setup files", sessions: "Sessions", fuel: "Fuel data", account: "Team and account"};
 const STRIP_TABS = ["team", "race", "field", "report"];       // the pages about one session
 const icon = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[k]}</svg>`;
 let carLive = false, liveAt = 0;
@@ -771,6 +782,11 @@ async function api(path, opts = {}, ms = 4000){
   const b = document.getElementById("conn");
   if (b) b.style.display = "none";
   return r;
+}
+function dropZone(root, add){                       // files dropped anywhere on this page
+  root.addEventListener("dragover", e => { if ([...(e.dataTransfer.types || [])].includes("Files")) { e.preventDefault(); root.classList.add("drop"); } });
+  root.addEventListener("dragleave", e => { if (e.target === root || !root.contains(e.relatedTarget)) root.classList.remove("drop"); });
+  root.addEventListener("drop", e => { e.preventDefault(); root.classList.remove("drop"); if (e.dataTransfer.files.length) add([...e.dataTransfer.files]); });
 }
 const connText = () => `No answer from the hub${lastOk ? ` for ${clock(since(lastOk))}` : ""}: is it running, and is this PC connected (Tailscale / tunnel)?`;
 const connDiv = () => `<div id="conn" class="banner"${hubDown ? "" : ' style="display:none"'}>${hubDown ? esc(connText()) : ""}</div>`;
@@ -3096,9 +3112,7 @@ function bindCompare(root){
       if (b) { b.textContent = "Upload " + plural(f.pick.size, "lap"); b.disabled = !f.pick.size; }
     }
   });
-  root.addEventListener("dragover", e => { if ([...(e.dataTransfer.types || [])].includes("Files")) { e.preventDefault(); root.classList.add("drop"); } });
-  root.addEventListener("dragleave", e => { if (e.target === root || !root.contains(e.relatedTarget)) root.classList.remove("drop"); });
-  root.addEventListener("drop", e => { e.preventDefault(); root.classList.remove("drop"); if (e.dataTransfer.files.length) cmpAddFiles([...e.dataTransfer.files]); });
+  dropZone(root, cmpAddFiles);
   const pick = (e, el) => {
     if (!cmpRes) return;
     if (el.id === "cmphit" || el.closest("#cmpsvg")) {
@@ -3557,9 +3571,7 @@ function bindCoach(root){
     cx.setAttribute("x1", px); cx.setAttribute("x2", px); cx.setAttribute("visibility", "visible");
     root.querySelector(`[data-read="${n}"]`).innerHTML = `At ${t.d[i]} m` + ["mine", "ref"].map(w => `<div><span class="dot" style="background:var(--d${w === "mine" ? 1 : 2})"></span>${w === "mine" ? "You" : "Other"}: ${f1(t[w][i], 0)} km/h, throttle ${f1(t.thr[w][i], 0)} %, brake ${f1(t.brk[w][i], 0)} %</div>`).join("");
   });
-  root.addEventListener("dragover", e => { if ([...(e.dataTransfer.types || [])].includes("Files")) { e.preventDefault(); root.classList.add("drop"); } });
-  root.addEventListener("dragleave", e => { if (e.target === root || !root.contains(e.relatedTarget)) root.classList.remove("drop"); });
-  root.addEventListener("drop", e => { e.preventDefault(); root.classList.remove("drop"); if (e.dataTransfer.files.length) coAddFiles([...e.dataTransfer.files]); });
+  dropZone(root, coAddFiles);
 }
 
 // ---- Setup (experimental): a setup as a sheet, laid out like iRacing's garage with the front beside the rear, and another
@@ -3625,8 +3637,9 @@ function suPickHtml(v){
   const opt = (val, text, on) => `<option value="${esc(val)}"${on ? " selected" : ""}>${esc(text)}</option>`;
   const setup = w => {                                // the setup's picker with who drove it
     const g = suOf(v, w), name = v.setups.length > 1 ? `${suDot(w)}Setup ${w.toUpperCase()}` : "Setup";
-    return `<label><span class="k">${name}</span><select id="su${w.toUpperCase()}">${w === "b" ? opt("none", "None: only A", !g) : ""}${v.setups.map(x => opt(x.id, `${x.label} · ${dayText(x.last)}`, x === g)).join("")}</select>
-      ${g ? `<span class="sub">${esc(g.drivers.map(d => d.name).join(", "))} · ${plural(g.laps, "clean lap")}, best ${lapTime(g.best)}${g.modified ? ` <span class="tag">changed since saved</span>` : ""}</span>` : ""}</label>`;
+    return `<div><label><span class="k">${name}</span><select id="su${w.toUpperCase()}">${w === "b" ? opt("none", "None: only A", !g) : ""}${v.setups.map(x => opt(x.id, `${x.label} · ${dayText(x.last)}`, x === g)).join("")}</select>
+      ${g ? `<span class="sub">${esc(g.drivers.map(d => d.name).join(", "))} · ${plural(g.laps, "clean lap")}, best ${lapTime(g.best)}${g.modified ? ` <span class="tag">changed since saved</span>` : ""}</span>` : ""}</label>
+      ${g && g.file ? `<a class="sub" href="${sfHref(g.file)}" download>Download its file</a>` : ""}</div>`;
   };
   return `<div class="card cmppick">
     <label><span class="k">Track</span><select id="sutrack">${v.options.map((g, i) => opt(i, g.track + (many(g.track_path) ? ` · ${g.car}` : ""), g === cur)).join("")}</select></label>
@@ -3665,12 +3678,131 @@ function suTimes(v){
 }
 function suTable(v){
   const s = v.sel, mark = g => v.setups.length < 2 ? "" : g.id === s.a ? suDot("a") : g.id === s.b ? suDot("b") : "";
-  const name = g => `<div class="carc">${mark(g)}<span><button class="linkbtn" data-setup="${esc(g.id)}">${esc(g.label)}</button>${g.modified ? ` <span class="tag">changed since saved</span>` : ""}</span></div>${g.names.length > 1 ? `<div class="sub">also called ${esc(g.names.slice(1).join(", "))}</div>` : ""}`;
+  const name = g => `<div class="carc">${mark(g)}<span><button class="linkbtn" data-setup="${esc(g.id)}">${esc(g.label)}</button>${g.modified ? ` <span class="tag">changed since saved</span>` : ""}</span></div>${g.names.length > 1 ? `<div class="sub">also called ${esc(g.names.slice(1).join(", "))}</div>` : ""}${g.file ? `<div><a class="sub" href="${sfHref(g.file)}" download>Download its file</a></div>` : ""}`;
   return `<section class="card"><h3 class="h3">Setups driven here</h3><div class="tw"><table class="ov tight"><tr><th class="l np">Setup</th><th class="l">Driver</th><th>Clean laps</th><th>Best</th><th>Typical</th><th class="np">Fuel (L)</th><th class="np">Track (°C)</th><th class="nm">Last driven</th></tr>
     ${v.setups.map(g => `<tr class="po"><td class="l" colspan="4">${name(g)}</td></tr>` + g.drivers.map((d, i) => `<tr><td class="l np">${i ? "" : name(g)}</td>
       <td class="l">${esc(d.name)}</td><td>${d.laps}</td><td>${lapTime(d.best)}</td><td>${lapTime(d.typical)}</td>
       <td class="np">${i ? "" : suRange(g.fuel, 0)}</td><td class="np">${i ? "" : suRange(g.track_temp, 0)}</td><td class="nm">${i ? "" : esc(dayText(g.last))}</td></tr>`).join("")).join("")}</table></div>
-    <p class="note">Laps with the same options in the garage are one setup, whatever it's called. Fuel, and what you set on the wheel, don't make it another one. Typical: the middle one of a driver's laps within 3 % of their best.</p></section>`;
+    <p class="note">Laps with the same options in the garage are one setup, whatever it's called. Fuel, and what you set on the wheel, don't make it another one. Typical: the middle one of a driver's laps within 3 % of their best. To hand a setup on, share its file under <a href="#setupfiles">Setup files</a>: its download then shows here too.</p></section>`;
+}
+
+// ---- Setup files (experimental): the team's own setup files (.sto), to share and to load in the garage. iRacing encrypts the
+// values in them, so what's in one shows on Setups, once somebody drove it: the hub matches them by name.
+let sfView = null, sfEtag = null, sfNew = [], sfFor = {car: null, track: ""}, sfMsg = null, sfBusy = false, sfTrack = "";
+const sfHref = id => `/api/setup/files/${encodeURIComponent(id)}?team=${encodeURIComponent(TEAM)}`;
+const sfFolder = car => ["Documents", "iRacing", "setups", ...(car ? [car] : [])].join("\\");
+async function loadSetupFiles(){
+  let r, d = null;
+  try {
+    r = await api("/api/setup/files", {headers: sfEtag && sfView ? {"If-None-Match": sfEtag} : {}});
+    if (r.status !== 304) d = await r.json();
+    await planIdx();                                  // the cars' and tracks' names, and what can be picked
+  } catch (e) { if (offline(e) && sfView && fuelIdx && !$id("sfiles")) sfPage(); return; }
+  if (tab !== "setupfiles") return;
+  if (d && !r.ok) { app.innerHTML = connDiv() + `<div class="banner">${esc(d.error || "The hub refused (" + r.status + ").")}</div>`; return; }
+  if (d) { sfView = d; sfEtag = r.headers.get("ETag"); }
+  for (const [k, n] of Object.entries(sfView.names.tracks)) if (!fuelIdx.tracks.has(k)) fuelIdx.tracks.set(k, {key: k, name: n || k, venue: n || k, layout: "", legacy: false});
+  for (const [k, n] of Object.entries(sfView.names.cars)) if (!fuelIdx.cars.has(k)) fuelIdx.cars.set(k, {key: k, name: n || k, group: SEEN, aka: []});
+  if (!$id("sfiles")) sfPage(); else if (d) sfList();   // the form stays as it's being filled in
+}
+function sfPage(){
+  app.innerHTML = connDiv() + `<div id="sfiles"><div class="top"><span class="team">Setup files</span><span class="tag c">Experimental</span></div>
+    <p class="expnote">Experimental: sharing setup files is new. Try a teammate's setup in practice first, never straight in a race.</p>
+    <section class="card" id="sfform"></section><div id="sflist"></div></div>`;
+  const root = $id("sfiles");
+  dropZone(root, sfChoose);
+  root.addEventListener("change", e => {
+    if (e.target.id === "sfpick") sfChoose([...e.target.files]);
+    else if (e.target.id === "sftrack") { sfTrack = e.target.value; sfList(); }
+  });
+  root.addEventListener("input", e => { const i = e.target.dataset.note; if (i !== undefined) sfNew[i].note = e.target.value; });
+  root.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.dataset.note !== undefined) sfShare(); });
+  root.addEventListener("click", e => {
+    const t = e.target.closest("button");
+    if (!t) return;
+    if (t.id === "sfshare") sfShare();
+    else if (t.id === "sfcancel") { sfNew = []; sfMsg = null; sfForm(); }
+    else if (t.dataset.out !== undefined) { sfNew.splice(Number(t.dataset.out), 1); sfMsg = null; sfForm(); }
+    else if (t.dataset.values) {                       // what's in it: on Setups, as it was driven
+      const d = sfView.files.find(f => f.id === t.dataset.values).driven;
+      suKeep({track: d.track, car: d.car, driver: null, a: d.setup, b: "none"});
+      location.hash = "setups";
+    } else if (t.dataset.del) sfDelete(t.dataset.del);
+  });
+  sfForm(); sfList();
+}
+function sfChoose(files){
+  const ok = files.filter(f => /\.sto$/i.test(f.name) && f.size <= 5e5);      // the hub's limit; a GT3's is 18 KB
+  sfMsg = ok.length < files.length ? {bad: true, text: `${files.filter(f => !ok.includes(f)).map(f => f.name).join(", ")}: not a setup file (.sto).`} : null;
+  if (!sfNew.length && ok.length) {                   // where a setup by this name was driven last, else our car
+    const known = ok.map(f => sfView.drove[f.name.replace(/\.sto$/i, "").toLowerCase()]).find(Boolean);
+    const ours = fuelIdx.now.cars.find(k => carOf(k).player) || (sfView.files[0] || {}).car;
+    sfFor = known ? {car: known[0], track: known[1]} : {car: sfFor.car || ours || null, track: sfTrack};
+  }
+  for (const f of ok) if (!sfNew.some(x => x.file.name === f.name)) sfNew.push({file: f, note: "", error: null});
+  sfForm();
+}
+function sfForm(){
+  const n = sfNew.length, name = f => f.name.replace(/\.sto$/i, "");
+  $id("sfform").innerHTML = `<h3 class="h3">Share a setup</h3>` + (n ? `<div class="pfields"><label class="w">Car<div id="sfcar"></div></label><label class="w">Track<div id="sffor"></div></label></div>
+      ${sfNew.map((x, i) => `<div class="sfnew"><b>${esc(name(x.file))}</b><input class="txt" data-note="${i}" maxlength="300" placeholder="a note, e.g. race, full tank, softer rear" aria-label="Note for ${esc(name(x.file))}" value="${esc(x.note)}">
+        ${n > 1 ? `<button class="linkbtn" data-out="${i}">leave out</button>` : ""}${x.error ? `<div class="err">${esc(x.error)}</div>` : ""}</div>`).join("")}
+      <div class="cmpadd"><button class="primary" id="sfshare"${sfBusy ? " disabled" : ""}>${sfBusy ? "Sharing …" : n === 1 ? "Share it with the team" : `Share ${n} setups with the team`}</button><button class="btn" id="sfcancel"${sfBusy ? " disabled" : ""}>Cancel</button></div>`
+    : `<div class="cmpadd"><label class="btn"><input type="file" id="sfpick" accept=".sto" multiple hidden>Choose setup files</label><span class="muted">or drop them on this page</span></div>`)
+    + (sfMsg ? `<p class="${sfMsg.bad ? "err" : "muted"}" id="sfmsg">${esc(sfMsg.text)}</p>` : "")
+    + `<p class="note">iRacing keeps your setups (.sto) in ${esc(sfFolder())}, a folder per car. Everyone in the team can download what you share. Did you buy the setup? Check first whether its seller allows sharing.</p>`;
+  if (!n) return;
+  const any = {key: "", label: "Any track", group: "Not for one track", html: "Any track", right: "", search: "any track"};
+  combo($id("sfcar"), {id: "sfc", placeholder: "search a car, e.g. 296 gt3", noun: "car", value: sfFor.car, items: carItems, onPick: k => { sfFor.car = k; }});
+  combo($id("sffor"), {id: "sft", placeholder: "search a track, e.g. spa", noun: "track", value: sfFor.track, items: () => [any, ...trackItems()], onPick: k => { sfFor.track = k; }});
+}
+async function sfShare(){
+  if (sfBusy) return;
+  if (!sfFor.car) { sfMsg = {bad: true, text: "Pick the car first."}; sfForm(); $id("sfc").focus(); return; }
+  sfBusy = true; sfMsg = null; sfForm();
+  const done = [], left = [];
+  for (const x of sfNew) {
+    try {
+      const q = new URLSearchParams({name: x.file.name, car: sfFor.car, track: sfFor.track, note: x.note});
+      const r = await api("/api/setup/files?" + q, {method: "POST", body: x.file, headers: {"Content-Type": "application/octet-stream"}}, 30000), d = await r.json();
+      if (!r.ok) throw new Error(d.error || "refused (" + r.status + ")");
+      done.push(d.name + (d.new ? "" : " (was here already)"));
+    } catch (e) {
+      if (e.message === "key") { sfBusy = false; return; }
+      left.push({...x, error: e.name === "AbortError" || e instanceof TypeError ? "No answer from the hub: try again." : e.message});
+    }
+  }
+  sfBusy = false; sfNew = left;
+  sfMsg = done.length ? {text: "Shared: " + done.join(", ") + "."} : null;
+  if ($id("sfform")) sfForm();
+  loadSetupFiles();
+}
+async function sfDelete(id){
+  const f = sfView.files.find(x => x.id === id);
+  if (!confirm(`Delete ${f.name} from the hub? Your teammates can't download it any more.`)) return;
+  try {
+    const r = await api("/api/setup/files/" + encodeURIComponent(id), {method: "DELETE"});
+    if (!r.ok) toast(`Not deleted: ${(await r.json()).error || r.status}`, "bad");
+  } catch (e) { if (!offline(e)) return; }
+  loadSetupFiles();
+}
+function sfList(){
+  const all = sfView.files, tracks = [...new Set(all.map(f => f.track).filter(Boolean))].sort((a, b) => byText(trackOf(a).name, trackOf(b).name));
+  if (!tracks.includes(sfTrack)) sfTrack = "";
+  const show = all.filter(f => !sfTrack || !f.track || f.track === sfTrack), cars = [...new Set(show.map(f => f.car))];
+  const row = f => {
+    const where = f.track ? trackHtml(trackOf(f.track)) : "Any track", d = f.driven;
+    return `<tr><td class="l"><b>${esc(f.name)}</b><div class="sub po">${where} · ${esc(f.by)}, ${esc(dayText(f.at))}</div>${f.note ? `<div>${esc(f.note)}</div>` : ""}
+        ${d ? `<div class="sub">Driven by ${esc(d.drivers.join(", "))}, best ${lapTime(d.best)}&nbsp;· <button class="linkbtn" data-values="${f.id}">see its values</button></div>` : ""}</td>
+      <td class="l np">${where}</td><td class="l np">${esc(f.by)}<div class="sub nw">${esc(dayText(f.at))}</div></td>
+      <td class="sfdo"><a class="btn" href="${sfHref(f.id)}" download>Download</a>${f.mine ? `<div><button class="linkbtn sub" data-del="${f.id}">delete</button></div>` : ""}</td></tr>`;
+  };
+  $id("sflist").innerHTML = !all.length ? `<div class="banner info">No setup files yet. Share the first one above.</div>`
+    : `<div class="sfhead"><h2>Shared with the team</h2>${tracks.length > 1 ? `<select id="sftrack" aria-label="Track"><option value="">All tracks</option>${tracks.map(t => `<option value="${esc(t)}"${t === sfTrack ? " selected" : ""}>${esc(trackOf(t).name)}</option>`).join("")}</select>` : ""}</div>`
+    + cars.map(c => `<section class="card"><h3 class="h3">${esc(carOf(c).name)}</h3>
+      <table class="ov tight"><tr><th class="l">Setup</th><th class="l np">Track</th><th class="l np">Shared by</th><th></th></tr>${show.filter(f => f.car === c).map(row).join("")}</table>
+      <p class="note">Put a downloaded file in <b>${esc(sfFolder(c))}</b>. Then load it in iRacing: get out of the car, <b>Garage</b>, <b>My Setups</b>. If it isn't in the list, close the garage and open it again.</p></section>`).join("")
+    + `<p class="note">Driven by: laps on a setup with the file's name, from the telemetry the agents send. iRacing encrypts the values in a file, so they show once somebody has driven it.</p>`;
 }
 
 // ---- Stint plan: who drives which laps, when, and the fuel at each stop, made before a race. The hub

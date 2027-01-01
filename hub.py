@@ -96,6 +96,7 @@ class Hub:
         self.fuel = FuelConfig(data_dir, self.catalog)
         self.maps = TrackMaps(data_dir)
         self.laps = LapStore(data_dir)
+        self.shared = setups.SetupFiles(data_dir)      # the setup files (.sto) the team shares
         self.ibt = IbtFiles(data_dir)      # the .ibt files the agents put in the team's bucket
         self.plans = planner.PlanStore(data_dir)   # stint plans made before a race (planner.py)
         self.season = season.SeasonStore(data_dir)      # iRacing's schedule of our series, to plan from (season.py)
@@ -444,9 +445,25 @@ class Hub:
         if garage.get(a):
             last = setups.wheel(by[a], garage[a], by.get(b), garage.get(b))
             out["sheet"] = setups.sheet(garage[a], garage.get(b)) + ([last] if last else [])
+        files = self.shared.list()
         for g in found:
-            g.pop("lap")
+            g["file"] = setups.file_of(g, files, sel["track"], sel["car"])
+            del g["lap"], g["saved"]
         return out
+
+    def setup_files(self, uid=None, owner=False):
+        """The Setup files page: what the team shares, the newest first, each with what was driven on it (setups.driven) and `mine`: this
+        user may delete it. `drove`: in which car and on which track each setup's name was driven last, to fill in when its file is shared;
+        `names`: the cars and tracks of the laps, as some aren't on iRacing's list yet."""
+        files, laps, drove, names = self.shared.list(), [s for s in self.laps.list() if coach.clean(s)], {}, {"cars": {}, "tracks": {}}
+        on = setups.driven(files, laps)
+        for s in sorted(laps, key=lambda s: s.get("start") or 0):
+            car, track = self.catalog.car_key(s.get("car_path") or ""), self.catalog.track_key(s.get("track_path") or "")
+            names["cars"][car], names["tracks"][track] = s.get("car"), s.get("track")
+            if s.get("setup_name"):
+                drove[s["setup_name"].casefold()] = [car, track]
+        return {"files": [{**{k: v for k, v in f.items() if k != "uid"}, "mine": owner or (uid is not None and f["uid"] == uid), "driven": on.get(f["id"])}
+                          for f in files], "drove": drove, "names": names}
 
     # ---- stint plans --------------------------------------------------------
     def season_view(self, now=None):
@@ -864,6 +881,10 @@ def make_handler(teams: Teams):
                 return None
             return self._json(200, make(), etag, gz)
 
+        def _view(self, name, view):
+            """A page's view, or 304 when the browser has the same one."""
+            return self._cached(f'"{name}-{hashlib.sha1(json.dumps(view, sort_keys=True).encode()).hexdigest()[:16]}"', lambda: view, gz=True)
+
         def _body(self, limit=MAX_BODY):
             n = int(self.headers.get("Content-Length") or 0)
             if n <= 0 or n > limit:
@@ -1040,12 +1061,19 @@ def make_handler(teams: Teams):
                 return self._cached(f'"lap-{lap["id"]}-{(lap.get("rig") or {}).get("v", 0)}"', lambda: lap, gz=True)
             if path == "/api/coach":                # Coach page: this user's laps against another's
                 view, _ = self._coach(who, q)
-                return self._cached(f'"coach-{hashlib.sha1(json.dumps(view, sort_keys=True).encode()).hexdigest()[:16]}"',
-                                    lambda: view, gz=True)
+                return self._view("coach", view)
             if path == "/api/setup":                # Setups page: what each lap was driven on, and two side by side
                 me = acc.profile(who.user["id"])["iracing"] or who.user["name"] if who.user else None
                 view = hub.setup_view(me, **{k: q.get(k) or None for k in ("track", "car", "driver", "a", "b")})
-                return self._cached(f'"setup-{hashlib.sha1(json.dumps(view, sort_keys=True).encode()).hexdigest()[:16]}"', lambda: view, gz=True)
+                return self._view("setup", view)
+            if path == "/api/setup/files":          # Setup files page: the team's own, to download
+                return self._view("files", hub.setup_files(who.user["id"] if who.user else None, who.team["role"] == "owner"))
+            if path.startswith("/api/setup/files/"):
+                f = hub.shared.get(path[len("/api/setup/files/"):])
+                if f is None:
+                    return self._send(404, '{"error": "This setup file isn\'t on the hub any more."}')
+                return self._send(200, f["data"], "application/octet-stream",
+                                  {"Content-Disposition": setups.download_header(f["name"]), "X-Content-Type-Options": "nosniff"})
             if path == "/api/plans":                # Stint plan: every plan, the drivers to pick from, the season's races
                 return self._json(200, {"plans": hub.plans.list(), "names": hub.plan_names(), "season": hub.season_view()})
             if path == "/api/next-race":            # Home: our coming race and its plan
@@ -1084,6 +1112,8 @@ def make_handler(teams: Teams):
                 return self._ibt_post(path)
             if path in ("/api/coach/ghosts", "/api/coach/advice"):
                 return self._coach_post(path)
+            if path == "/api/setup/files":
+                return self._setup_file()
             if path == "/api/plans":
                 return self._plan_save(None)
             if path.startswith("/api/plans/") and path.endswith("/live"):       # follow it in the race: {on}
@@ -1240,6 +1270,24 @@ def make_handler(teams: Teams):
                 return self._json(429, {"error": str(e)})
             return self._json(202, {"ok": True})
 
+        def _setup_file(self):
+            """A setup file to share with the team: its bytes, with ?name=, car= and maybe track= and note=."""
+            who = self._who(login=True, write=True)
+            if who is None:
+                return None
+            n = int(self.headers.get("Content-Length") or 0)
+            if not 0 < n <= setups.MAX_FILE:
+                return self._json(413 if n else 400, {"error": "That's too big for a setup file (.sto)." if n else "send the file"})
+            q, cat = self._q(), who.hub.catalog
+            try:
+                f, new = who.hub.shared.add(self.rfile.read(n), q.get("name"), cat.car_key(q.get("car") or ""), cat.track_key(q.get("track") or ""),
+                                            q.get("note"), who.user["name"], who.user["id"])
+            except ValueError as e:
+                return self._json(400, {"error": str(e)})
+            except OverflowError as e:
+                return self._json(507, {"error": str(e)})
+            return self._json(200, {"id": f["id"], "name": f["name"], "new": new})
+
         def _login(self, path):
             """Logging in and out, setting up the first team, using an invite or reset link."""
             if path == "/api/logout":
@@ -1337,6 +1385,18 @@ def make_handler(teams: Teams):
                     return
                 if not teams.ghosts.delete(who.user["id"], path[len("/api/coach/ghosts/"):]):
                     return self._send(404, '{"error": "no such lap file"}')
+                return self._json(200, {"ok": True})
+            if path.startswith("/api/setup/files/"):        # by who shared it, or an owner
+                who = self._who(login=True, write=True)
+                if who is None:
+                    return
+                fid = path[len("/api/setup/files/"):]
+                f = next((x for x in who.hub.shared.list() if x["id"] == fid), None)
+                if f is None:
+                    return self._send(404, '{"error": "no such setup file"}')
+                if f["uid"] != who.user["id"] and who.team["role"] != "owner":
+                    return self._json(403, {"error": "Only who shared a setup file, or an owner of the team, can delete it."})
+                who.hub.shared.delete(fid)
                 return self._json(200, {"ok": True})
             if path.startswith("/api/plans/"):
                 who = self._who(write=True)
