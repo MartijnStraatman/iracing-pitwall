@@ -28,6 +28,15 @@
     1 MB/s), '--ibt-since=2026-12-01' (also older files). Several: commas,
     -AgentArgs '--no-field','--ibt-rate=1'.
 
+.PARAMETER Overlay
+    Also start the practice overlay (overlay.py, a trial): the Coach page's advice in a small
+    window over iRacing while you practise. It runs next to the agent in this same window, so
+    Ctrl+C stops both. With -Shortcut: a second shortcut, for both; the agent's own stays as it is.
+
+.PARAMETER OverlayArgs
+    More options for overlay.py, as with AgentArgs, e.g. -OverlayArgs '--against=self' (your own
+    best corners) or '--against=Name of a teammate','--no-beeps'.
+
 .EXAMPLE
     .\start-agent.ps1
 
@@ -36,12 +45,17 @@
 
 .EXAMPLE
     .\start-agent.ps1 -AgentArgs '--no-field'
+
+.EXAMPLE
+    .\start-agent.ps1 -Overlay
 #>
 [CmdletBinding()]
 param(
     [switch]$Setup,
     [switch]$Shortcut,
-    [string[]]$AgentArgs = @()
+    [string[]]$AgentArgs = @(),
+    [switch]$Overlay,
+    [string[]]$OverlayArgs = @()
 )
 
 # Plain ASCII on purpose: Windows PowerShell 5.1 reads a script without a BOM as ANSI.
@@ -95,10 +109,11 @@ function Edit-Settings($Old) {
 
 function New-DesktopShortcut {
     if ($env:OS -ne 'Windows_NT') { Write-Warning 'A desktop shortcut needs Windows.'; return }
-    $link = Join-Path ([Environment]::GetFolderPath('Desktop')) 'teamdash agent.lnk'
+    $name = if ($Overlay) { 'teamdash agent and overlay' } else { 'teamdash agent' }
+    $link = Join-Path ([Environment]::GetFolderPath('Desktop')) "$name.lnk"
     $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
     $lnk.TargetPath = (Get-Process -Id $PID).Path          # this PowerShell: powershell.exe or pwsh.exe
-    $lnk.Arguments = "-NoExit -NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`""
+    $lnk.Arguments = "-NoExit -NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`"" + $(if ($Overlay) { ' -Overlay' })
     $lnk.WorkingDirectory = $Repo
     $lnk.Description = 'Updates and starts the teamdash agent'
     $lnk.Save()
@@ -139,6 +154,19 @@ try {
     Write-Host "The hub answers: $($settings.hub)"
 } catch {
     Write-Warning "No answer from the hub at $($settings.hub). Is Tailscale on and connected? The agent starts anyway and keeps trying."
+}
+
+# ---- the practice overlay: a process of its own next to the agent, which starts whatever happens here
+if ($Overlay -or $OverlayArgs) {
+    try {
+        $uv = (Get-Command uv -CommandType Application | Select-Object -First 1).Source
+        $words = @('run', 'overlay.py') + @($OverlayArgs | ForEach-Object { "`"$_`"" })
+        Start-Process -FilePath $uv -ArgumentList $words -WorkingDirectory $Repo -NoNewWindow
+        Write-Host ''
+        Write-Host 'The practice overlay starts too: you see it once you are in the car. Its lines here start with "overlay:".'
+    } catch {
+        Write-Warning "The practice overlay did not start ($($_.Exception.Message)). The agent does."
+    }
 }
 
 # ---- the agent, until Ctrl+C
