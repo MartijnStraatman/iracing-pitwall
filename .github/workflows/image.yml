@@ -1,7 +1,7 @@
 # Pull requests: the tests, the dashboard in a browser (pages) and a build of the image that goes nowhere.
-# Tests, then the hub's image for every commit on main: ghcr.io/<owner>/iracing-pitwall:<commit> and
-# :main. A version tag (v0.1.0) builds nothing: main's image of that commit gets the name :v0.1.0 too, so a
-# release is the image that was tested and deployed. The home-lab cluster runs the image of the commit
+# Tests, then the hub's image for every commit on main: ghcr.io/<owner>/iracing-pitwall:<commit>, and :main
+# for the newest one. A version tag (v0.1.0) builds nothing: main's image of that commit gets the name :v0.1.0
+# too, so a release is the image that was tested and deployed. The home-lab cluster runs the image of the commit
 # it's pinned to (Flux sets the tag).
 name: image
 on:
@@ -56,8 +56,16 @@ jobs:
       - name: Push
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: |
+          set -o pipefail                           # no answer from GitHub is an error, not "main has moved on"
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-          for t in $TAGS; do docker push "$IMAGE:$t"; done
+          docker push "$IMAGE:$GITHUB_SHA"
+          # Two pushes right after each other build side by side: the older one mustn't take :main when it ends last
+          newest=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$newest" = "$GITHUB_SHA" ]; then
+            docker push "$IMAGE:main"
+          else
+            echo "main is at $newest by now: that commit's run sets :main"
+          fi
   release:
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
