@@ -179,7 +179,7 @@ class Page(unittest.TestCase):
         self.assertEqual((code, "rig" in answer), (200, False))
         old = call("/api/laps/" + answer["id"])[2]
         meta, rig = {k: v for k, v in bare.items() if k != "ch"}, lap(2)["rig"]
-        self.assertEqual(call("/api/laps/rig", {"lap": meta, "rig": rig})[:2], (200, {"id": answer["id"], "new": True}))
+        self.assertEqual(call("/api/laps/rig", {"lap": meta, "rig": rig})[:2], (200, {"id": answer["id"], "new": True, "rig_v": 1}))
         self.assertNotEqual(call("/api/laps/" + answer["id"])[2], old)                  # a browser that has it asks again
         self.assertEqual(call("/api/laps/rig", {"lap": {**meta, "lap": 99}, "rig": rig})[:2], (404, {"error": "no such lap", "no_lap": True}))
         for bad in ({}, {"lap": meta}, {"lap": meta, "rig": {"v": 1}}, {"lap": {"driver": "Bas"}, "rig": rig}, {"lap": 5, "rig": rig}):

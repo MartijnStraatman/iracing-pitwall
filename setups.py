@@ -3,7 +3,7 @@ side, standard library only.
 
 An agent's lap has its "rig" (ibtcar.py): the garage as iRacing writes it ("Chassis/LeftFront/Camber":
 "-4.0 deg"; every car has its own options and names for them), the setup's name, and what the driver had on
-the wheel that lap. Laps with the same garage are one setup, whatever it's called and whoever drove it
+the wheel that lap, and how the car behaved (handling.py). Laps with the same garage are one setup, whatever it's called and whoever drove it
 (setup_id): what you can't set (temperatures, wear, what follows from the rest) and what's for a run (the
 fuel) doesn't count, and neither does what's on the wheel, which is shown apart.
 """
@@ -14,10 +14,17 @@ import math
 import re
 import statistics
 
-RIG_V = 9                      # a newer agent's "rig" is taken too, up to here
+KNOWN_V = 2                    # the "rig" this hub keeps whole (ibtcar.RIG_V), and the version it's stored as
+RIG_V = 9                      # a newer agent's is taken too, up to here; that agent sends it again once the hub knows more
 MAX_VALUES, MAX_KEY, MAX_TEXT = 200, 180, 60        # ibtcar's
 WHEEL = {"bias": ("Brake bias", 0, 100), "abs": ("ABS", -1, 100), "tc": ("Traction control", -1, 100)}
 NUMBERS = {"air": (-50, 80), "track_temp": (-50, 120), "fuel": (0, 500)}
+# how the car behaved (version 2): the channels (low, high, decimals) and the numbers of the whole lap
+DRIVING = {"st": (-1800, 1800, 1), "yr": (-1000, 1000, 2), "sl": (-180, 180, 2)}
+LENGTHS = ((5, 200), (0, 5))
+HEIGHTS = {"front": (-200, 500), "rear": (-200, 500), "low": (-200, 500), "low_d": (-10, 30000)}
+WHEELS = ("LF", "RF", "LR", "RR")
+MAX_POINTS = 20000             # laps.validate's
 
 # iRacing's names, by the end of them or the section they're in
 MEASURED = re.compile(r"^(UpdateCount|Last\w+|TreadRemaining)$")            # from the last run, not a setting
@@ -28,10 +35,53 @@ CALC = re.compile(r"^Aero\w*Calc")                                          # th
 
 
 # ---- a lap's "rig", as an agent sends it -------------------------------------------------------------
-def _num(v, what, lo, hi):
+def _num(v, what, lo, hi, digits=2):
     if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not lo <= v <= hi:
         raise ValueError(f"rig: {what} out of range")
-    return round(float(v), 2)
+    return round(float(v), digits)
+
+
+def _ch(rig):
+    ch = rig["ch"]
+    if {len(ch[k]) for k in DRIVING} != {len(ch["st"])} or not 50 <= len(ch["st"]) <= MAX_POINTS:
+        raise ValueError("rig: channels of another length")
+    return {k: [_num(x, k, lo, hi, dec) for x in ch[k]] for k, (lo, hi, dec) in DRIVING.items()}
+
+
+def _geo(rig):
+    k, b = rig["geo"]
+    return [_num(x, "geo", lo, hi, 3) for x, (lo, hi) in zip((k, b), LENGTHS)]
+
+
+def _heights(rig):
+    h = rig["heights"]
+    if ("low" in h) != ("low_d" in h):
+        raise ValueError("rig: the lowest point without its place")
+    return {k: _num(h[k], k, lo, hi, 1) for k, (lo, hi) in HEIGHTS.items() if k in h or k in ("front", "rear")}
+
+
+def _tyres(rig):
+    out = {}
+    for w in WHEELS:
+        outside, middle, inside = rig["tyres"][w]["t"]
+        out[w] = {"p": _num(rig["tyres"][w]["p"], "pressure", 0, 1000, 1), "t": [_num(x, "temperature", -50, 500, 1) for x in (outside, middle, inside)]}
+    return out
+
+
+PARTS = {"ch": _ch, "geo": _geo, "heights": _heights, "abs_share": lambda rig: _num(rig["abs_share"], "abs_share", 0, 100, 1), "tyres": _tyres}
+
+
+def _driven(rig):
+    """How the car behaved on the lap (ibtcar.py since version 2): each part the file had. One that's wrong is left out: the
+    setup and the other parts are worth keeping."""
+    out = {"wet": True} if rig.get("wet") is True else {}
+    for k, check in PARTS.items():
+        if rig.get(k) is not None:
+            try:
+                out[k] = check(rig)
+            except (ValueError, TypeError, KeyError, AttributeError):
+                pass
+    return out
 
 
 def validate(rig):
@@ -46,18 +96,28 @@ def validate(rig):
         raise ValueError("rig: not a setup")
     if rig.get("name") is not None and not isinstance(rig["name"], str) or not isinstance(dc, dict):
         raise ValueError("rig: not a setup")
-    out = {"v": v, "setup": dict(values), "name": (rig.get("name") or "").strip()[:MAX_TEXT] or None,
+    out = {"v": min(v, KNOWN_V), "setup": dict(values), "name": (rig.get("name") or "").strip()[:MAX_TEXT] or None,
            "modified": rig.get("modified") is True,
            "dc": {k: _num(dc[k], k, lo, hi) for k, (_, lo, hi) in WHEEL.items() if dc.get(k) is not None}}
     for k, (lo, hi) in NUMBERS.items():
         out[k] = None if rig.get(k) is None else _num(rig[k], k, lo, hi)
-    return out
+    return {**out, **_driven(rig)}
 
 
 def summary(rig):
-    """What the laps' index keeps of it."""
-    return {"setup_id": setup_id(rig["setup"]), "setup_name": rig["name"], "setup_modified": rig["modified"], "rig_v": rig["v"],
-            **{k: rig.get(k) for k in ("dc", *NUMBERS)}}
+    """What the laps' index keeps of it: "drive": its driving data is there, "geo" the car's lengths by its file, "press" how hot
+    the tyres were (the pressure of the four, kPa)."""
+    out = {"setup_id": setup_id(rig["setup"]), "setup_name": rig["name"], "setup_modified": rig["modified"], "rig_v": rig["v"],
+           **{k: rig.get(k) for k in ("dc", *NUMBERS)}}
+    if rig.get("ch"):
+        out["drive"] = True
+    if rig.get("geo"):
+        out["geo"] = rig["geo"]
+    if rig.get("tyres"):
+        out["press"] = round(statistics.fmean(rig["tyres"][w]["p"] for w in WHEELS), 1)
+    if rig.get("wet"):
+        out["wet"] = True
+    return out
 
 
 # ---- what makes a setup ------------------------------------------------------------------------------

@@ -316,7 +316,7 @@ def analyze(mine, ref=None, kind="driver", fuel=None):
     known = lambda f, k: round(statistics.mean(f), 1) if len(f) == k else None       # only when known for all of them
     return {"version": COACH_V, "kind": kind, "len_m": round(length), "corners": corners, "worst": worst, "better": better,
             "main": _main(corners, worst, kind), "grades": grades, "traces": traces,
-            "map": _outline(mine),
+            "map": outline(mine),
             "habits": _habits(M[:nm], R[:nr], zones) if kind != "self" else [],
             "mine": {"driver": lead["driver"], "laps": len(M), "typical_of": nm, "best": times_m[0], "typical": round(lap_s, 3),
                      "ideal": round(min(ideal_m, times_m[0]), 3), "fuel": known(fm, nm), "best_id": lead.get("id")},
@@ -329,7 +329,7 @@ def analyze(mine, ref=None, kind="driver", fuel=None):
                     "best_id": ref[0].get("id") if kind == "driver" else None}}
 
 
-def _outline(laps):
+def outline(laps):
     """The track's shape for the page's small maps: the fastest lap with GPS, a point every MAP_M m from
     the line, in metres (x east, y north). None without GPS."""
     for x in laps:

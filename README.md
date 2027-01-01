@@ -101,8 +101,8 @@ slower in three corners.
 - The **dashboard** refreshes by itself: the team car and the race every second, the field
   every 2 seconds, the report and the drivers every 10 seconds. The menu (on the left; on a phone at
   the bottom) has *Home*; under *Race*: *Car*, *Trackmap*, *Rival stops*, *Stint plan*; under *Improve*: *Coach*,
-  *Compare laps*, *Driver stats*; under *Setup* (experimental): *Setups*; under *Team*: *Sessions*, *Fuel data*; and your name, for the
-  team and your account.
+  *Compare laps*, *Driver stats*; under *Setup* (experimental): *Setups*, *Handling*; under *Team*: *Sessions*, *Fuel data*; and
+  your name, for the team and your account.
 
 ## Install (every teammate)
 
@@ -376,6 +376,16 @@ picture (one that saw the green flag); when that PC goes quiet, it switches to a
   track temperature; then two next to each other with only the options that differ. Everyone in the team sees every
   setup, also one somebody bought: check whether its seller allows that. A faster lap doesn't prove a better
   setup, and the app can't change anything in the garage: you do. Laps added by hand have no setup.
+- **Handling** (experimental): how the car behaves in the corners on a setup, or on two next to each other, from the
+  same telemetry files. Two numbers: how much more the driver steers than the corner needs (more: the front slides, the
+  car pushes) and how far the rear steps out; for slow, medium and fast corners, on the way in, in the middle and on
+  the way out, and for every corner with a map. Further down the ride heights, ABS and tyres.
+  - It needs 5 clean laps at pace on warm tyres per setup, and says so when there are fewer. Drive both setups with
+    the same fuel: what else wasn't the same is named on the page.
+  - Every number has its spread from lap to lap. *B more* or *B less* only shows when the gap is well over what chance
+    gives; nothing there means about the same, or too few laps to tell.
+  - Has a teammate driven the same setup without the problem? Then the page says it's probably the driving.
+  - It doesn't say which setup is better, and doesn't suggest a change.
 - **Sessions**: every session on the hub, newest first (the other pages list only the last
   12 hours): when, where, car, drivers, laps, stops and best lap. Open one (or *open* on a race
   in *Driver stats*) to see it on the three *Race* pages as it ended; the strip above them says
@@ -522,11 +532,12 @@ on the code with Claude Code.
 | `season.py` | on the hub: reads iRacing's season schedule (a PDF), to plan from |
 | `laps.py` | on the hub: laps from telemetry files, and comparing two |
 | `setups.py` | on the hub: which setup a lap was driven on, and what differs between two (experimental) |
+| `handling.py` | on the hub: how the car behaves in the corners on a setup (experimental) |
 | `coach.py` | on the hub: the Coach page's numbers |
 | `advisor.py` | on the hub: has Claude write the Coach page's advice, and checks its numbers |
 | `olap.py` | on the hub: reads iRacing's lap files (`.blap`, `.olap`) and keeps each user's own |
 | `ibt.py` | laps from an .ibt file, read the same way as the dashboard does |
-| `ibtcar.py` | in the agent: the car's setup from a telemetry file |
+| `ibtcar.py` | in the agent: the car's setup and how it behaved, from a telemetry file |
 | `ibtsync.py` | in the agent: sends each new telemetry file's laps to the hub and the file to S3 |
 | `s3.py` | on the hub: signs the links the agents upload the files with (the S3 key stays on the hub) |
 | `dashboard.html` | the dashboard page |

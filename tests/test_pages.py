@@ -23,10 +23,10 @@ from pagerace import Browser, LiveRace, open_hub, season_start       # noqa: E40
 from hub import Hub                                    # noqa: E402
 from schedpdf import schedule_pdf                      # noqa: E402
 
-MENU = ["Home", "Car", "Trackmap", "Rival stops", "Stint plan", "Coach", "Compare laps", "Driver stats", "Setups", "Sessions",
+MENU = ["Home", "Car", "Trackmap", "Rival stops", "Stint plan", "Coach", "Compare laps", "Driver stats", "Setups", "Handling", "Sessions",
         "Fuel data", "demo"]
 TITLE = {"home": "Home", "team": "Car #10", "race": "Trackmap", "field": "Rival stops", "report": "Rival stops", "plan": "Stint plan",
-         "coach": "Coach", "compare": "Compare laps", "drivers": "Driver stats", "setups": "Setups", "sessions": "Sessions", "fuel": "Fuel data",
+         "coach": "Coach", "compare": "Compare laps", "drivers": "Driver stats", "setups": "Setups", "handling": "Handling", "sessions": "Sessions", "fuel": "Fuel data",
          "account": "Team and account"}
 
 # headings, tiles, buttons and fields during a race: a label on the page starts with it
@@ -48,6 +48,7 @@ PARTS = {
     "compare": ["Add .ibt files", "Track", "Lap A", "Lap B", "Time", "Speed", "Laps on the hub"],
     "drivers": ["Races", "Practice", "All sessions", "Best lap per track", "Best", "Average", "Per race"],
     "setups": ["Track", "Driver", "Setups driven here", "What differs", "Setup A", "Setup B", "Lap times on both", "Every option of both"],
+    "handling": ["Track", "Driver", "Setup A", "Setup B", "Front: extra steering", "Rear: slip", "The setup or the driving?", "Corner by corner", "Ride height, brakes and tyres"],
     "sessions": ["Trackmap", "Rival stops"],
     "fuel": ["Track", "Car", "Fuel per lap (VRS)", "Tank (every track)", "Add", "Overview", "Tanks per car model", "Settings", "Save settings"],
     "account": ["You: demo", "Change your password", "Log out", "Notifications in", "Your agent key", "New key", "Team BP-Racing",
@@ -68,10 +69,13 @@ WORDS = {
     "coach": ["Work on this first", "Corner 1: ", "Grades", "Habits", "It costs", "Get to full throttle", "Brake 12 m later", "Speed (km/h)", "Throttle (%)", "Brake (%)"],
     "setups": [EXPERIMENTAL, "high_downforce_endurance (2)", "changed since saved", "Rear ARB setting", "on the wheel, as driven", "49.50 %",
                "other options in the garage are the same", "Different because of this or the fuel", "doesn't prove a better setup", "Fuel at the line"],
+    "handling": [EXPERIMENTAL, "7 laps, fuel 80 L", "Not the same for A and B", "the car pushes (understeer)", "The rear slides more", "B more", "B less", "what chance gives", "± ",
+                 "not a slow corner's against a fast one's", "No teammate has 5 laps on setup A", "Slow corners", "Medium corners", "Fast corners", "Marked on the map: where A and B clearly differ",
+                 "Front ride height", "Lowest under the splitter", "ABS at work", "Left front tyre", "kPa"],
     "compare": ["Alt+L", "drop them on this page", "is 0.682 s faster than", "loses most"],
 }
 # charts and maps
-CHARTS = {"team": 2, "race": 1, "report": 6, "coach": 5, "compare": 2, "drivers": 2}
+CHARTS = {"team": 2, "race": 1, "report": 6, "coach": 5, "compare": 2, "drivers": 2, "handling": 11}
 # every table's columns
 TABLES = {
     "team": [["Stint", "Driver", "Laps", "Around"], ["Stop", "Pit loss", "Position", "Around us"],
@@ -90,6 +94,7 @@ TABLES = {
                  "Top speed after"], ["Track", "Driver", "Lap", "Time", "Session"]],
     "drivers": [["Driver", "Best", "Gap", "Average", "Laps"], ["Sector"]],
     "setups": [["Setup", "Driver", "Clean laps", "Best", "Typical", "Fuel (L)", "Track (°C)", "Last driven"], ["Option", "A", "B"], ["Typical lap", "A", "B"]],
+    "handling": [["Corners", "Way in", "Middle", "Way out"], ["Corner", "Extra steering (°/g)", "Rear slip (°/g)"], ["Over the whole lap", "A", "B"]],
     "sessions": [["Session", "Drivers", "Laps", "Stops", "Best lap"]],
     "fuel": [["Car", "Fuel per lap", "Tank", "Laps / tank"], ["Car", "Tank (L)", "Usable (L)", "Fill rate (L/s)", "Tracks"]],
     "account": [["When", "Email", "Push"], ["Member", "Role", "Since"], ["Key", "Starts", "Made", "Last used"], ["Team", "Members", "Owners"]],
@@ -239,6 +244,27 @@ class Page1DuringTheRace(Pages):
         self.assertIn("-3.8 deg", page.inner_text("#suall"))
         page.select_option("#sudriver", "")
         page.wait_for_selector("#suA")
+
+    def test_handling_on_one_setup_or_two(self):
+        page = self.open(race.url, "handling")
+        page.wait_for_selector("#haA")
+        front = lambda: page.locator("#hafront tr").nth(1).inner_text()
+        self.assertIn("B more", front())                               # the stiffer rear (A, the last one) pushes less
+        a, b = page.input_value("#haA"), page.input_value("#haB")
+        page.select_option("#haA", b)                                  # the same twice: they change places
+        page.wait_for_function("v => $id('haA').value === v && $id('haB').value !== v", arg=b)
+        self.assertIn("B less", front())
+        self.assertIn("extra steering 6.", page.inner_text("#hamates"))      # Bas on that one: it pushes less for him
+        page.select_option("#haB", "none")
+        page.wait_for_function("() => $id('haB').value === 'none' && !document.querySelector('#hafront .dot')")
+        self.assertNotIn("what chance gives", page.inner_text("#handling"))
+        page.select_option("#hadriver", "Bas")
+        page.wait_for_function("() => $id('hadriver').value === 'Bas' && !$id('haB')")        # he drove one setup here
+        self.assertIn("clearly has less of it nowhere", page.inner_text("#hamates"))
+        page.select_option("#hadriver", "Tom")
+        page.wait_for_selector("text=too few laps: 3 of the 5 this page needs")
+        self.assertIn("Not counted: 1 lap on tyres still warming up", page.inner_text("#handling"))
+        self.assertEqual(page.locator("#hafront").count(), 0)
 
     def test_the_menu_on_a_phone(self):
         page = self.open(race.url, "home", width=390, height=844)

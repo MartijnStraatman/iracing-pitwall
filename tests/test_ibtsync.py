@@ -300,6 +300,37 @@ class Setups(Base):
         self.assertEqual(self.rigs(), {2: ("practice_base", 50.0), 3: ("practice_base", 50.0)})
         self.assertEqual((up.scan(), len(self.s3.puts)), (0, 1))
 
+    def driven(self):
+        """{lap: (the version the hub has, is its driving data there?)}"""
+        return {s["lap"]: (s["rig_v"], bool(s.get("drive"))) for s in self.hub.laps.list()}
+
+    def test_a_hub_that_knew_only_the_setup_gets_the_driving_later(self):
+        """The first hub with setups kept a newer agent's as the newer version, without what it didn't know."""
+        rows, _ = ibtfile.drive(laps=3, car={"K": 50.0, "B": 1.1, "push": 9.0, "slip": 1.2})
+        ibtfile.write(os.path.join(self.telem, NAME), rows)
+        up, real, sent = self.uploader(), ibtsync.IbtUploader._hub, []
+
+        def first_hub(self, path, body):
+            sent.append(path)
+            lap = body.get("lap") if path == "/api/laps" else None
+            strip = lambda rig: {k: v for k, v in rig.items() if k not in ("ch", "geo", "heights", "abs_share", "tyres")}
+            if lap:
+                body = {"lap": {**lap, "rig": strip(lap["rig"])}}
+            elif "rig" in body:
+                body = {**body, "rig": strip(body["rig"])}
+            code, answer, n = real(self, path, body)
+            return code, {k: v for k, v in answer.items() if k != "rig_v"}, n
+        with mock.patch.object(ibtsync.IbtUploader, "_hub", first_hub):
+            self.assertEqual(up.scan(), 1)
+            self.assertEqual((self.state()["done"], self.state()["rig_v"], self.driven()), (True, 1, {n: (2, False) for n in (2, 3, 4)}))
+            sent.clear()
+            self.assertEqual((up.scan(), up.scan()), (1, 0))                 # asks with one lap, then waits
+            self.assertEqual(sent, ["/api/laps/rig"])
+        self.now[0] += ibtsync.OLD_HUB_S + 1                                 # the hub was updated meanwhile
+        self.assertEqual(up.scan(), 1)
+        self.assertEqual(self.driven(), {n: (2, True) for n in (2, 3, 4)})
+        self.assertEqual((self.state()["rig_v"], up.scan(), len(self.s3.puts)), (2, 0, 1))
+
     def test_a_file_without_a_setup_and_one_that_can_t_be_read(self):
         rows, _ = ibtfile.drive(laps=2)
         ibtfile.write(os.path.join(self.telem, NAME), rows, yaml_text=ibtfile.yaml(garage=""))

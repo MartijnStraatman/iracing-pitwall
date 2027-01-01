@@ -52,7 +52,7 @@ SETTLE_S = 30               # a file counts once its size hasn't changed for thi
 STALE_S = 900               # closed it (or it hasn't changed for this long: iRacing crashed)
 RETRY_S = (60, 300, 1800)   # after a failure: again after 1 minute, 5, then every 30
 NO_BUCKET_S = 3600          # the hub has no bucket: ask again after an hour
-OLD_HUB_S = 3600            # the hub doesn't take a lap's setup yet: the same
+OLD_HUB_S = 3600            # the hub doesn't take a lap's setup yet, or not all of it: the same
 CUT_TIMEOUT_S = 600
 PUT_BLOCK = 64 * 1024       # bytes sent between looks at the gate
 LAP_PAUSE_S = 0.2           # at least this between two laps to the hub (each ~150 KB)
@@ -397,8 +397,8 @@ class IbtUploader:
                 if code == 200:
                     ids.append(answer["id"])
                     new += bool(answer.get("new"))
-                    if "rig" in lap and "rig" not in answer:
-                        st["old_hub"] = True             # it dropped the lap's setup, without saying so
+                    if "rig" in lap:
+                        st["hub_v"] = min(st.get("hub_v", ibtcar.RIG_V), self._kept(answer))
                 elif code == 507:
                     self._say("ibt: the hub is full of laps: delete some in Compare laps", once="full")
                     break
@@ -412,16 +412,21 @@ class IbtUploader:
                 self._stop.wait(max(LAP_PAUSE_S, sent / self.rate if self.rate else 0))
             st["laps_sent"] = i + 1
         st["laps_done"] = True
-        if not st.get("old_hub"):
-            st["rig_v"] = ibtcar.RIG_V
+        st["rig_v"] = st.pop("hub_v", ibtcar.RIG_V)           # an older hub dropped (some of) it: _complete, later
         if new:
             self._say(f"ibt: {new} lap{'s' if new != 1 else ''} of {name} on the hub (Compare laps)")
 
+    @staticmethod
+    def _kept(answer):
+        """The version of a lap's "rig" the hub has now: an older hub drops what it doesn't know. (The first ones with
+        setups only said "rig": true.)"""
+        return answer.get("rig_v", 1 if answer.get("rig") else 0)
+
     def _complete(self, name, out, st):
-        """A file that was sent before: what its laps don't have on the hub yet (their setup)."""
+        """A file that was sent before: what its laps don't have on the hub yet (their setup, how the car behaved)."""
         with open(os.path.join(out, "laps.json"), encoding="utf-8") as f:
             laps = [lap for lap in json.load(f) if ibt.clean(lap) and lap.get("rig")]
-        new = 0
+        new, v = 0, ibtcar.RIG_V
         for lap in laps:
             if not self._ok():
                 raise Paused()
@@ -434,10 +439,16 @@ class IbtUploader:
             if code not in (200, 400, 404):                   # 404: deleted there, and it stays deleted
                 raise RuntimeError(f"the hub answered {code} for a lap's setup")
             new += bool(answer.get("new"))
+            if code == 200:
+                v = min(v, answer.get("rig_v", 1))
+                if v <= st.get("rig_v", 0):                   # still the hub that keeps no more than it has
+                    break
             self._stop.wait(max(LAP_PAUSE_S, sent / self.rate if self.rate else 0))
-        st["rig_v"] = ibtcar.RIG_V
-        for k in ("next_try", "tries", "old_hub"):
+        st["rig_v"] = v
+        for k in ("next_try", "tries"):
             st.pop(k, None)
+        if v < ibtcar.RIG_V:
+            st["next_try"] = self.clock() + OLD_HUB_S
         if new:
             self._say(f"ibt: the setup of {new} lap{'s' if new != 1 else ''} of {name} on the hub")
 

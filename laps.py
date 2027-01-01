@@ -120,10 +120,17 @@ def validate(lap):
     out["ch"] = chans
     if lap.get("rig") is not None:
         try:
-            out["rig"] = setups.validate(lap["rig"])
+            out["rig"] = _on_grid(setups.validate(lap["rig"]), chans)
         except ValueError:
             pass                               # the lap is worth keeping without it
     return out
+
+
+def _on_grid(rig, ch):
+    """A lap's "rig", without its driving data when that isn't on the grid of the lap's own channels, or those lack what
+    it goes with (the sideways g)."""
+    fits = rig.get("ch") and "ay" in ch and len(rig["ch"]["st"]) == len(ch["t"])
+    return rig if fits else {k: v for k, v in rig.items() if k != "ch"}
 
 
 def lap_id(m):
@@ -189,7 +196,7 @@ class LapStore:
 
     @property
     def version(self):
-        return hashlib.sha1("|".join(sorted(f"{lid}:{s.get('rig_v') or ''}" for lid, s in self.index.items())).encode()).hexdigest()[:12]
+        return hashlib.sha1("|".join(sorted(f"{lid}:{s.get('rig_v') or ''}{'d' if s.get('drive') else ''}" for lid, s in self.index.items())).encode()).hexdigest()[:12]
 
     def add(self, lap, now=None):
         """(id, True if new). ValueError if the lap isn't valid, OverflowError if the hub is full.
@@ -225,17 +232,21 @@ class LapStore:
         except (OSError, ValueError):
             return None
 
-    def has_rig(self, lid):
-        """Is this lap's setup known?"""
+    def rig_v(self, lid):
+        """Which version of a lap's "rig" is here; 0: none, its setup isn't known."""
         with self.lock:
-            return bool((self.index.get(lid) or {}).get("rig_v"))
+            return (self.index.get(lid) or {}).get("rig_v") or 0
 
     def _complete(self, lid, rig):
         """Put a lap's "rig" with a lap that's here (self.lock held); False if it says no more than what's there."""
-        if (self.index[lid].get("rig_v") or 0) >= rig["v"]:
-            return False
-        m = self._read(lid)
+        s = self.index[lid]
+        says = lambda r: (r["v"], bool(r.get("ch")))       # the same version can lack the driving data: a hub from before it dropped that
+        had = (s.get("rig_v") or 0, bool(s.get("drive")))
+        m = self._read(lid) if says(rig) > had else None
         if m is None:
+            return False
+        rig = _on_grid(rig, m["ch"])
+        if says(rig) <= had:
             return False
         m["rig"] = rig
         m.setdefault("uploaded", self.index[lid].get("uploaded") or time.time())

@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from urllib.parse import parse_qs, urlparse
 
 import coach
+import handling
 import planner
 import season
 import setups
@@ -40,7 +41,7 @@ from advisor import MONTHLY, Claude, Reports, basis, facts
 from board import TrackMaps, art_folders
 from fieldreport import report_data
 from fieldstore import Catalog, FieldStore, FuelConfig, fold
-from laps import IbtFiles, LapStore, compare as compare_laps
+from laps import STEP as LAP_STEP, IbtFiles, LapStore, compare as compare_laps
 from notify import CHANNELS, EVENTS, Mailer, Notifier, Pusher, check_subscription
 from olap import MAX_FILE as MAX_GHOST, GhostStore
 from s3 import Bucket
@@ -101,6 +102,7 @@ class Hub:
         self.season = season.SeasonStore(data_dir)      # iRacing's schedule of our series, to plan from (season.py)
         self.reports = Reports(data_dir)   # what Claude wrote for the Coach page (advisor.py)
         self.coached = {}                  # the Coach page's latest analyses (coach_view)
+        self.reduced = {}                  # laps as the Handling page needs them (handling_view)
         self.agent_version = agent_version()
         self.plan_nums = {}         # what the stint plans calculate with, until a lap or the plan changes
         self.followed = {}          # car key -> the stint plan followed in its race (follow)
@@ -446,6 +448,77 @@ class Hub:
                 out["diff"] = setups.compare(by[a], by[b], garage[a], garage[b])
         for g in found:
             g.pop("lap")
+        return out
+
+    def handling_view(self, me=None, track=None, car=None, driver=None, a=None, b=None):
+        """The Handling page (handling.py): how the car behaves for one driver (else the user, by iRacing name `me`) on
+        setup a, and beside it on b ("none": only a). Else the last one they drove enough laps on, with the
+        one before it. Only tracks and drivers with driving data can be picked; "known": how many laps there are at all."""
+        index = self.laps.list()
+        opts = coach.options([s for s in index if s.get("drive")])
+        sel = coach.choose(opts, me, track=track, car=car, driver=driver)
+        out = {"options": opts, "sel": None, "known": len(index), "need": handling.MIN_LAPS, "setups": [], "sides": {}, "gaps": None, "conditions": [], "mates": [], "turns": [], "map": None}
+        if sel is None:
+            return out
+        here, who = (sel["track"], sel["car"]), sel["driver"]
+        laps = [s for s in index if coach.clean(s) and coach.same(s.get("track_path"), here[0]) and coach.same(s.get("car_path"), here[1])]
+        found = [g for g in setups.groups(laps, coach.NEAR)[0] if any(coach.same(d["name"], who) for d in g["drivers"])]      # named as on the Setups page
+        picked = {g["id"]: handling.pick(index, *here, who, g["id"]) for g in found}
+        enough = [i for i, (ls, _) in picked.items() if len(ls) >= handling.MIN_LAPS]
+        ids = [g["id"] for g in found]
+        a = a if a in ids else next((i for i in enough + ids if i != b), None)
+        b = b if b in ids and b != a else next((i for i in enough if i != a), None) if b != "none" else None
+        out["sel"] = {"track": here[0], "car": here[1], "driver": who, "a": a, "b": b}
+        out["setups"] = [{"id": g["id"], "label": g["label"], "last": max(s.get("start") or 0 for s in laps if s.get("setup_id") == g["id"] and coach.same(s["driver"], who)),
+                          "laps": len(picked[g["id"]][0])} for g in found]
+        ref, geo = handling.reference(index, *here), lambda name: handling.geometry(index, here[1], name)
+        lap = self.laps.get(ref["id"]) if ref and geo(who) else None
+        if lap is None or a is None:
+            return out
+        turns = handling.turns(lap)
+        out["turns"] = [{"name": t["name"], "v": round(t["v"]), "speed": t["speed"], "from_d": round(t["from"] * LAP_STEP), "to_d": round(t["to"] * LAP_STEP),
+                         "apex_d": round(t["apex"] * LAP_STEP)} for t in turns]
+        out["map"] = coach.outline([lap])
+        sides = {k: self._handling_side(picked[i], turns, (ref["id"], geo(who))) for k, i in (("a", a), ("b", b)) if i}
+        out["sides"] = sides
+        num = {k: s["numbers"] for k, s in sides.items()}
+        if num.get("a") and num.get("b"):
+            out["gaps"] = handling.gaps(num["a"], num["b"])
+            out["conditions"] = handling.conditions(sides["a"], sides["b"])
+        if num["a"]:
+            others = {s["driver"] for s in laps if s.get("setup_id") == a and not coach.same(s["driver"], who)}
+            mates = sorted(((n, handling.pick(index, *here, n, a)[0]) for n in others), key=lambda x: (-len(x[1]), x[0]))
+            for name, ls in [m for m in mates if len(m[1]) >= handling.MIN_LAPS][:handling.MATES]:
+                mate = self._handling_side((ls[:handling.MATE_POOL], {}), turns, (ref["id"], geo(name)))["numbers"]
+                if mate:
+                    out["mates"].append({"driver": name, "laps": min(len(ls), handling.MATE_POOL), "less": handling.less(num["a"], mate)})
+        return out
+
+    def _handling_side(self, picked, turns, key):
+        """One setup's laps (handling.pick) in numbers: None with too few. key: the lap the turns come from and the car's lengths."""
+        ls, left_out = picked
+        ls = ls[:handling.POOL]
+        g = setups.groups(ls, coach.NEAR)[0]
+        out = {"laps": len(ls), "left_out": {k: n for k, n in left_out.items() if n}, "numbers": None, **{k: g[0][k] if g else None for k in ("fuel", "track_temp", "wheel")}}
+        if len(ls) < handling.MIN_LAPS:
+            return out
+        small = []
+        for s in ls:
+            k = (s["id"], s.get("rig_v"), *key)
+            with self.lock:
+                x = self.reduced.get(k)
+            if x is None:
+                lap = self.laps.get(s["id"])
+                x = handling.reduce(lap, turns, key[1]) if lap else None
+                if x is None:                          # deleted meanwhile
+                    continue
+                with self.lock:
+                    while len(self.reduced) >= 400:    # a few KB each
+                        self.reduced.pop(next(iter(self.reduced)))
+                    self.reduced[k] = x
+            small.append(x)
+        if len(small) >= handling.MIN_LAPS:
+            out["numbers"] = handling.side(small, turns)
         return out
 
     # ---- stint plans --------------------------------------------------------
@@ -1037,7 +1110,8 @@ def make_handler(teams: Teams):
                 lap = hub.laps.get(path[len("/api/laps/"):])
                 if lap is None:
                     return self._send(404, '{"error": "no such lap"}')
-                return self._cached(f'"lap-{lap["id"]}-{(lap.get("rig") or {}).get("v", 0)}"', lambda: lap, gz=True)
+                rig = lap.get("rig") or {}
+                return self._cached(f'"lap-{lap["id"]}-{rig.get("v", 0)}{"d" if rig.get("ch") else ""}"', lambda: lap, gz=True)
             if path == "/api/coach":                # Coach page: this user's laps against another's
                 view, _ = self._coach(who, q)
                 return self._cached(f'"coach-{hashlib.sha1(json.dumps(view, sort_keys=True).encode()).hexdigest()[:16]}"',
@@ -1046,6 +1120,10 @@ def make_handler(teams: Teams):
                 me = acc.profile(who.user["id"])["iracing"] or who.user["name"] if who.user else None
                 view = hub.setup_view(me, **{k: q.get(k) or None for k in ("track", "car", "driver", "a", "b")})
                 return self._cached(f'"setup-{hashlib.sha1(json.dumps(view, sort_keys=True).encode()).hexdigest()[:16]}"', lambda: view, gz=True)
+            if path == "/api/handling":             # Handling page: how the car behaves on a setup, or on two
+                me = acc.profile(who.user["id"])["iracing"] or who.user["name"] if who.user else None
+                view = hub.handling_view(me, **{k: q.get(k) or None for k in ("track", "car", "driver", "a", "b")})
+                return self._cached(f'"handling-{hashlib.sha1(json.dumps(view, sort_keys=True).encode()).hexdigest()[:16]}"', lambda: view, gz=True)
             if path == "/api/plans":                # Stint plan: every plan, the drivers to pick from, the season's races
                 return self._json(200, {"plans": hub.plans.list(), "names": hub.plan_names(), "season": hub.season_view()})
             if path == "/api/next-race":            # Home: our coming race and its plan
@@ -1110,7 +1188,7 @@ def make_handler(teams: Teams):
                     return self._json(400, {"error": str(e)})
                 if done is None:
                     return self._json(404, {"error": "no such lap", "no_lap": True})
-                return self._json(200, {"id": done[0], "new": done[1]})
+                return self._json(200, {"id": done[0], "new": done[1], "rig_v": who.hub.laps.rig_v(done[0])})
             if path in ("/api/push", "/api/laps"):
                 who = self._who(write=True)
                 if who is None:
@@ -1132,7 +1210,8 @@ def make_handler(teams: Teams):
                     return self._json(400, {"error": str(e)})
                 except OverflowError as e:
                     return self._json(507, {"error": str(e)})
-                return self._json(200, {"id": lid, "new": new, **({"rig": True} if who.hub.laps.has_rig(lid) else {})})
+                v = who.hub.laps.rig_v(lid)
+                return self._json(200, {"id": lid, "new": new, **({"rig": True, "rig_v": v} if v else {})})
             if path in ("/api/notify", "/api/notify/test"):
                 who = self._who(login=True, write=True)
                 if who is None:
