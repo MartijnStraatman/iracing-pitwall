@@ -67,7 +67,8 @@ These came up before. Please don't redo them:
 - **Shapes:** round corners in three sizes, at the top of `dashboard.html`: `--r` for panels, `--r2` for what you press or fill in, `--r3` for
   labels. No hard edges.
 - **Font:** Inter, for everything.
-- **Setups:** the page shows the values of a setup. A page that judged how the car handles was there for a day and went; no setup suggestions either.
+- **Setups:** the pages show the values of a setup and hand setup files on. A page that judged how the car handles was there for a day and went; no
+  setup suggestions either. iRacing encrypts the values in a setup file (`.sto`): we don't try to read them.
 - **One HTML file, plain JavaScript,** no framework or build step. The hub uses Python's own library.
 - **Page addresses stay** (`#team`, `#race`, ...), even where the page has another name: notifications and bookmarks use them.
 

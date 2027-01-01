@@ -22,12 +22,13 @@ import simulate_team                                   # noqa: E402
 from pagerace import Browser, LiveRace, open_hub, season_start       # noqa: E402
 from hub import Hub                                    # noqa: E402
 from schedpdf import schedule_pdf                      # noqa: E402
+from test_setups import sto                            # noqa: E402
 
-MENU = ["Home", "Car", "Trackmap", "Rival stops", "Stint plan", "Coach", "Compare laps", "Driver stats", "Setups", "Sessions",
-        "Fuel data", "demo"]
+MENU = ["Home", "Car", "Trackmap", "Rival stops", "Stint plan", "Coach", "Compare laps", "Driver stats", "Setups", "Setup files",
+        "Sessions", "Fuel data", "demo"]
 TITLE = {"home": "Home", "team": "Car #10", "race": "Trackmap", "field": "Rival stops", "report": "Rival stops", "plan": "Stint plan",
-         "coach": "Coach", "compare": "Compare laps", "drivers": "Driver stats", "setups": "Setups", "sessions": "Sessions", "fuel": "Fuel data",
-         "account": "Team and account"}
+         "coach": "Coach", "compare": "Compare laps", "drivers": "Driver stats", "setups": "Setups", "setupfiles": "Setup files",
+         "sessions": "Sessions", "fuel": "Fuel data", "account": "Team and account"}
 
 # headings, tiles, buttons and fields during a race: a label on the page starts with it
 PARTS = {
@@ -49,6 +50,7 @@ PARTS = {
     "drivers": ["Races", "Practice", "All sessions", "Best lap per track", "Best", "Average", "Per race"],
     "setups": ["Track", "Driver", "Setup A", "Setup B", "Every option", "Only what differs (2)", "Tyres and aero", "Chassis", "Dampers", "On the wheel, as driven",
                "Lap times on both", "Setups driven here"],
+    "setupfiles": ["Share a setup", "Choose setup files", "Shared with the team", "Ferrari 296 GT3", "Download", "delete"],
     "sessions": ["Trackmap", "Rival stops"],
     "fuel": ["Track", "Car", "Fuel per lap (VRS)", "Tank (every track)", "Add", "Overview", "Tanks per car model", "Settings", "Save settings"],
     "account": ["You: demo", "Change your password", "Log out", "Notifications in", "Your agent key", "New key", "Team BP-Racing",
@@ -56,8 +58,11 @@ PARTS = {
                 "Name", "Rename", "Teams on this hub", "Add a team"],
 }
 # under the title of every page in the menu's Setup group
-EXPERIMENTAL = ("Experimental: these are the values iRacing wrote into the telemetry file as the car left the garage. Check them in your own garage "
-                "before you copy a setup, and try it in practice first.")
+EXPERIMENTAL = {
+    "setups": ("Experimental: these are the values iRacing wrote into the telemetry file as the car left the garage. Check them in your own garage "
+               "before you copy a setup, and try it in practice first."),
+    "setupfiles": "Experimental: sharing setup files is new. Try a teammate's setup in practice first, never straight in a race.",
+}
 # words anywhere on the page: the lines above, beside and under all that
 WORDS = {
     "home": ["Live now", "driving", "Open Car", "next in the season · ", "Circuit Paul Ricard", "week 3 of 6", "Pick your start", "All sessions"],
@@ -68,9 +73,11 @@ WORDS = {
     "report": ["predictions", "predicted stop lap", "actual stop"],
     "plan": ["next in the season · week 3 of 6", "Pick a start to plan it", "iRacing's schedule", "no message for", "now"],
     "coach": ["Work on this first", "Corner 1: ", "Grades", "Habits", "It costs", "Get to full throttle", "Brake 12 m later", "Speed (km/h)", "Throttle (%)", "Brake (%)"],
-    "setups": [EXPERIMENTAL, "high_downforce_endurance (2)", "changed since saved", "clean laps, best", "ARB setting", "Camber deg", "Rear Wing setting degrees",
+    "setups": [EXPERIMENTAL["setups"], "high_downforce_endurance (2)", "changed since saved", "clean laps, best", "ARB setting", "Camber deg", "Rear Wing setting degrees",
                "Gears and differential", "Follows from the rest", "Corner weight N", "49.5", "Traction control", "Typical lap", "Fuel at the line", "Track temperature",
-               "doesn't prove a better setup"],
+               "doesn't prove a better setup", "Download its file", "share its file under Setup files"],
+    "setupfiles": [EXPERIMENTAL["setupfiles"], "or drop them on this page", "Check first whether its seller allows sharing", "high_downforce_endurance", "Race, full tank",
+                   "Driven by Bas, Jim, best", "see its values", "Misano World Circuit Marco Simoncelli", "Documents\\iRacing\\setups\\ferrari296gt3", "My Setups"],
     "compare": ["Alt+L", "drop them on this page", "is 0.682 s faster than", "loses most"],
 }
 # charts and maps
@@ -93,6 +100,7 @@ TABLES = {
                  "Top speed after"], ["Track", "Driver", "Lap", "Time", "Session"]],
     "drivers": [["Driver", "Best", "Gap", "Average", "Laps"], ["Sector"]],
     "setups": [["Setup", "Driver", "Clean laps", "Best", "Typical", "Fuel (L)", "Track (°C)", "Last driven"], ["Chassis", "Front", "Rear"], ["Lap times on both", "A", "B"]],
+    "setupfiles": [["Setup", "Track", "Shared by"]],
     "sessions": [["Session", "Drivers", "Laps", "Stops", "Best lap"]],
     "fuel": [["Car", "Fuel per lap", "Tank", "Laps / tank"], ["Car", "Tank (L)", "Usable (L)", "Fill rate (L/s)", "Tracks"]],
     "account": [["When", "Email", "Push"], ["Member", "Role", "Since"], ["Key", "Starts", "Made", "Last used"], ["Team", "Members", "Owners"]],
@@ -223,7 +231,7 @@ class Page1DuringTheRace(Pages):
         for tab in page.evaluate("MENU.find(g => g[0] === 'Setup')[1]"):
             self.go(page, tab)
             self.assertEqual(page.locator("#app .top .tag").inner_text(), "Experimental")
-            self.assertEqual(page.locator("#app .expnote").inner_text(), EXPERIMENTAL)
+            self.assertEqual(page.locator("#app .expnote").inner_text(), EXPERIMENTAL[tab])
         for tab in ("home", "team", "coach"):                          # and nothing of it anywhere else
             self.go(page, tab)
             self.assertNotIn("experimental", page.inner_text("#app").casefold())
@@ -259,6 +267,65 @@ class Page1DuringTheRace(Pages):
         page.select_option("#sudriver", "Bas")
         page.wait_for_selector("text=One setup so far")
         self.assertEqual((line("Camber"), page.locator("#suB").count()), (["−3.8", "−2.9"], 0))
+
+    def test_a_setup_file_from_one_driver_to_another(self):
+        """Shared, found, downloaded as it was, and deleted; what's in it shows on Setups."""
+        page = self.open(race.url, "setupfiles")
+        file = lambda name, data: {"name": name, "mimeType": "application/octet-stream", "buffer": data}
+        names = lambda: page.locator("#sflist td.l > b").all_inner_texts()
+        page.wait_for_selector("#sflist tr:has-text('wet_base')")
+        page.set_input_files("#sfpick", [file("high_downforce_endurance.STO", sto("other")), file("notes.txt", b"no setup")])
+        self.assertEqual((page.input_value("#sfc"), page.input_value("#sft")), ("Ferrari 296 GT3", "Test Ring"))         # where a setup by that name was driven
+        self.assertIn("notes.txt: not a setup file", page.inner_text("#sfmsg"))
+        page.click("#sfcancel")
+        page.set_input_files("#sfpick", [file("quali_v3.sto", sto("quali")), file("broken.sto", b"no setup at all")])
+        self.assertEqual((page.input_value("#sfc"), page.input_value("#sft")), ("Ferrari 296 GT3", "Any track"))         # our car in this race
+        page.click("#sft")
+        page.fill("#sft", "watkins boot")
+        page.keyboard.press("Enter")
+        page.fill("[data-note='0']", "15 L & <b>soft</b>")
+        for width in (360, 1440):
+            page.set_viewport_size({"width": width, "height": 900})
+            self.assertLessEqual(page.evaluate("document.documentElement.scrollWidth - innerWidth"), 0, f"the form scrolls sideways at {width}")
+        page.click("#sfshare")
+        page.wait_for_selector("#sflist tr:has-text('quali_v3')")
+        self.assertEqual(names(), ["quali_v3", "high_downforce_endurance", "wet_base"])                                  # the newest first
+        self.assertIn("This isn't an iRacing setup file", page.inner_text(".sfnew .err"))                                # the other one is still there
+        self.assertEqual((page.locator(".sfnew").count(), page.inner_text("#sfmsg")), (1, "Shared: quali_v3."))
+        page.click("#sfcancel")
+        row = page.locator("#sflist tr:has-text('quali_v3')")
+        for part in ("15 L & <b>soft</b>", "Watkins Glen International · Boot", "demo"):
+            self.assertIn(part, row.inner_text())
+        with page.expect_download() as d:
+            row.locator("a.btn").click()
+        with open(d.value.path(), "rb") as f:
+            self.assertEqual((d.value.suggested_filename, f.read()), ("quali_v3.sto", sto("quali")))
+        page.select_option("#sftrack", label="Misano World Circuit Marco Simoncelli - Grand Prix")
+        self.assertEqual(names(), ["wet_base"])
+        page.select_option("#sftrack", "")
+        page.once("dialog", lambda x: x.dismiss())                     # thought better of it
+        row.locator("[data-del]").click()
+        page.wait_for_timeout(300)
+        self.assertEqual(len(race.hub.shared.list()), 3)
+        page.once("dialog", lambda x: x.accept())
+        row.locator("[data-del]").click()
+        row.wait_for(state="detached")
+        self.assertEqual([f["name"] for f in race.hub.shared.list()], ["high_downforce_endurance", "wet_base"])
+        page.click("[data-values]")
+        page.wait_for_selector("#setups .sheet")
+        self.assertEqual((page.input_value("#suB"), page.locator("#setups .cmppick a:has-text('Download its file')").count()), ("none", 1))
+        self.assertIn("high_downforce_endurance ·", page.locator("#suA option:checked").inner_text())                    # not (2), which was changed
+        self.assertEqual(page.locator(".sheet tr:has-text('ARB setting') td:not(.l)").all_inner_texts(), ["4", "3"])
+
+    def test_setup_files_dropped_on_the_page(self):
+        page = self.open(race.url, "setupfiles")
+        page.wait_for_selector("#sfpick", state="attached")
+        drop = """([type, name]) => { const d = new DataTransfer(); d.items.add(new File([new Uint8Array(40)], name));
+                  return $id('sfiles').dispatchEvent(new DragEvent(type, {dataTransfer: d, bubbles: true, cancelable: true})); }"""
+        self.assertFalse(page.evaluate(drop, ["dragover", "race.sto"]))                                                  # false: the page takes it
+        self.assertEqual(page.locator("#sfiles.drop").count(), 1)
+        page.evaluate(drop, ["drop", "race.sto"])
+        self.assertEqual((page.locator("#sfiles.drop").count(), page.inner_text(".sfnew b")), (0, "race"))
 
     def test_the_menu_on_a_phone(self):
         page = self.open(race.url, "home", width=390, height=844)
