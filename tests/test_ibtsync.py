@@ -17,12 +17,14 @@ import unittest
 import urllib.error
 import urllib.parse
 import urllib.request
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 
 import ibt                                    # noqa: E402
+import ibtcar                                 # noqa: E402
 import ibtfile                                # noqa: E402
 import ibtsync                                # noqa: E402
 import s3                                     # noqa: E402
@@ -227,6 +229,88 @@ class EndToEnd(Base):
             ibtsync.cut_in_child(os.path.join(self.tmp, "no such.ibt"), os.path.join(self.tmp, "cut2"))
         self.uploader(cut=ibtsync.cut_in_child).scan()
         self.assertEqual(len(self.hub.laps.list()), 2)
+
+
+class Setups(Base):
+    """Each lap comes with the setup it was driven on (ibtcar.py); what was sent before that is completed."""
+
+    def rigs(self):
+        return {s["lap"]: (s.get("setup_name"), (s.get("dc") or {}).get("bias")) for s in self.hub.laps.list()}
+
+    def as_before(self):
+        """The same file, sent by an agent and to a hub from before setups: done, its laps without one."""
+        path, _ = self.recording(laps=3)
+        with mock.patch.object(ibtcar, "add", lambda path, laps: laps):
+            self.assertEqual(self.uploader().scan(), 1)
+        self.assertEqual(self.rigs(), {2: (None, None), 3: (None, None), 4: (None, None)})
+        p = os.path.join(self.tmp, "state", "ibt.json")
+        with open(p, encoding="utf-8") as f:
+            st = json.load(f)
+        del st["files"][NAME]["rig_v"]
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(st, f)
+        return path
+
+    def test_a_lap_has_its_setup(self):
+        self.recording(laps=3, bias={3: 48.5})
+        up = self.uploader()
+        up.scan()
+        self.assertEqual(self.rigs(), {2: ("practice_base", 50.0), 3: ("practice_base", 48.5), 4: ("practice_base", 50.0)})
+        self.assertEqual(len({s["setup_id"] for s in self.hub.laps.list()}), 1)
+        self.assertEqual(up.scan(), 0)
+
+    def test_what_was_sent_before_is_completed_once_and_not_uploaded_again(self):
+        self.as_before()
+        gone = next(s["id"] for s in self.hub.laps.list() if s["lap"] == 3)
+        self.hub.laps.delete(gone)
+        up = self.uploader()
+        self.assertEqual(up.scan(), 1)
+        self.assertEqual(self.rigs(), {2: ("practice_base", 50.0), 4: ("practice_base", 50.0)})       # a deleted lap stays deleted
+        self.assertIn(f"the setup of 2 laps of {NAME}", " ".join(up.notices()))
+        self.assertEqual(len(self.s3.puts), 1)
+        self.assertEqual((up.scan(), self.uploader().scan()), (0, 0))
+
+    def test_completing_waits_while_you_drive(self):
+        self.as_before()
+        up = self.uploader()
+        up.gate(True, False)
+        self.assertEqual(up.scan(), 0)
+        up.gate(False, False)
+        self.assertEqual(up.scan(), 1)
+        self.assertEqual(self.rigs()[2], ("practice_base", 50.0))
+
+    def test_a_hub_from_before_gets_the_laps_and_later_their_setup(self):
+        self.recording(laps=2)
+        up, real = self.uploader(), ibtsync.IbtUploader._hub
+
+        def old_hub(self, path, body):                    # drops what it doesn't know, and has no /api/laps/rig
+            if path == "/api/laps/rig":
+                return 404, {"error": "not found"}, 0
+            if "lap" in body:
+                body = {"lap": {k: v for k, v in body["lap"].items() if k != "rig"}}
+            return real(self, path, body)
+        with mock.patch.object(ibtsync.IbtUploader, "_hub", old_hub):
+            self.assertEqual(up.scan(), 1)
+            self.assertTrue(self.state()["done"])           # laps and file are there
+            self.assertEqual(up.scan(), 1)                  # asks once more, then waits
+            self.assertEqual(up.scan(), 0)
+        self.assertEqual(self.rigs(), {2: (None, None), 3: (None, None)})
+        self.now[0] += ibtsync.OLD_HUB_S + 1                # the hub was updated meanwhile
+        self.assertEqual(up.scan(), 1)
+        self.assertEqual(self.rigs(), {2: ("practice_base", 50.0), 3: ("practice_base", 50.0)})
+        self.assertEqual((up.scan(), len(self.s3.puts)), (0, 1))
+
+    def test_a_file_without_a_setup_and_one_that_can_t_be_read(self):
+        rows, _ = ibtfile.drive(laps=2)
+        ibtfile.write(os.path.join(self.telem, NAME), rows, yaml_text=ibtfile.yaml(garage=""))
+        up = self.uploader()
+        up.scan()
+        self.assertEqual(self.rigs(), {2: (None, None), 3: (None, None)})
+        self.assertEqual(up.scan(), 0)
+        self.recording("b.ibt", laps=3)
+        with mock.patch.object(ibtcar, "add", side_effect=RuntimeError("no")):
+            self.assertEqual(up.scan(), 1)
+        self.assertEqual(sorted(self.rigs()), [2, 3, 4])      # the laps came all the same
 
 
 class Gate(Base):

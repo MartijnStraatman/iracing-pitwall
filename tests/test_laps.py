@@ -133,6 +133,41 @@ class Store(unittest.TestCase):
                 st.add(make_lap(lap=6, t_start=200.0))
 
 
+class WithSetup(unittest.TestCase):
+    """A lap's "rig" (the setup it was driven on): kept, completed later, never in the lap's way."""
+    RIG = {"v": 1, "setup": {"Chassis/LeftFront/Camber": "-3.8 deg"}, "name": "base", "modified": False, "dc": {"bias": 50.0},
+           "air": 19.0, "track_temp": 27.0, "fuel": 60.0}
+
+    def test_a_lap_without_it_is_completed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            st = LapStore(tmp)
+            lid, _ = st.add(make_lap())                                        # added by hand
+            before, up = st.version, st.get(lid)["uploaded"]
+            self.assertFalse(st.has_rig(lid))
+            self.assertEqual(st.add({**make_lap(), "rig": self.RIG}), (lid, False))      # the agent's
+            self.assertNotEqual(st.version, before)
+            for s in (st, LapStore(tmp)):
+                one, = s.list()
+                self.assertEqual((one["setup_name"], one["fuel"], one["rig_v"], one["car"], one["track"]), ("base", 60.0, 1, "Ferrari 296 GT3", "Test Ring"))
+                self.assertEqual((s.get(lid)["rig"]["setup"], s.get(lid)["uploaded"]), (self.RIG["setup"], up))
+            lap = {k: make_lap()[k] for k in ("driver", "driver_id", "sub", "session_num", "start", "lap", "t_start")}
+            self.assertEqual(st.complete(lap, self.RIG), (lid, False))             # nothing new
+            self.assertEqual(st.complete(lap, {**self.RIG, "v": 2, "name": "newer"}), (lid, True))
+            self.assertEqual(st.complete(lap, self.RIG), (lid, False))             # an older agent doesn't undo it
+            self.assertEqual(st.list()[0]["setup_name"], "newer")
+            self.assertIsNone(st.complete({**lap, "lap": 77}, self.RIG))
+            st.delete(lid)
+            self.assertIsNone(st.complete(lap, self.RIG))
+            self.assertEqual(st.list(), [])
+
+    def test_a_bad_one_doesn_t_cost_the_lap(self):
+        for bad in ("x", {}, {**self.RIG, "v": 0}, {**self.RIG, "setup": {}}, {**self.RIG, "setup": {"a": 1}}, {**self.RIG, "dc": {"bias": "50"}},
+                    {**self.RIG, "fuel": float("nan")}, {**self.RIG, "setup": {str(i): "x" for i in range(201)}}, {**self.RIG, "name": 5}):
+            self.assertNotIn("rig", validate({**make_lap(), "rig": bad}), bad)
+            with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
+                LapStore(tmp).complete(make_lap(), bad)
+
+
 class Compare(unittest.TestCase):
     def setUp(self):
         self.a, self.b = validate(make_lap(late=True, driver="Jim")), validate(make_lap())

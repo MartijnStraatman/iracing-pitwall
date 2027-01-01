@@ -14,6 +14,7 @@ import simulate_team as S                     # noqa: E402
 from hub import Hub, serve                    # noqa: E402
 from schedpdf import schedule_pdf             # noqa: E402
 from test_coach import drive                  # noqa: E402
+from test_setups import BASE, change          # noqa: E402
 
 LIVE_T = 3650.0                               # both our drivers drove, everyone had a stop
 
@@ -63,6 +64,9 @@ class LiveRace:
         self.hub = Hub(*a, **k)
         for lap in drive("Jim", True) + drive("Bas", False, seed=2):
             lap.pop("id")
+            soft = lap["driver"] == "Jim" and lap["lap"] > 3              # Jim changed the rear after three laps
+            lap["rig"] = {"v": 1, "setup": change(BASE, RarbSetting="1", CornerWeight="3890 N") if soft else BASE, "name": "high_downforce_endurance", "modified": soft,
+                          "dc": {"bias": 49.5 if soft else 50.0, "abs": 4, "tc": 5}, "air": 19.0, "track_temp": 27.0, "fuel": 60.0 - 2 * lap["lap"]}
             self.hub.laps.add(lap)
         self.hub.season.put(schedule_pdf(season_start()))
         return self.hub

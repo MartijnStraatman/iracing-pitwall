@@ -5,8 +5,8 @@ thread of the agent's own, then:
 
 1. cuts it in a process of its own at low priority (`ibtsync.py --cut FILE --out DIR`): every lap,
    as the dashboard's Compare laps reads them (ibt.py), the file gzipped and its sha256;
-2. posts the clean laps (as the page ticks them: off the track at most 0.5 s, no incident) to the
-   hub one by one (POST /api/laps): from then on Compare laps has them;
+2. posts the clean laps (as the page ticks them: off the track at most 0.5 s, no incident), each with
+   the car's setup (ibtcar.py), to the hub one by one (POST /api/laps): from then on Compare laps has them;
 3. uploads the gzipped file to the bucket with a link the hub signs (POST /api/ibt), at most
    `rate` bytes a second, and tells the hub it's there (POST /api/ibt/<id>/done).
 
@@ -16,6 +16,10 @@ It never gets in the way of the telemetry:
 - nothing while you're in the car or while a race session runs (gate(), set by the agent's loop,
   checked between laps and on every 64 KB of an upload; an upload the gate stops starts over later);
 - every error is caught, said once and tried again later.
+
+Files it sent before it read setups (or before ibtcar.RIG_V went up) and that are still here are read
+once more: only what's new about their laps goes to the hub (POST /api/laps/rig), which completes the laps
+it still has. The file isn't uploaded again.
 
 What it did is kept in %APPDATA%\\teamdash\\ibt.json: each file is done once, and files from before
 its first start (`since`) are left alone (--ibt-since sends older ones). It never moves or deletes
@@ -40,6 +44,7 @@ import urllib.parse
 import urllib.request
 
 import ibt
+import ibtcar
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCAN_S = 15                 # how often the folder is looked at while the gate is open
@@ -47,6 +52,7 @@ SETTLE_S = 30               # a file counts once its size hasn't changed for thi
 STALE_S = 900               # closed it (or it hasn't changed for this long: iRacing crashed)
 RETRY_S = (60, 300, 1800)   # after a failure: again after 1 minute, 5, then every 30
 NO_BUCKET_S = 3600          # the hub has no bucket: ask again after an hour
+OLD_HUB_S = 3600            # the hub doesn't take a lap's setup yet: the same
 CUT_TIMEOUT_S = 600
 PUT_BLOCK = 64 * 1024       # bytes sent between looks at the gate
 LAP_PAUSE_S = 0.2           # at least this between two laps to the hub (each ~150 KB)
@@ -54,6 +60,7 @@ HUB_TIMEOUT_S = 30
 PUT_TIMEOUT_S = 60
 DEFAULT_RATE = 2_000_000    # bytes a second to the bucket (16 Mbit/s): an hour of driving (~80 MB) in ~40 s
 INFO = ("driver", "driver_id", "team", "car", "car_path", "track", "track_path", "track_id", "sub", "start")
+LAP_ID = ("driver", "driver_id", "sub", "session_num", "start", "lap", "t_start")      # what the hub knows a lap by (laps.lap_id)
 DESCRIBE = ("id", "sha256", "name", "size", "raw_size", "session_types") + INFO
 
 
@@ -129,6 +136,10 @@ def cut(path, out):
     else:
         meta.update({k: info.get(k) for k in INFO})
         meta["session_types"] = sorted({lap["session_type"] for lap in laps if lap.get("session_type")})
+        try:
+            ibtcar.add(path, laps)
+        except Exception as e:              # the laps are worth sending without it too
+            meta["no_rig"] = f"{type(e).__name__}: {e}"
     for lap in laps:
         lap["ibt"] = sha[:16]
     meta["laps"] = len(laps)
@@ -272,7 +283,7 @@ class IbtUploader:
             if not self._ok():
                 break
             st = self._entry(name, size, mtime)
-            if st.get("done") or st.get("skip") or st.get("next_try", 0) > self.clock():
+            if self._over(st) or st.get("next_try", 0) > self.clock():
                 continue
             n += 1
             try:
@@ -290,6 +301,11 @@ class IbtUploader:
             finally:
                 self._save_state()
         return n
+
+    @staticmethod
+    def _over(e):
+        """Nothing left to do for this file."""
+        return bool(e.get("skip") or (e.get("done") and e.get("rig_v", 0) >= ibtcar.RIG_V))
 
     def _finished(self):
         """The files iRacing is done with: .ibt, from `since` on, the same size for settle_s, and
@@ -312,7 +328,7 @@ class IbtUploader:
             if s.st_mtime < self.state["since"]:
                 continue
             e = self.state["files"].get(name)
-            if e and e.get("size") == s.st_size and e.get("mtime") == s.st_mtime and (e.get("done") or e.get("skip")):
+            if e and e.get("size") == s.st_size and e.get("mtime") == s.st_mtime and self._over(e):
                 continue
             sig = (s.st_size, s.st_mtime)
             seen = self._seen.get(name)
@@ -338,6 +354,9 @@ class IbtUploader:
             if meta.get("error"):
                 st["skip"] = meta["error"]
                 self._say(f"ibt: {name} isn't sent: {meta['error']}")
+                return
+            if st.get("done"):
+                self._complete(name, out, st)
                 return
             st["id"] = meta["id"]
             if not st.get("laps_done"):
@@ -378,6 +397,8 @@ class IbtUploader:
                 if code == 200:
                     ids.append(answer["id"])
                     new += bool(answer.get("new"))
+                    if "rig" in lap and "rig" not in answer:
+                        st["old_hub"] = True             # it dropped the lap's setup, without saying so
                 elif code == 507:
                     self._say("ibt: the hub is full of laps: delete some in Compare laps", once="full")
                     break
@@ -391,8 +412,34 @@ class IbtUploader:
                 self._stop.wait(max(LAP_PAUSE_S, sent / self.rate if self.rate else 0))
             st["laps_sent"] = i + 1
         st["laps_done"] = True
+        if not st.get("old_hub"):
+            st["rig_v"] = ibtcar.RIG_V
         if new:
             self._say(f"ibt: {new} lap{'s' if new != 1 else ''} of {name} on the hub (Compare laps)")
+
+    def _complete(self, name, out, st):
+        """A file that was sent before: what its laps don't have on the hub yet (their setup)."""
+        with open(os.path.join(out, "laps.json"), encoding="utf-8") as f:
+            laps = [lap for lap in json.load(f) if ibt.clean(lap) and lap.get("rig")]
+        new = 0
+        for lap in laps:
+            if not self._ok():
+                raise Paused()
+            code, answer, sent = self._hub("/api/laps/rig", {"lap": {k: lap.get(k) for k in LAP_ID}, "rig": lap["rig"]})
+            if code == 404 and not answer.get("no_lap"):     # a hub from before this: later
+                st["next_try"] = self.clock() + OLD_HUB_S
+                return
+            if code in (401, 403):
+                raise Refused(f"the hub refuses this agent's key ({answer.get('error') or code})")
+            if code not in (200, 400, 404):                   # 404: deleted there, and it stays deleted
+                raise RuntimeError(f"the hub answered {code} for a lap's setup")
+            new += bool(answer.get("new"))
+            self._stop.wait(max(LAP_PAUSE_S, sent / self.rate if self.rate else 0))
+        st["rig_v"] = ibtcar.RIG_V
+        for k in ("next_try", "tries", "old_hub"):
+            st.pop(k, None)
+        if new:
+            self._say(f"ibt: the setup of {new} lap{'s' if new != 1 else ''} of {name} on the hub")
 
     def _upload(self, name, out, meta, st):
         """The gzipped file to the bucket; False when the hub has no bucket (laps only, ask later)."""

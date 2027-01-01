@@ -42,7 +42,7 @@ from pitcore import PENALTY_SEEN_S, black_flag
 HERE = os.path.dirname(os.path.abspath(__file__))
 # The code that runs on a teammate's PC. The hub computes the same hash over the copies it was
 # deployed with (hub.agent_version), so a PC that missed a `git pull` shows on the dashboard.
-AGENT_FILES = ("agent.py", "fieldwatch.py", "pitcore.py", "ibt.py", "ibtsync.py")
+AGENT_FILES = ("agent.py", "fieldwatch.py", "pitcore.py", "ibt.py", "ibtcar.py", "ibtsync.py")
 
 
 def code_version(folder=HERE):
