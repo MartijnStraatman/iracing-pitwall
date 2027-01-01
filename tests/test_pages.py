@@ -21,7 +21,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import simulate_team                                   # noqa: E402
 from pagerace import Browser, LiveRace, open_hub, season_start       # noqa: E402
 from hub import Hub                                    # noqa: E402
+from olapfile import lap_file                          # noqa: E402
 from schedpdf import schedule_pdf                      # noqa: E402
+from test_laps import make_lap                         # noqa: E402
 from test_setups import sto                            # noqa: E402
 
 MENU = ["Home", "Car", "Trackmap", "Rival stops", "Stint plan", "Coach", "Compare laps", "Driver stats", "Setups", "Setup files",
@@ -326,6 +328,27 @@ class Page1DuringTheRace(Pages):
         self.assertEqual(page.locator("#sfiles.drop").count(), 1)
         page.evaluate(drop, ["drop", "race.sto"])
         self.assertEqual((page.locator("#sfiles.drop").count(), page.inner_text(".sfnew b")), (0, "race"))
+
+    def test_a_lap_file_to_compare_with(self):
+        """As from a VRS datapack: added on Coach, compared with at once, and deleted; one that can't be read says why."""
+        page = self.open(race.url, "coach")
+        file = lambda name, **lap: {"name": name, "mimeType": "application/octet-stream", "buffer": lap_file(make_lap(), kind=b"BLAP", **lap)}
+        page.click("#cofiles summary")
+        page.set_input_files("#cofile", [file("123456_ferrari296gt3.blap", track="testring\\full", driver="Pro")])
+        page.wait_for_selector("#cofiles [data-ghostdel]")
+        lap = page.inner_text("#cofiles td:not(.l)")
+        self.assertIn(f"123456_ferrari296gt3.blap: added (testring full, {lap}).", page.inner_text("#cofiles"))
+        self.assertEqual(page.locator("#coref option:checked").inner_text(), f"My lap file: 123456_ferrari296gt3.blap · {lap}")
+        page.click("#cotab summary")
+        for words in ("Your lap file", "Where the time goes", "Brake 12 m later", "measured against your lap file", "A lap file has no speedometer"):
+            self.assertIn(words.lower(), page.inner_text("#coach").replace("\u00a0", " ").lower())
+        page.set_input_files("#cofile", [{**(f := file("newer.blap", version=4)), "buffer": f["buffer"][:0x5B0] + bytes(8) + f["buffer"][0x5B0:]}])
+        page.wait_for_selector("#cofiles .err")
+        self.assertIn("newer.blap: This lap file has a layout this hub doesn't know (version 4: no lap time", page.inner_text("#cofiles .err"))
+        page.once("dialog", lambda x: x.accept())
+        page.click("[data-ghostdel]")
+        page.wait_for_selector("#cofiles [data-ghostdel]", state="detached")
+        self.assertEqual(page.locator("#coref option:checked").inner_text()[:3], "Bas")                                  # back to the teammate
 
     def test_the_menu_on_a_phone(self):
         page = self.open(race.url, "home", width=390, height=844)

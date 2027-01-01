@@ -351,8 +351,9 @@ picture (one that saw the green flag); when that PC goes quiet, it switches to a
   page, click *Add a lap file* (or drop the file on the page) and pick the ghost lap, a `.blap` or
   `.olap` file (`.sto` files are car setups: for *Setup files*). The page compares you with it at once; later it's
   under *Compare with*. It has to be the same car and track layout as clean laps of your own. Only
-  you see your lap files. They have speed, throttle and brake, but no steering or driving line,
-  and the fuel in that car isn't known.
+  you see your lap files. They have throttle, brake and times, but no steering or driving line, and
+  the fuel in that car isn't known. The page works out the speeds from the times, for your laps too,
+  so they can be a few km/h off your speedometer.
 - **Compare laps**: your lap against a teammate's,
   from iRacing's telemetry files. Record with **Alt+L** in the car (the files go to
   `Documents\iRacing\telemetry`). Once you're out of the car (in a race: after the flag), the
@@ -483,8 +484,6 @@ spend limit. Optional: `TEAMDASH_AI_MONTHLY` (60 reports per team per month) and
   - the incident limits: whether a hosted race's session info has the penalty steps, what a
     penalty costs, and whether a crew PC sees the team's count (the driving PC's always counts);
   - where we come out of a stop: so far checked against the simulator only.
-- **Lap files on the Coach page**: tried with iRacing's own `.blap` files, not yet with one from a VRS
-  datapack.
 - The telemetry files go up only after you leave the car (in a race, after the flag), and only
   when iRacing records them (Alt+L in the car).
 - `hub_data/` keeps every session (the predictions take a few MB per race); delete old files

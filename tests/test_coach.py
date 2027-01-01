@@ -5,6 +5,7 @@ import json
 import math
 import os
 import random
+import struct
 import sys
 import tempfile
 import time
@@ -202,6 +203,50 @@ class LapFiles(unittest.TestCase):
         self.assertEqual(a["worst"][0], 1)
         self.assertTrue(any("later" in t for t in a["corners"][0]["todo"]), a["corners"][0]["todo"])
 
+    def test_any_number_of_sectors(self):
+        lap = make_lap()
+        for n in (1, 2, 3, 4, 5, 6, 7, 13):                         # Misano has 3, as the 3 before the number; Watkins Glen 5, Bathurst 6
+            with self.subTest(sectors=n):
+                data = lap_file(lap, kind=b"BLAP", sectors=n)
+                self.assertEqual(struct.unpack_from("<II", data, 0x5B8), (3, n))
+                g = olap.read(data)
+                self.assertEqual((g["lap_time"], g["track_len_m"], len(g["ch"]["t"])), (lap["lap_time"], 2000.0, 1001))
+                self.assertLess(max(abs(a - b) for a, b in zip(g["ch"]["t"], lap["ch"]["t"])), 0.005)
+                for k in ("thr", "brk"):                            # its samples lie between the lap's points
+                    for i, x in enumerate(g["ch"][k]):
+                        near = lap["ch"][k][max(0, i - 2):i + 3]
+                        self.assertTrue(min(near) - 0.3 <= x <= max(near) + 0.3, (k, i, x, near))
+
+    def test_names_with_accents(self):
+        for names in ("utf-8", "latin-1"):                          # iRacing's newer files and those of before
+            self.assertEqual(olap.read(lap_file(make_lap(), driver="Jos\u00e9 M\u00fcller", names=names))["driver"], "Jos\u00e9 M\u00fcller")
+
+    def test_it_says_what_it_does_not_know(self):
+        good = lap_file(make_lap(), version=4)
+        self.assertEqual(olap.read(good)["lap_time"], make_lap()["lap_time"])             # another version with the same layout: fine
+        moved = good[:0x5B0] + bytes(8) + good[0x5B0:]
+        joins = good[:0x5C0] + struct.pack("<f", 300.0) + good[0x5C4:]
+        late = good[:0x5B4] + struct.pack("<f", 99.0) + good[0x5B8:]
+        nowhere = good[:0x53E] + bytes(64) + good[0x57E:]
+        for data, why in ((moved, "no lap time or sectors"), (joins, "sectors don't join"), (late, "times don't add up"), (nowhere, "no car or track")):
+            with self.assertRaisesRegex(ValueError, r"layout this hub doesn't know \(version 4: .*" + why):
+                olap.read(data)
+        with self.assertRaisesRegex(ValueError, "cut short"):
+            olap.read(good[:-28])
+
+    def test_speeds_are_measured_the_same_way_against_a_lap_file(self):
+        lap = make_lap(driver="Jim")
+        g = olap.read(lap_file(lap))                                # the same lap, so nowhere faster or slower
+        for i in range(225, 276):                                   # round the first corner's slowest point: on the inside, 5 % fewer metres
+            lap["ch"]["v"][i] *= 0.95
+        a = coach.analyze([lap], [g], "ghost")
+        c = a["corners"][0]
+        self.assertAlmostEqual(c["mine"]["apex_v"], c["ref"]["apex_v"], delta=1.5)       # a lap file's is over 8 m, and this corner is a sharp V
+        self.assertEqual((c["diffs"], a["worst"]), ([], []))
+        m = coach.analyze([lap], [make_lap()], "driver")["corners"][0]["mine"]
+        self.assertAlmostEqual(m["apex_v"], 95, delta=0.1)          # against a teammate: both cars' own meters
+        self.assertAlmostEqual(lap["ch"]["v"][240], 95, delta=0.1)  # and the lap itself stays as it was
+
     def test_a_track_length_a_few_metres_off(self):
         lap = make_lap()
         lap["track_len_m"] = 2010.0                                 # the same lap on a slightly longer grid
@@ -215,7 +260,7 @@ class LapFiles(unittest.TestCase):
         good = lap_file(make_lap())
         rnd = random.Random(4)
         for data in (b"", b"PK\x03\x04" * 100, good[:4], good[:0x5BC], good[:-500], b"OLAP" + bytes(3000),
-                     good[:0x5B8] + b"\xff\xff\xff\xff" + good[0x5BC:], good[:0x90] + bytes(64) + good[0xD0:]):
+                     good[:0x5BC] + b"\xff\xff\xff\xff" + good[0x5C0:], good[:0x90] + bytes(64) + good[0xD0:]):
             with self.assertRaises(ValueError):
                 olap.read(data)
         for _ in range(200):                                        # damaged: refused or read, never anything else

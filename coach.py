@@ -15,7 +15,7 @@ import statistics
 
 from laps import STEP, _corner, _corner_zones, _metres, _reasons, brake_zones
 
-COACH_V = 3                    # bump when analyze() changes (part of its cache key)
+COACH_V = 4                    # bump when analyze() changes (part of its cache key)
 TYPICAL = 5                    # a driver's typical lap: from this many of their fastest
 POOL = 30                      # at most this many laps for the best corners and the spread
 NEAR = 1.03                    # laps slower than this times the best aren't at pace (traffic, rain, warming up)
@@ -106,6 +106,20 @@ def _fit(lap, n, length):
         j = min(int(x), m - 2)
         for k in keep:
             out[k].append(ch[k][j] + (ch[k][j + 1] - ch[k][j]) * (x - j))
+    return out
+
+
+def _along(c, w=10):
+    """A lap's speed as a lap file has it: metres of track over time. The car's own meter counts the
+    metres driven, and on the inside of a corner those are fewer: up to 5 km/h apart at Watkins Glen.
+    Over 2 * w points, as a lap's times are whole milliseconds."""
+    t, v, n, d = c["t"], c["v"], len(c["t"]), [0.0]
+    for i in range(1, n):
+        d.append(d[-1] + (v[i - 1] + v[i]) / 7.2 * (t[i] - t[i - 1]))
+    out = []
+    for i in range(n):
+        a, b = max(0, i - w), min(n - 1, i + w)
+        out.append(v[i] * (b - a) * STEP / (d[b] - d[a]) if d[b] > d[a] else v[i])
     return out
 
 
@@ -253,6 +267,9 @@ def analyze(mine, ref=None, kind="driver", fuel=None):
     grid = lambda ls: [_fit(x, n, length) for x in ls]
     M = grid(mine)
     R = M if kind == "self" else grid(ref)
+    if kind == "ghost":                        # the same measure for both, so the speeds explain the time
+        for c in M:
+            c["v"] = _along(c)
     times_m, times_r = [x["lap_time"] for x in mine], [x["lap_time"] for x in (mine if kind == "self" else ref)]
     a, b = (R[0], M[0]) if times_r[0] < times_m[0] else (M[0], R[0])     # the corners: as Compare laps finds them
     zones = _corner_zones(*(brake_zones(c["v"], c["thr"], c["brk"]) for c in (a, b)))
