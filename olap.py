@@ -1,13 +1,18 @@
 """iRacing's own lap files (.olap: optimal lap, .blap: best lap; what a VRS datapack has as its ghost
 lap) as a lap on the hub's grid, to compare your laps with on the Coach page. Standard library only.
 
-The layout comes from two files (version 3, Misano 2026; first worked out in brakecoach):
+The layout (version 3; eight files looked at, of six tracks with 3, 5 and 6 sectors, one of them from a
+VRS datapack, iRacing builds of December 2024 to December 2026; public notes on it:
+github.com/BoYanZh/GhostCarGenerator):
   0x000  'OLAP' or 'BLAP', u32 version
-  0x010  driver, 0x090 car path, 0x53E track path (its parts joined by a backslash)
-  0x5B4  f32 lap time, 0x5B8 u32 number of sectors
-  0x5BC  per sector 32 bytes: u32, f32 start m, f32 end m, u32 samples, f32 spacing, f32, f32, f32 sector time
-  then   u32, and per sector its samples, 28 bytes each: f32 time in the sector, 5 x f32, then
-         throttle, brake, clutch (0-255) and a gear byte.
+  0x010  driver (latin-1 in files of 2024 and 2025, iRacing writes UTF-8 since), 0x090 car path, 0x53E track
+         path (its parts joined by a backslash)
+  0x5B0  u32 0, f32 lap time, u32 3, u32 number of sectors
+  0x5C0  per sector 32 bytes: f32 start m, f32 end m, u32 samples, f32 spacing, f32, f32, f32 sector time, u32 3
+  then   per sector its samples, 28 bytes each: f32 time in the sector, 5 x f32, then throttle, brake,
+         clutch (0-255) and a gear byte. A sector's first one is where the sector before ended.
+The 3 before the number of sectors is a 3 in every file. It was taken for that number at first, as the only
+files then were of Misano, which has 3: any track with another number was refused (until 2027-01-01).
 There's no speed, steering or GPS in them: the speed is distance over time.
 
 GhostStore keeps each user's files to themselves (VRS allows a datapack for personal use only):
@@ -29,11 +34,17 @@ from laps import STEP
 
 MAX_FILE = 4_000_000           # bytes; Misano's is 60 KB, a 25 km track's under 400 KB
 ID_RE = re.compile(r"^[0-9a-f]{16}$")
-HEAD = 0x5BC
+TABLE = 0x5B0                  # the lap time and the number of sectors, then the sectors, then their samples
+SECTOR = struct.Struct("<ffIffffI")
+SAMPLE = 28
 
 
 def _text(d, off, n=64):
-    return d[off:off + n].split(b"\0", 1)[0].decode("latin-1").strip()
+    raw = d[off:off + n].split(b"\0", 1)[0]
+    try:
+        return raw.decode("utf-8").strip()
+    except UnicodeDecodeError:
+        return raw.decode("latin-1").strip()
 
 
 def _at(xs, ys, x, i):
@@ -48,34 +59,37 @@ def read(data):
     "lap_time", "step", "ch": {t, v, thr, brk}} on a grid of STEP metres. ValueError says why not."""
     if data[:4] not in (b"OLAP", b"BLAP"):
         raise ValueError("This isn't an iRacing lap file (.olap or .blap).")
+
+    def unknown(why):                              # says enough to go on with only a picture of the page
+        version = struct.unpack_from("<I", data, 4)[0]
+        return ValueError(f"This lap file has a layout this hub doesn't know (version {version}: {why}).")
     try:
-        lap_time, n_sec = struct.unpack_from("<fI", data, 0x5B4)
+        lap_time, _, n_sec = struct.unpack_from("<fII", data, TABLE + 4)
         if not (math.isfinite(lap_time) and 10 <= lap_time <= 3600 and 1 <= n_sec <= 64):
-            raise ValueError("This lap file has a layout this hub doesn't know.")
-        secs = [struct.unpack_from("<IffIffff", data, HEAD + 32 * k) for k in range(n_sec)]
-        off = HEAD + 32 * n_sec + 4
-        xs, ts, thr, brk, base = [], [], [], [], 0.0
-        for _, a, b, n, _, _, _, st in secs:
-            if not (all(math.isfinite(q) for q in (a, b, st)) and 2 <= n <= 50000 and 0 <= a < b <= 40000 and st > 0):
-                raise ValueError("This lap file has a layout this hub doesn't know.")
+            raise unknown("no lap time or sectors where they should be")
+        secs = [SECTOR.unpack_from(data, TABLE + 16 + SECTOR.size * k) for k in range(n_sec)]
+        off = TABLE + 16 + SECTOR.size * n_sec
+        xs, ts, thr, brk, base, length = [], [], [], [], 0.0, 0.0
+        for a, b, n, _, _, _, st, _ in secs:
+            if not (all(math.isfinite(q) for q in (a, b, st)) and abs(a - length) < 1 and a < b <= 40000
+                    and 2 <= n <= 50000 and st > 0):
+                raise unknown("its sectors don't join up")
             for k in range(n):
                 t = struct.unpack_from("<f", data, off)[0]
                 p, q = data[off + 24], data[off + 25]
-                off += 28
-                x = a + (b - a) * k / (n - 1)
-                if xs and x <= xs[-1]:             # a sector starts where the one before ended
+                off += SAMPLE
+                if k == 0 and xs:                  # where the sector before ended
                     continue
-                xs.append(x)
+                xs.append(a + (b - a) * k / (n - 1))
                 ts.append(base + t)
                 thr.append(p / 2.55)
                 brk.append(q / 2.55)
-            base += st
+            base, length = base + st, b
     except (struct.error, IndexError):
         raise ValueError("This lap file is cut short.") from None
-    length = secs[-1][2]
-    if (length < 200 or xs[0] > 5 or not all(math.isfinite(t) for t in ts) or any(b < a for a, b in zip(ts, ts[1:]))
+    if (length < 200 or not all(math.isfinite(t) for t in ts) or any(b < a for a, b in zip(ts, ts[1:]))
             or abs(base - lap_time) > 0.5):
-        raise ValueError("This lap file has a layout this hub doesn't know.")
+        raise unknown("its times don't add up")
     n = int(length // STEP) + 1
     ch, i = {"t": [], "thr": [], "brk": []}, 0
     for g in range(n):
@@ -93,7 +107,7 @@ def read(data):
         ch[k] = [round(x, dec) for x in ch[k]]
     car, track = _text(data, 0x90), _text(data, 0x53E)
     if not car or not track:
-        raise ValueError("This lap file has a layout this hub doesn't know.")
+        raise unknown("no car or track where they should be")
     return {"kind": data[:4].decode().lower(), "driver": _text(data, 0x10) or None, "car_path": car.lower(),
             "track_path": re.sub(r"[\\/]+", " ", track).lower(), "track_len_m": round(length, 1),
             "lap_time": round(lap_time, 3), "step": STEP, "ch": ch}
