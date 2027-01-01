@@ -209,6 +209,10 @@ class TeamRace:
             return RAIN["wets" if c.team else "wets_field"]
         return RAIN["slicks"]
 
+    def speed(self, c):
+        """m/s of a car on the track: here the same all lap long (demo/race.py: as fast as the corners allow)."""
+        return TRACK_M / (c.lap_s * self.rain(c)[0] * c.noise)
+
     def gone(self):
         """The team car is out of the world: the moment of the handover."""
         return self.blink and self.swap_at is not None and self.swap_at <= self.t < self.swap_at + SWAP_BLINK_S
@@ -227,9 +231,9 @@ class TeamRace:
                 if self.swapped_at != self.swap_at:
                     self.driver = 1 - self.driver                     # driver swap
                     self.swapped_at = self.swap_at
-            rain_lap, rain_fuel = self.rain(c)
+            rain_fuel = self.rain(c)[1]
             if c.state == "track":
-                v = TRACK_M / (c.lap_s * rain_lap * c.noise) * (0.6 if self.caution else 1.0)
+                v = self.speed(c) * (0.6 if self.caution else 1.0)
             elif c.state == "stall":
                 v = 0.0
                 c.stall_left -= dt

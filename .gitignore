@@ -4,6 +4,8 @@ __pycache__/
 hub_data/
 sim_hub_data/
 sim_field_data/
+# the demo as built by demo/build_demo.py
+site/
 .DS_Store
 Thumbs.db
 .idea/
