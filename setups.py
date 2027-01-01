@@ -1,11 +1,11 @@
-"""The Setup pages (experimental): which setup each lap was driven on, and what differs between two. Hub
-side, standard library only.
+"""The Setups page (experimental): the setup each lap was driven on, as a sheet laid out like iRacing's garage, and where
+another one differs. Hub side, standard library only.
 
 An agent's lap has its "rig" (ibtcar.py): the garage as iRacing writes it ("Chassis/LeftFront/Camber":
 "-4.0 deg"; every car has its own options and names for them), the setup's name, and what the driver had on
-the wheel that lap, and how the car behaved (handling.py). Laps with the same garage are one setup, whatever it's called and whoever drove it
+the wheel that lap. Laps with the same garage are one setup, whatever it's called and whoever drove it
 (setup_id): what you can't set (temperatures, wear, what follows from the rest) and what's for a run (the
-fuel) doesn't count, and neither does what's on the wheel, which is shown apart.
+fuel) doesn't count, and neither does what's on the wheel, which is the sheet's last part.
 """
 from __future__ import annotations
 
@@ -17,14 +17,10 @@ import statistics
 KNOWN_V = 2                    # the "rig" this hub keeps whole (ibtcar.RIG_V), and the version it's stored as
 RIG_V = 9                      # a newer agent's is taken too, up to here; that agent sends it again once the hub knows more
 MAX_VALUES, MAX_KEY, MAX_TEXT = 200, 180, 60        # ibtcar's
-WHEEL = {"bias": ("Brake bias", 0, 100), "abs": ("ABS", -1, 100), "tc": ("Traction control", -1, 100)}
+# what's on the wheel: its name, the lowest and highest value, iRacing's option for it in the garage, unit, decimals
+WHEEL = {"bias": ("Brake bias", 0, 100, r"BrakePressureBias", "%", 2), "abs": ("ABS", -1, 100, r"Abs(Setting)?", None, 0),
+         "tc": ("Traction control", -1, 100, r"(Tc|TractionControl)(Setting)?", None, 0)}
 NUMBERS = {"air": (-50, 80), "track_temp": (-50, 120), "fuel": (0, 500)}
-# how the car behaved (version 2): the channels (low, high, decimals) and the numbers of the whole lap
-DRIVING = {"st": (-1800, 1800, 1), "yr": (-1000, 1000, 2), "sl": (-180, 180, 2)}
-LENGTHS = ((5, 200), (0, 5))
-HEIGHTS = {"front": (-200, 500), "rear": (-200, 500), "low": (-200, 500), "low_d": (-10, 30000)}
-WHEELS = ("LF", "RF", "LR", "RR")
-MAX_POINTS = 20000             # laps.validate's
 
 # iRacing's names, by the end of them or the section they're in
 MEASURED = re.compile(r"^(UpdateCount|Last\w+|TreadRemaining)$")            # from the last run, not a setting
@@ -35,53 +31,10 @@ CALC = re.compile(r"^Aero\w*Calc")                                          # th
 
 
 # ---- a lap's "rig", as an agent sends it -------------------------------------------------------------
-def _num(v, what, lo, hi, digits=2):
+def _num(v, what, lo, hi):
     if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or not lo <= v <= hi:
         raise ValueError(f"rig: {what} out of range")
-    return round(float(v), digits)
-
-
-def _ch(rig):
-    ch = rig["ch"]
-    if {len(ch[k]) for k in DRIVING} != {len(ch["st"])} or not 50 <= len(ch["st"]) <= MAX_POINTS:
-        raise ValueError("rig: channels of another length")
-    return {k: [_num(x, k, lo, hi, dec) for x in ch[k]] for k, (lo, hi, dec) in DRIVING.items()}
-
-
-def _geo(rig):
-    k, b = rig["geo"]
-    return [_num(x, "geo", lo, hi, 3) for x, (lo, hi) in zip((k, b), LENGTHS)]
-
-
-def _heights(rig):
-    h = rig["heights"]
-    if ("low" in h) != ("low_d" in h):
-        raise ValueError("rig: the lowest point without its place")
-    return {k: _num(h[k], k, lo, hi, 1) for k, (lo, hi) in HEIGHTS.items() if k in h or k in ("front", "rear")}
-
-
-def _tyres(rig):
-    out = {}
-    for w in WHEELS:
-        outside, middle, inside = rig["tyres"][w]["t"]
-        out[w] = {"p": _num(rig["tyres"][w]["p"], "pressure", 0, 1000, 1), "t": [_num(x, "temperature", -50, 500, 1) for x in (outside, middle, inside)]}
-    return out
-
-
-PARTS = {"ch": _ch, "geo": _geo, "heights": _heights, "abs_share": lambda rig: _num(rig["abs_share"], "abs_share", 0, 100, 1), "tyres": _tyres}
-
-
-def _driven(rig):
-    """How the car behaved on the lap (ibtcar.py since version 2): each part the file had. One that's wrong is left out: the
-    setup and the other parts are worth keeping."""
-    out = {"wet": True} if rig.get("wet") is True else {}
-    for k, check in PARTS.items():
-        if rig.get(k) is not None:
-            try:
-                out[k] = check(rig)
-            except (ValueError, TypeError, KeyError, AttributeError):
-                pass
-    return out
+    return round(float(v), 2)
 
 
 def validate(rig):
@@ -98,26 +51,16 @@ def validate(rig):
         raise ValueError("rig: not a setup")
     out = {"v": min(v, KNOWN_V), "setup": dict(values), "name": (rig.get("name") or "").strip()[:MAX_TEXT] or None,
            "modified": rig.get("modified") is True,
-           "dc": {k: _num(dc[k], k, lo, hi) for k, (_, lo, hi) in WHEEL.items() if dc.get(k) is not None}}
+           "dc": {k: _num(dc[k], k, lo, hi) for k, (_, lo, hi, *_) in WHEEL.items() if dc.get(k) is not None}}
     for k, (lo, hi) in NUMBERS.items():
         out[k] = None if rig.get(k) is None else _num(rig[k], k, lo, hi)
-    return {**out, **_driven(rig)}
+    return out
 
 
 def summary(rig):
-    """What the laps' index keeps of it: "drive": its driving data is there, "geo" the car's lengths by its file, "press" how hot
-    the tyres were (the pressure of the four, kPa)."""
-    out = {"setup_id": setup_id(rig["setup"]), "setup_name": rig["name"], "setup_modified": rig["modified"], "rig_v": rig["v"],
-           **{k: rig.get(k) for k in ("dc", *NUMBERS)}}
-    if rig.get("ch"):
-        out["drive"] = True
-    if rig.get("geo"):
-        out["geo"] = rig["geo"]
-    if rig.get("tyres"):
-        out["press"] = round(statistics.fmean(rig["tyres"][w]["p"] for w in WHEELS), 1)
-    if rig.get("wet"):
-        out["wet"] = True
-    return out
+    """What the laps' index keeps of it."""
+    return {"setup_id": setup_id(rig["setup"]), "setup_name": rig["name"], "setup_modified": rig["modified"], "rig_v": rig["v"],
+            **{k: rig.get(k) for k in ("dc", *NUMBERS)}}
 
 
 # ---- what makes a setup ------------------------------------------------------------------------------
@@ -146,7 +89,8 @@ def setup_id(values):
 
 
 WORDS = {"arb": "ARB", "rarb": "Rear ARB", "farb": "Front ARB", "rh": "ride height", "ls": "low speed", "hs": "high speed", "comp": "compression",
-         "rbd": "rebound", "cyl": "cylinder", "diff": "diff", "toein": "toe-in", "omi": "", "imo": ""}
+         "rbd": "rebound", "cyl": "cylinder", "toein": "toe-in", "tire": "tyre", "tires": "tyres", "abs": "ABS", "tc": "TC",
+         "mgu": "MGU", "k": "K", "omi": "", "imo": ""}
 
 
 def words(name):
@@ -158,44 +102,91 @@ def words(name):
     return text[:1].upper() + text[1:]
 
 
-def label(key):
-    """(where, what) of an option: ("Left front", "Camber")."""
+# ---- the sheet: a garage laid out as iRacing's, the front beside the rear --------------------------------
+TABS = {"": "Setup", "TiresAero": "Tyres and aero", "DriveBrake": "Drive and brakes"}        # where words() doesn't do
+BOXES = {"FrontBrakes": "Front and brakes", "FrontBrakesLights": "Front, brakes and lights", "GearsDifferential": "Gears and differential",
+         "InCarAdjustments": "In the car"}
+FOLLOW = "Follows from the rest"
+PLACE = re.compile(r"^(Left|Right)?(Front|Rear)(?![a-z])(\w*)$")          # a box of one corner or end: "LeftFront", "RearDampers"
+OWN = re.compile(r"^(Front|Rear)(?![a-z])(\w+)$")                        # an option that says it itself: "RearMasterCyl"
+VALUE = re.compile(r"^([-+]?\d+(?:\.\d+)?)(?:\s*([^\d\s:(-][^(\d]*?))?(?:\s*\([^)]*\))?$")      # "-4.0 deg", "49.0%", "3 (ABS)"
+
+
+def _place(key):
+    """(tab, box, end, side, name) of an option: ("Chassis", "LeftFront", "Front", "Left", "Camber"). end, side: None
+    for what has none; of an end without a side, the name is the same for the front and the rear ("ArbSetting", also of
+    the rear's "RarbSetting")."""
     *path, leaf = key.split("/")
-    where, what = words(path[-1]) if path else "", words(leaf)
-    if what.startswith("ARB") and where.split(" ")[0] in ("Front", "Rear"):
-        what = where.split(" ")[0] + " " + what                       # which of the two
-    return where, what
+    if len(path) == 1 and PLACE.match(path[0]):
+        path = ["", *path]
+    tab, box = path[0] if path else "", path[-1] if len(path) > 1 else ""
+    at, own = PLACE.match(box), OWN.match(leaf)
+    if at and at.group(1):
+        return tab, box, at.group(2), at.group(1), leaf
+    if own:
+        return tab, box, own.group(1), None, own.group(2)
+    return tab, box, at.group(2) if at else None, None, re.sub(r"^[FR]arb", "Arb", leaf)
 
 
-SIDES = re.compile(r"Left(?=Front|Rear)")
+def _row(what, **cells):
+    """One line: {"what", "unit", "differs", and "front" and "rear", or "only": {"a", "b"}}. A value is text, [left, right] when
+    those aren't the same, None when that setup doesn't have it. The unit is the line's when its numbers share one."""
+    flat = [v for c in cells.values() for x in c.values() for v in (x if isinstance(x, list) else [x]) if v is not None]
+    hits = {v: VALUE.match(v) for v in flat}
+    units = {m.group(2) or "" for m in hits.values() if m}
+    unit = units.pop() if len(units) == 1 else None
+
+    def show(v):
+        if isinstance(v, list):
+            return [show(x) for x in v]
+        m = v is not None and hits[v]
+        return v if not m else m.group(1) if unit is not None else " ".join(x for x in m.groups() if x)
+    return {"what": what, "unit": unit or None, "differs": any("b" in c and c["a"] != c["b"] for c in cells.values()),
+            **{k: {w: show(v) for w, v in c.items()} for k, c in cells.items()}}
 
 
-def options(a, b=None):
-    """The garage of one setup, or of two beside each other: [{"where", "what", "kind", "a", "b"}] in
-    iRacing's order. Left and right are one row when they're the same (on both setups)."""
-    b = a if b is None else b
-    keys = list(a) + [k for k in b if k not in a]
-    h, out, done = _perches(a) or _perches(b), [], set()
-    for k in keys:
-        what = kind(k, h)
-        if what is None or k in done:
-            continue
-        where, name = label(k)
-        twin = SIDES.sub("Right", k)
-        if twin != k and (a.get(k), b.get(k)) == (a.get(twin), b.get(twin)) and (twin in a or twin in b):
-            done.add(twin)
-            where = re.sub(r"^Left (\w)", lambda m: m.group(1).upper(), where) + ", both sides"
-        out.append({"where": where, "what": name, "kind": what, "a": a.get(k), "b": b.get(k)})
+def sheet(a, b=None):
+    """The garage of one setup, or of two, in iRacing's order: [{"name": its tab, "groups": [{"name", "follows", "rows": [_row]}]}].
+    First what the front and the rear both have, or each wheel (no name); then the other options, by iRacing's box; last
+    what you can't set (follows). Every option is on it once."""
+    setups_ = {"a": a} if b is None else {"a": a, "b": b}
+    h = any(_perches(s) for s in setups_.values())
+    places = {k: _place(k) for k in dict.fromkeys(k for s in setups_.values() for k in s) if kind(k, h) in ("set", "follows")}
+    ends = {}                                              # (tab, name) -> the ends that have it, as one value for both sides
+    for tab, _, end, side, name in places.values():
+        if end and not side:
+            ends.setdefault((tab, name), set()).add(end)
+    rows = {}                                              # a line -> {(end, side): key}; of an option on its own: {None: key}
+    for k, (tab, box, end, side, name) in places.items():
+        pair, alone = side or end and len(ends[tab, name]) == 2, (tab, box, None, k)
+        line = (tab, None, PLACE.match(box).group(3) if side else "axle", name) if pair else alone
+        if not pair or (end, side) in rows.get(line, ()):        # two options with one name for the same place: the second on its own
+            rows[alone] = {None: k}
+        else:
+            rows.setdefault(line, {})[end, side] = k
+    twice = [(tab, name) for tab, _, part, name in rows if part is not None]
+    tabs = {}
+    for (tab, box, part, name), keys in rows.items():
+        value = lambda s, *at: s.get(keys.get(at))
+        if part is None:
+            k = keys[None]
+            what, end = words(k.split("/")[-1]), places[k][2]
+            row = _row(f"{end} {what}" if what.startswith("ARB") and end else what, only={w: s.get(k) for w, s in setups_.items()})
+        else:
+            def both(s, end):
+                left, right = value(s, end, "Left"), value(s, end, "Right")
+                return value(s, end, None) if (end, None) in keys else left if left == right else [left, right]
+            what = words(name) + ("" if twice.count((tab, name)) == 1 else ", whole axle" if part == "axle" else f", {words(part).lower()}" if part else "")
+            row = _row(what, **{end.lower(): {w: both(s, end) for w, s in setups_.items()} for end in ("Front", "Rear")})
+        follows = kind(next(iter(keys.values())), h) == "follows"
+        title = FOLLOW if follows else None if part is not None else BOXES.get(box) or words(box) or None
+        tabs.setdefault(tab, {}).setdefault((follows, title), []).append(row)
+    out = []
+    for tab, groups_ in tabs.items():
+        gs = [{"name": None if [r["what"] for r in rs] == [title] else title, "follows": f, "rows": rs}
+              for (f, title), rs in sorted(groups_.items(), key=lambda g: (g[0][0], g[0][1] is not None))]
+        out.append({"name": TABS.get(tab) or words(tab), "groups": gs})
     return out
-
-
-def diff(a, b):
-    """{"changed": the options that differ, "follows": what differs because of them, "same": how many
-    options are the same}."""
-    rows = options(a, b)
-    return {"changed": [r for r in rows if r["kind"] == "set" and r["a"] != r["b"]],
-            "follows": [r for r in rows if r["kind"] == "follows" and r["a"] != r["b"]],
-            "same": sum(r["kind"] == "set" and r["a"] == r["b"] for r in rows)}
 
 
 # ---- the page ------------------------------------------------------------------------------------------
@@ -245,7 +236,27 @@ def groups(laps, near=1.03):
     return sorted(out, key=lambda g: (-g["last"], g["id"])), unknown
 
 
-def compare(ga, gb, a, b):
-    """Two setups (groups' entries) with their garages a and b: diff(), and what was on the wheel."""
-    wheel = [{"what": WHEEL[k][0], "a": ga["wheel"][k], "b": gb["wheel"][k]} for k in WHEEL if ga["wheel"][k] or gb["wheel"][k]]
-    return {**diff(a, b), "wheel": wheel}
+def wheel(ga, a, gb=None, b=None):
+    """The sheet's last part: what the driver had on the wheel in the laps of these setups (groups' entries, with their
+    garages a and b); what the telemetry doesn't say, as it left the garage ("garage": True)."""
+    groups_, garages = {"a": ga, **({"b": gb} if gb else {})}, {"a": a, **({"b": b} if gb else {})}
+    keys = [k for k in dict.fromkeys(k for g in garages.values() for k in g) if kind(k) == "wheel"]
+    rows = []
+    for k, (what, _, _, option, unit, digits) in WHEEL.items():
+        vals = {w: _span(g["wheel"][k], digits) for w, g in groups_.items()}
+        if any(vals.values()):
+            rows.append({"what": what, "unit": unit, "differs": len(set(vals.values())) > 1, "only": vals})
+            keys = [x for x in keys if not re.fullmatch(option, x.split("/")[-1])]
+    names = {k: next((w[0] for w in WHEEL.values() if re.fullmatch(w[3], k.split("/")[-1])), None) or words(k.split("/")[-1]) for k in keys}
+    rows += [{**_row(names[k], only={w: g.get(k) for w, g in garages.items()}), "garage": True} for k in keys]
+    return {"name": "On the wheel, as driven", "groups": [{"name": None, "follows": False, "rows": rows}]} if rows else None
+
+
+def _span(r, digits):
+    """[49, 49.5] -> "49.0–49.5", [3, 3] -> "3"."""
+    if r is None:
+        return None
+    texts = [f"{x:.{digits}f}" for x in r]
+    if digits > 1 and all(t.endswith("0") for t in texts):
+        texts = [t[:-1] for t in texts]
+    return "–".join(dict.fromkeys(texts))

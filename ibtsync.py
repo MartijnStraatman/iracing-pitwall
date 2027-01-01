@@ -423,7 +423,7 @@ class IbtUploader:
         return answer.get("rig_v", 1 if answer.get("rig") else 0)
 
     def _complete(self, name, out, st):
-        """A file that was sent before: what its laps don't have on the hub yet (their setup, how the car behaved)."""
+        """A file that was sent before: what its laps don't have on the hub yet (their setup)."""
         with open(os.path.join(out, "laps.json"), encoding="utf-8") as f:
             laps = [lap for lap in json.load(f) if ibt.clean(lap) and lap.get("rig")]
         new, v = 0, ibtcar.RIG_V

@@ -23,10 +23,10 @@ from pagerace import Browser, LiveRace, open_hub, season_start       # noqa: E40
 from hub import Hub                                    # noqa: E402
 from schedpdf import schedule_pdf                      # noqa: E402
 
-MENU = ["Home", "Car", "Trackmap", "Rival stops", "Stint plan", "Coach", "Compare laps", "Driver stats", "Setups", "Handling", "Sessions",
+MENU = ["Home", "Car", "Trackmap", "Rival stops", "Stint plan", "Coach", "Compare laps", "Driver stats", "Setups", "Sessions",
         "Fuel data", "demo"]
 TITLE = {"home": "Home", "team": "Car #10", "race": "Trackmap", "field": "Rival stops", "report": "Rival stops", "plan": "Stint plan",
-         "coach": "Coach", "compare": "Compare laps", "drivers": "Driver stats", "setups": "Setups", "handling": "Handling", "sessions": "Sessions", "fuel": "Fuel data",
+         "coach": "Coach", "compare": "Compare laps", "drivers": "Driver stats", "setups": "Setups", "sessions": "Sessions", "fuel": "Fuel data",
          "account": "Team and account"}
 
 # headings, tiles, buttons and fields during a race: a label on the page starts with it
@@ -47,8 +47,8 @@ PARTS = {
               "Every corner", "My lap files", "Add a lap file"],
     "compare": ["Add .ibt files", "Track", "Lap A", "Lap B", "Time", "Speed", "Laps on the hub"],
     "drivers": ["Races", "Practice", "All sessions", "Best lap per track", "Best", "Average", "Per race"],
-    "setups": ["Track", "Driver", "Setups driven here", "What differs", "Setup A", "Setup B", "Lap times on both", "Every option of both"],
-    "handling": ["Track", "Driver", "Setup A", "Setup B", "Front: extra steering", "Rear: slip", "The setup or the driving?", "Corner by corner", "Ride height, brakes and tyres"],
+    "setups": ["Track", "Driver", "Setup A", "Setup B", "Every option", "Only what differs (2)", "Tyres and aero", "Chassis", "Dampers", "On the wheel, as driven",
+               "Lap times on both", "Setups driven here"],
     "sessions": ["Trackmap", "Rival stops"],
     "fuel": ["Track", "Car", "Fuel per lap (VRS)", "Tank (every track)", "Add", "Overview", "Tanks per car model", "Settings", "Save settings"],
     "account": ["You: demo", "Change your password", "Log out", "Notifications in", "Your agent key", "New key", "Team BP-Racing",
@@ -56,7 +56,8 @@ PARTS = {
                 "Name", "Rename", "Teams on this hub", "Add a team"],
 }
 # under the title of every page in the menu's Setup group
-EXPERIMENTAL = "Experimental: these numbers and suggestions can be wrong. Keep your old setup, and test a change in practice, never first in a race."
+EXPERIMENTAL = ("Experimental: these are the values iRacing wrote into the telemetry file as the car left the garage. Check them in your own garage "
+                "before you copy a setup, and try it in practice first.")
 # words anywhere on the page: the lines above, beside and under all that
 WORDS = {
     "home": ["Live now", "driving", "Open Car", "next in the season · ", "Circuit Paul Ricard", "week 3 of 6", "Pick your start", "All sessions"],
@@ -67,15 +68,13 @@ WORDS = {
     "report": ["predictions", "predicted stop lap", "actual stop"],
     "plan": ["next in the season · week 3 of 6", "Pick a start to plan it", "iRacing's schedule", "no message for", "now"],
     "coach": ["Work on this first", "Corner 1: ", "Grades", "Habits", "It costs", "Get to full throttle", "Brake 12 m later", "Speed (km/h)", "Throttle (%)", "Brake (%)"],
-    "setups": [EXPERIMENTAL, "high_downforce_endurance (2)", "changed since saved", "Rear ARB setting", "on the wheel, as driven", "49.50 %",
-               "other options in the garage are the same", "Different because of this or the fuel", "doesn't prove a better setup", "Fuel at the line"],
-    "handling": [EXPERIMENTAL, "7 laps, fuel 80 L", "Not the same for A and B", "the car pushes (understeer)", "The rear slides more", "B more", "B less", "what chance gives", "± ",
-                 "not a slow corner's against a fast one's", "No teammate has 5 laps on setup A", "Slow corners", "Medium corners", "Fast corners", "Marked on the map: where A and B clearly differ",
-                 "Front ride height", "Lowest under the splitter", "ABS at work", "Left front tyre", "kPa"],
+    "setups": [EXPERIMENTAL, "high_downforce_endurance (2)", "changed since saved", "clean laps, best", "ARB setting", "Camber deg", "Rear Wing setting degrees",
+               "Gears and differential", "Follows from the rest", "Corner weight N", "49.5", "Traction control", "Typical lap", "Fuel at the line", "Track temperature",
+               "doesn't prove a better setup"],
     "compare": ["Alt+L", "drop them on this page", "is 0.682 s faster than", "loses most"],
 }
 # charts and maps
-CHARTS = {"team": 2, "race": 1, "report": 6, "coach": 5, "compare": 2, "drivers": 2, "handling": 11}
+CHARTS = {"team": 2, "race": 1, "report": 6, "coach": 5, "compare": 2, "drivers": 2}
 # every table's columns
 TABLES = {
     "team": [["Stint", "Driver", "Laps", "Around"], ["Stop", "Pit loss", "Position", "Around us"],
@@ -93,8 +92,7 @@ TABLES = {
     "compare": [["Corner", "Time (s)", "Brake point", "Speed at braking", "Peak brake", "Apex speed", "Full throttle", "Exit speed",
                  "Top speed after"], ["Track", "Driver", "Lap", "Time", "Session"]],
     "drivers": [["Driver", "Best", "Gap", "Average", "Laps"], ["Sector"]],
-    "setups": [["Setup", "Driver", "Clean laps", "Best", "Typical", "Fuel (L)", "Track (°C)", "Last driven"], ["Option", "A", "B"], ["Typical lap", "A", "B"]],
-    "handling": [["Corners", "Way in", "Middle", "Way out"], ["Corner", "Extra steering (°/g)", "Rear slip (°/g)"], ["Over the whole lap", "A", "B"]],
+    "setups": [["Setup", "Driver", "Clean laps", "Best", "Typical", "Fuel (L)", "Track (°C)", "Last driven"], ["Chassis", "Front", "Rear"], ["Lap times on both", "A", "B"]],
     "sessions": [["Session", "Drivers", "Laps", "Stops", "Best lap"]],
     "fuel": [["Car", "Fuel per lap", "Tank", "Laps / tank"], ["Car", "Tank (L)", "Usable (L)", "Fill rate (L/s)", "Tracks"]],
     "account": [["When", "Email", "Push"], ["Member", "Role", "Since"], ["Key", "Starts", "Made", "Last used"], ["Team", "Members", "Owners"]],
@@ -230,42 +228,37 @@ class Page1DuringTheRace(Pages):
             self.go(page, tab)
             self.assertNotIn("experimental", page.inner_text("#app").casefold())
 
-    def test_two_setups_side_by_side(self):
+    def test_the_setup_as_a_sheet_and_another_where_it_differs(self):
         page = self.open(race.url, "setups")
         page.wait_for_selector("#suA")
-        first = lambda: page.locator(".suab").first.locator("tr").nth(1).inner_text().split()
-        self.assertEqual(first()[-2:], ["1", "3"])
-        other = page.input_value("#suB")
-        page.select_option("#suA", other)                              # the same twice: they change places
-        page.wait_for_function("v => $id('suA').value === v && $id('suB').value !== v", arg=other)
-        self.assertEqual(first()[-2:], ["3", "1"])
+        line = lambda what: page.locator(".sheet tr", has=page.locator(f"td.l:text-matches('^{what}')")).locator("td:not(.l)").all_inner_texts()
+        rows = lambda: page.locator(".sheets .sheet td.l").count()
+        new, old = page.input_value("#suA"), page.input_value("#suB")
+        self.assertEqual(line("ARB setting"), ["4", "1\n3"])            # both of the rear, A above B
+        self.assertEqual((line("Camber"), line("Diff preload")), (["−3.8", "−2.9"], ["80"]))
+        self.assertEqual(page.locator(".sheet .dif").count(), 3)       # the brake bias too, and the corner weight, which follows
+        full = rows()
+        page.click("text=Only what differs")
+        self.assertLess(rows(), full - 8)
+        self.assertEqual((line("ARB setting"), line("Camber"), page.locator("h3:text-is('Dampers')").count()), (["4", "1\n3"], [], 0))
+        self.assertIn("other options are the same on both", page.inner_text("#setups"))
+        page.select_option("#suA", old)                                # the same twice: they change places, and the switch stays
+        page.wait_for_function("v => $id('suA').value === v && $id('suB').value !== v", arg=old)
+        self.assertEqual((line("ARB setting"), line("Camber")), (["4", "3\n1"], []))
+        page.click("text=Every option")
+        self.assertEqual(rows(), full)
+        page.select_option("#suB", "none")                             # one alone
+        page.wait_for_selector("text=Only what differs", state="detached")
+        self.assertEqual((line("ARB setting"), page.locator(".sheet .dif, .sheet .dot").count()), (["4", "3"], 0))
+        page.click(f"[data-setup='{new}']:visible")                    # the other one, from the list: still alone
+        page.wait_for_function("v => $id('suA').value === v", arg=new)
+        self.assertEqual((line("ARB setting"), page.input_value("#suB")), (["4", "1"], "none"))
+        page.reload()                                                  # and after a reload
+        page.wait_for_selector("#suA")
+        self.assertEqual((page.input_value("#suA"), page.input_value("#suB")), (new, "none"))
         page.select_option("#sudriver", "Bas")
         page.wait_for_selector("text=One setup so far")
-        page.click("#suall summary")
-        self.assertIn("-3.8 deg", page.inner_text("#suall"))
-        page.select_option("#sudriver", "")
-        page.wait_for_selector("#suA")
-
-    def test_handling_on_one_setup_or_two(self):
-        page = self.open(race.url, "handling")
-        page.wait_for_selector("#haA")
-        front = lambda: page.locator("#hafront tr").nth(1).inner_text()
-        self.assertIn("B more", front())                               # the stiffer rear (A, the last one) pushes less
-        a, b = page.input_value("#haA"), page.input_value("#haB")
-        page.select_option("#haA", b)                                  # the same twice: they change places
-        page.wait_for_function("v => $id('haA').value === v && $id('haB').value !== v", arg=b)
-        self.assertIn("B less", front())
-        self.assertIn("extra steering 6.", page.inner_text("#hamates"))      # Bas on that one: it pushes less for him
-        page.select_option("#haB", "none")
-        page.wait_for_function("() => $id('haB').value === 'none' && !document.querySelector('#hafront .dot')")
-        self.assertNotIn("what chance gives", page.inner_text("#handling"))
-        page.select_option("#hadriver", "Bas")
-        page.wait_for_function("() => $id('hadriver').value === 'Bas' && !$id('haB')")        # he drove one setup here
-        self.assertIn("clearly has less of it nowhere", page.inner_text("#hamates"))
-        page.select_option("#hadriver", "Tom")
-        page.wait_for_selector("text=too few laps: 3 of the 5 this page needs")
-        self.assertIn("Not counted: 1 lap on tyres still warming up", page.inner_text("#handling"))
-        self.assertEqual(page.locator("#hafront").count(), 0)
+        self.assertEqual((line("Camber"), page.locator("#suB").count()), (["−3.8", "−2.9"], 0))
 
     def test_the_menu_on_a_phone(self):
         page = self.open(race.url, "home", width=390, height=844)

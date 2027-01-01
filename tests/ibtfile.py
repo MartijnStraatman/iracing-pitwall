@@ -19,10 +19,7 @@ VARS = [("SessionTime", 5, 1), ("SessionNum", 2, 1), ("SessionState", 2, 1), ("L
         ("OnPitRoad", 1, 1), ("PlayerTrackSurface", 2, 1), ("CarIdxLapDistPct", 4, 64),
         ("PlayerCarMyIncidentCount", 2, 1), ("IsOnTrack", 1, 1), ("LapLastLapTime", 4, 1), ("SessionFlags", 3, 1),
         ("dcBrakeBias", 4, 1), ("dcABS", 4, 1), ("dcTractionControl", 4, 1), ("AirTemp", 4, 1), ("TrackTempCrew", 4, 1),
-        ("FuelLevel", 4, 1), ("YawRate", 4, 1), ("VelocityX", 4, 1), ("VelocityY", 4, 1),
-        *[(w + "rideHeight", 4, 1) for w in ("LF", "RF", "LR", "RR", "CFSR")],
-        *[(w + x, 4, 1) for w in ("LF", "RF", "LR", "RR") for x in ("pressure", "tempL", "tempM", "tempR")],
-        ("BrakeABSactive", 1, 1), ("WeatherDeclaredWet", 1, 1), ("PlayerTireCompound", 2, 1)]
+        ("FuelLevel", 4, 1)]
 # a garage laid out as iRacing writes it into the session info; the values are made up
 GARAGE = """ UpdateCount: 2
  TiresAero:
@@ -190,38 +187,13 @@ def speed(pct, k):
     return v / k
 
 
-def curve(p):
-    """How tight the track is at progress p [1/m], left above 0: a left and a right turn where speed() is lowest, and
-    a gentle left in the pits."""
-    bump = lambda mid, half: math.cos(math.pi / 2 * (p - mid) / half) ** 2 if abs(p - mid) < half else 0.0
-    return bump(0.3, 0.05) / 50 - bump(0.75, 0.06) / 35 + (1 / 80 if 0.93 < p < 0.99 or 0.01 < p < 0.06 else 0.0)
-
-
-def behaves(p, v, car, pit):
-    """What the sim would write at progress p for a car {"K", "B" [m], "push" [degrees at the wheel per g], "slip" [degrees per g]}:
-    it pushes and slides by that much in the turns, and not at all in the pits."""
-    k = curve(p)
-    g = abs(k) * v * v / 9.81
-    side = (k > 0) - (k < 0)
-    push, slip = (0.0, 0.0) if pit else (math.radians(car["push"]) * g * side, math.radians(car["slip"]) * g * side)
-    beta = car["B"] * k - slip
-    out = {"YawRate": k * v, "LatAccel": k * v * v, "SteeringWheelAngle": car["K"] * k + push, "VelocityX": v * math.cos(beta), "VelocityY": v * math.sin(beta),
-           "LFrideHeight": 0.041, "RFrideHeight": 0.039, "LRrideHeight": 0.057, "RRrideHeight": 0.055, "CFSRrideHeight": 0.003 if 0.5 < p < 0.505 else 0.022,
-           "BrakeABSactive": p < 0.5, "WeatherDeclaredWet": bool(car.get("wet")), "PlayerTireCompound": 1 if car.get("wet") else 0}
-    for w, kpa in (("LF", 180.0), ("RF", 178.0), ("LR", 176.0), ("RR", 174.0)):
-        out[w + "pressure"] = kpa
-        for x, c in zip("LMR" if w[0] == "L" else "RML", (80.0, 85.0, 90.0)):       # the inside of a tyre is the warmest
-            out[w + "temp" + x] = c
-    return out
-
-
-def drive(laps=5, pace=None, off=None, incident=None, reset=None, gap=None, through=(), t0=0.0, gps=True, bias=None, car=None):
+def drive(laps=5, pace=None, off=None, incident=None, reset=None, gap=None, through=(), t0=0.0, gps=True, bias=None):
     """Rows of one session: from the pit stall (lap 0, short of the line) through the out-lap (lap 1,
     on pit road for its first 8 %), `laps` laps (2 .. laps+1), then 2 s into the next. In lap n
     (iRacing's Lap): off={n: seconds off the track}, incident={n: points}, reset={n: progress it
     jumps}, gap={n: seconds missing from the file}, through={n}: a drive-through (on pit road over
-    the line into lap n+1), pace={n: factor}, bias={n: brake bias}; car: how it behaves (behaves; then 15 m/s in the
-    pits). Returns (rows, truth): truth[n] = (start time, lap time) of every lap driven line to line."""
+    the line into lap n+1), pace={n: factor}, bias={n: brake bias}. Returns (rows, truth): truth[n] = (start time, lap
+    time) of every lap driven line to line."""
     off, incident, reset, gap = dict(off or {}), dict(incident or {}), dict(reset or {}), dict(gap or {})
     through, spoiled = set(through), set()
     rows, truth = [], {}
@@ -235,7 +207,7 @@ def drive(laps=5, pace=None, off=None, incident=None, reset=None, gap=None, thro
         pit = (lap == 0 or (lap == 1 and p < 0.08) or (lap in through and p > 0.93)
                or (lap - 1 in through and p < 0.05))
         if pit:
-            v = min(v, 15.0 if car else 22.0)
+            v = min(v, 22.0)
         surf = 1 if (lap == 0 and t - t0 < 1.0) else (2 if pit else 3)
         if off_left > 0:
             surf = 0
@@ -250,8 +222,6 @@ def drive(laps=5, pace=None, off=None, incident=None, reset=None, gap=None, thro
                      "PlayerTrackSurface": surf, "PlayerCarMyIncidentCount": inc, "IsOnTrack": True,
                      "LapLastLapTime": llt, "SessionFlags": 0, "dcBrakeBias": (bias or {}).get(lap, 50.0), "dcABS": 4.0,
                      "dcTractionControl": 5.0, "AirTemp": 19.0, "TrackTempCrew": 27.0, "FuelLevel": 60.0 - (t - t0) * 0.03})
-        if car:
-            rows[-1].update(behaves(p, v, car, pit))
         dp = v * dt / L
         t2, p2 = t + dt, p + dp
         if p2 >= 1.0:                                     # the line, between this frame and the next
