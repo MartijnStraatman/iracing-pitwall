@@ -677,9 +677,11 @@ class Overlay:
         self.plan, self.where = plan, where
 
     def _tell(self, what, x):
-        """A corner's result or a lap: a line to read back later, and one in the log."""
+        """A corner's result, a lap or a hole in it: a line to read back later, and one in the log."""
         if what == "result":
             say(f"{x['over']}. {x['text']}")
+        elif what == "hole":
+            say(f"no telemetry for {x['secs']:.1f} s at {x['d']} m, so that corner doesn't count")
         else:
             say(f"Lap: {int(x['time'] // 60)}:{x['time'] % 60:06.3f}, {x['gap']:+.2f} s")
         if self.log:

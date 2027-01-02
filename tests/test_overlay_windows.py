@@ -215,20 +215,20 @@ class OnWindows(unittest.TestCase):
         self.until("the fastest teammate again", lambda: self.said().count("overlay: Against Bas: 0:37.45") == 2, 20, p)
         self.assertEqual(self.front(), GAME, "new advice took the keyboard")
 
-        # a lap
+        # a lap of 37 s, and another where this machine was too busy for a moment in the first (then that corner doesn't count)
+        logged = lambda what: [x for x in map(json.loads, self.read("overlay-log.jsonl").split("\n")[:-1]) if x["what"] == what]
         driving.go.set()
-        self.until("the out lap", lambda: self.window() and self.window()[3] < 60 * big, 10)
-        self.until("counting down", lambda: 300 < driving.now.d < 395 and self.window() and self.window()[2] > 500 * big, 30)
+        self.until("the out lap", lambda: self.window() and self.window()[3] < 60 * big, 20)
+        self.until("counting down", lambda: 300 < driving.now.d < 395 and self.window() and self.window()[2] > 500 * big, 60)
         self.shot("3 countdown")
-        self.until("how it went", lambda: '"what": "result"' in self.read("overlay-log.jsonl"), 30)
+        result = self.until("how it went", lambda: logged("result"), 70)[0]
         self.shot("4 result")
         self.until("only the gap", lambda: self.window()[2] < 150 * big, 10)
         self.shot("5 gap")
-        self.until("a lap", lambda: '"what": "lap"' in self.read("overlay-log.jsonl"), 45)
-        log = [json.loads(x) for x in self.read("overlay-log.jsonl").splitlines()]
-        self.assertEqual((log[0]["corner"], log[0]["good"], log[0]["against"]), (1, True, "Bas Tester"))
-        self.assertLess(abs(log[0]["lost"]), 0.03)
-        self.assertLess(abs(log[1]["gap"]), 0.03)
+        lap = self.until("a lap", lambda: logged("lap"), 90)[0]
+        self.assertEqual((result["corner"], result["good"], result["against"]), (1, True, "Bas Tester"))
+        self.assertLess(abs(result["lost"]), 0.03)
+        self.assertLess(abs(lap["gap"]), 0.03)
         self.assertIn('"Jim"', json.dumps(hub.state()), "the agent sent nothing")
         self.assertEqual(self.said().count("!!"), 0, self.said())
         self.assertEqual(self.front(), GAME, "it took the keyboard on the way")

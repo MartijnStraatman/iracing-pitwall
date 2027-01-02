@@ -431,18 +431,46 @@ class Mishaps(unittest.TestCase):
                     self.assertAlmostEqual(results(events)[0]["lost"], 0.0, delta=0.03)
 
     def test_missing_frames(self):
-        live = LiveCoach(against_bas(BRAKE_LATER))
-        hole = lambda f: None if T0 + at(BAS[0], 500) < f.t < T0 + at(BAS[0], 500) + 1.0 else f
-        events, views = follow(live, changed(play([BAS[0], BAS[0], BAS[0]], T0), hole))
-        self.assertEqual(len(results(events)), 2)                                     # the first time through corner 1 isn't whole
-        self.assertEqual(len([e for e in events if e[2] == "lap"]), 1)
-        second = T0 + BAS[0]["lap_time"]
-        straight = lambda f: None if second + at(BAS[0], 1100) < f.t < second + at(BAS[0], 1100) + 1.0 else f      # at one speed
-        events, views = follow(LiveCoach(against_bas(BRAKE_LATER)), changed(play([BAS[0], BAS[0]], T0), straight))
-        self.assertEqual({v["gap"] for t, _, v in views if t > second + at(BAS[0], 1100) + 1.0}, {None})
-        short = lambda f: None if T0 + at(BAS[0], 500) < f.t < T0 + at(BAS[0], 500) + 0.3 else f
-        events, _ = self.lap(short)
-        self.assertTrue(about(results(events)[0]["text"], "Braked 12 m later"))       # a hiccup is bridged
+        """A busy PC: for a moment nothing comes. The lap goes on with its gap and its time; only the corner it was in isn't measured."""
+        plan = against_bas(BRAKE_LATER, "brake 5 m later")
+        plan.analysis["corners"][1].update(sure=True, loss=0.3)                       # both corners
+        jim = lambda change, n=3: follow(LiveCoach(plan), changed(play([JIM[0]] * n, T0), change))
+        second = T0 + JIM[0]["lap_time"]
+        whole, seen = jim(lambda f: f)
+        gaps, (lap,) = {t: v["gap"] for t, _, v in seen}, [x for _, _, what, x in whole if what == "lap"]
+        self.assertEqual(([r["corner"] for r in results(whole)], lap["clean"]), ([1, 2, 1, 2, 1], True))
+        for metres, secs, gone in ((400, 1.5, [2]), (1100, 1.0, [3]), (1996, 1.0, [3, 4])):       # braking for corner 1, before corner 2, over the line
+            with self.subTest(metres):
+                a = second + at(JIM[0], metres)
+                events, views = jim(lambda f: None if a < f.t < a + secs else f)
+                self.assertEqual(results(events), [r for k, r in enumerate(results(whole)) if k not in gone])
+                self.assertLess(max(abs(v["gap"] - gaps[t]) for t, _, v in views if t > a + secs), 0.01)
+                (it,), (hole,) = ([x for _, _, what, x in events if what == k] for k in ("lap", "hole"))
+                self.assertAlmostEqual(it["time"], lap["time"], delta=0.01)
+                self.assertFalse(it["clean"])
+                self.assertAlmostEqual(hole["secs"], secs, delta=2 * FRAME)
+                self.assertAlmostEqual(hole["d"], metres, delta=2)
+
+        a = second + at(JIM[0], 380)
+        _, views = jim(lambda f: None if a < f.t < a + 5.0 else f, 2)
+        self.assertEqual({v["gap"] for t, _, v in views if t > a + 5.0}, {None})      # too long to know that it's still this lap
+        point = T0 + at(BAS[0], 390)
+        events, _ = self.lap(lambda f: None if point < f.t < point + 1.0 else f)
+        self.assertEqual([x for _, x in beeps(events)], ["tick", "tick"])             # no "brake" a second too late
+        brakes = T0 + at(BAS[0], 500)
+        events, _ = self.lap(lambda f: None if brakes < f.t < brakes + 0.3 else f)
+        self.assertTrue(about(results(events)[0]["text"], "Braked 12 m later"))       # shorter than half a second: bridged
+        again = changed(put(play([BAS[0]], T0), 960, 160), lambda f: None if brakes < f.t < brakes + 1.0 else f)
+        events, _ = follow(LiveCoach(against_bas(BRAKE_LATER)), again)
+        self.assertEqual(len(results(events)), 1)                                     # reset and driven again, whole this time
+
+    def test_the_sessions_clock_starts_again(self):
+        """While we stand still, so nothing else gives it away."""
+        frames = [f for f in play([BAS[0]] * 2, T0) if f.t < T0 + BAS[0]["lap_time"] + 20]
+        stands = [frames[-1]._replace(t=frames[-1].t + k * FRAME, v=0.0) for k in range(1, 30)]
+        _, views = follow(LiveCoach(against_bas(BRAKE_LATER)), frames + stands + [f._replace(t=f.t - 80) for f in stands])
+        self.assertIsNotNone(views[-30][2]["gap"])
+        self.assertEqual({v["gap"] for _, _, v in views[-29:]}, {None})
 
     def test_the_same_frame_again_changes_nothing(self):
         """iRacing has no new one yet when it's busy for a moment: then we get the last one once more."""
@@ -1273,6 +1301,13 @@ class Together(unittest.TestCase):
         self.assertEqual((self.logged[0]["track"], self.logged[0]["against"], self.logged[0]["good"]), (TRACK, "Bas Tester", True))
         json.dumps(self.logged)
         self.assertNotIn("graph", self.logged[0])
+
+    def test_a_moment_without_telemetry(self):
+        self.fetcher.got = (self.HERE, against_bas(BRAKE_LATER), None)
+        a = T0 + at(BAS[0], 500)
+        said = self.drive([BAS[0]], lambda f: None if a < f.t < a + 0.8 else f)
+        self.assertRegex(said, r"(?m)^overlay: no telemetry for 0\.8 s at (499|500) m, so that corner doesn't count$")
+        self.assertEqual([(x["what"], x["track"]) for x in self.logged], [("hole", TRACK)])
 
     def test_new_advice_waits_until_youre_in_the_pits(self):
         first, second = against_bas(BRAKE_LATER), against_bas("press the brake harder: 80 % instead of 60 %")

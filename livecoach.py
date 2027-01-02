@@ -4,7 +4,7 @@ No window, sound or iRacing in here (overlay.py has those), so the tests can dri
 
     live = LiveCoach(plan)                 # what to work on and the lap to compare with (overlay.Hub.plan)
     for what, x in live.update(frame):     # every frame of telemetry, 60 a second
-        ...                                # ("beep", "tick", "brake" or "throttle"), ("result", {...}), ("lap", {...})
+        ...                                # ("beep", "tick", "brake" or "throttle"), ("result", {...}), ("lap", {...}), ("hole", {...})
     live.view                              # what to show right now
 
 Three moments, only at the corners that cost the most: before it the one thing to change there, at the braking or
@@ -31,7 +31,7 @@ FOCUS = 3                     # corners at a time
 GOOD_S, GOOD_SHARE = 0.05, 0.5      # a good pass: at most this much lost, or this share of what it usually costs
 SLOW, SLOW_NEW = 0.25, 0.6    # a pass this share slower than the other's is traffic and doesn't count (the second: without laps of your own)
 MAX_SHIFT_M = 40.0            # a brake point moves at most this much for a faster or slower approach
-GAP_S = 0.5                   # frames further apart than this: a piece of the lap is missing
+GAP_S = 0.5                   # frames further apart than this: a hole in the lap (a busy PC)
 JUMP_M = 15.0                 # so much further (or less far) than the speed says is a reset or a tow
 OFF_S = 0.5                   # off the track for longer than this: the corner doesn't count (as coach.clean)
 MOVING = 10.0                 # m/s: put on the track faster than this is iRacing's Active Reset
@@ -243,6 +243,7 @@ class LiveCoach:
         self.cold = True                   # on the way out of the pits: nothing until the line
         self.prev = self.tape = self.t0 = None
         self.slips = []                    # (grid point, seconds off the track or None for an incident) on this lap
+        self.holes = []                    # (from, to) in metres: nothing came while we drove there
         self.now = self.result = None
         self.view = {"mode": "pits"}
 
@@ -291,14 +292,21 @@ class LiveCoach:
             return out
         over = p is not None and p.p > 0.9 and f.p < 0.1
         dt = f.t - p.t if p else 0.0
-        put = p is None or abs(f.d - p.d + over * self.length - f.v * dt) > JUMP_M
-        if put or not 0 < dt <= GAP_S:
-            self._forget(f)                    # a piece is missing: frames, iRacing's reset, a tow
+        put = p is None or abs(f.d - p.d + over * self.length - (p.v + f.v) / 2 * dt) > JUMP_M
+        if put or dt < 0:
+            self._forget(f)                    # iRacing's reset, a tow, another session: the lap isn't whole any more
             if put and f.v > MOVING:
                 self.cold = False              # put on the track at speed, or we only start now: this is no out lap
         else:
+            hole = dt > GAP_S                  # the lap goes on and the gap still holds, but how that piece was driven we don't know
+            if hole:
+                self.holes.append((p.d, self.length if over else f.d))
+                for s in self.spots:
+                    s.beeps = set()            # no beep now that was due in there
+                out.append(("hole", {"secs": round(dt, 2), "d": round(p.d)}))
             if over:
                 out += self._line(p, f)
+                self.holes = [(0.0, f.d)] if hole else []
             elif self.tape:
                 self.tape.add(f, f.d)
             if f.off:
@@ -316,7 +324,7 @@ class LiveCoach:
         """Start again from here: no lap time, and no corner that's half behind us."""
         self.tape = Tape(f, f.d) if f else None
         self.t0 = self.now = self.result = None
-        self.slips = []
+        self.slips, self.holes = [], []
         for s in self.spots:
             s.again()
 
@@ -331,7 +339,7 @@ class LiveCoach:
             out += self._corners(line.t, line.t)
             if self.t0 is not None:
                 lap = line.t - self.t0
-                out.append(("lap", {"time": round(lap, 3), "gap": round(lap - self.ref.time, 3), "clean": not self._slipped(0, self.n)}))
+                out.append(("lap", {"time": round(lap, 3), "gap": round(lap - self.ref.time, 3), "clean": not self._slipped(0, self.n) and not self.holes}))
         self.cold, self.t0, self.slips = False, line.t, []
         self.tape = Tape(line, 0.0)
         self.tape.add(f, f.d)
@@ -365,6 +373,8 @@ class LiveCoach:
         w0 = max(s.w0, self.tape.first)
         if w0 > s.w0 and w0 > s.z["start"] - 10:
             return None                        # a reset right before the braking, or after it
+        if any(a < s.w1 * STEP and b > w0 * STEP for a, b in self.holes):
+            return None
         ch = self._measured()
         f = coach._through(ch, end, w0, s.w1, s.z, self.n, s.top_end)
         t = self.ref.ch["t"]
