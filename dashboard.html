@@ -310,6 +310,9 @@ details.card[open] summary{margin-bottom:6px}
 #coach.drop{outline:2px dashed var(--accent);outline-offset:6px;border-radius:var(--r)}
 #coach .row{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
 #coach .row .card{margin:0}
+.cocar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 24px}
+.cocar>div:first-child{flex:1 1 340px;min-width:0;max-width:46em}.cocar .do{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.cocar .tag{margin-left:6px;font-weight:500;vertical-align:1px}.cocar .sub{margin-top:4px}.cocar code{overflow-wrap:anywhere}
 .comain .big{font-size:24px;font-weight:700;line-height:1.25;margin:4px 0 6px;max-width:34em}
 @media (max-width:560px){#coach .tile .v{font-size:19px}#coach #cofiles td{white-space:normal;overflow-wrap:anywhere}}
 .cocs{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))}
@@ -3295,7 +3298,7 @@ function fuelChart(pts){
 // ---- Coach: where a driver loses time and what to change. The hub calculates it from
 // their fastest clean laps (coach.py); Claude writes the advice when asked (advisor.py). A lap file
 // (.olap/.blap, as in a VRS datapack) is only its uploader's.
-let coView = null, coEtag = null, coSel = {}, coMsg = null, coSoon = null, coBusy = 0, coFail = null;
+let coView = null, coEtag = null, coSel = {}, coMsg = null, coSoon = null, coBusy = 0, coFail = null, coCarAt = 0;
 try { coSel = JSON.parse(sessionStorage.getItem("teamdash.coach") || "{}") || {}; } catch (e) {}
 const coText = s => esc(s).replace(/(\d) (%|m|km\/h|s|L)(?![\w])/g, "$1\u00a0$2");      // a number keeps its unit on its line
 const coPct = v => v > 0 ? "+" + f1(v, 2) : f1(v, 2);
@@ -3311,7 +3314,8 @@ async function loadCoach(){
   if (d) { coView = d; coEtag = r.headers.get("ETag"); }
   if (d || !document.getElementById("coach")) renderCoach();
   clearTimeout(coSoon);
-  if (coView.advice && coView.advice.running) coSoon = setTimeout(() => { if (tab === "coach") loadCoach(); }, 3000);
+  const car = (coView.overlay || {}).seen, coming = car && car.soon && Date.now() - coCarAt < 60000;      // just chosen: the overlay asks every 10 s
+  if (coming || coView.advice && coView.advice.running) coSoon = setTimeout(() => { if (tab === "coach") loadCoach(); }, 3000);
 }
 function coPick(change){
   // from what's shown now, so another driver keeps the track; a new track starts afresh
@@ -3328,7 +3332,7 @@ function renderCoach(){
   let h = connDiv() + `<div id="coach"><div class="top"><span class="team">Coach</span></div>`;
   if (!s) h += `<div class="banner info">No clean laps on the hub yet. Record with <b>Alt+L</b> in the car: once you're out of it, the agent sends your clean laps by itself.</div>`;
   else {
-    h += coPickHtml(v);
+    h += coPickHtml(v) + coCarHtml(v);
     if (!v.mine) h += `<div class="sub">These are ${esc(s.driver)}'s laps, so "you" below is ${esc(s.driver)}.${v.known ? "" : " Fill in your iRacing name on the Team and account page, and this page starts with yours."}</div>`;
     h += a ? coBody(v, a) : `<div class="banner info">${esc(v.error || "Nothing to compare yet.")}</div>`;
     h += coProgress(v) + coFilesHtml(v);
@@ -3348,6 +3352,35 @@ function coPickHtml(v){
       ${cur.drivers.filter(d => d.name !== s.driver).map(d => opt("driver:" + d.name, `${d.name} · best ${lapTime(d.best)}`, s.ref === "driver:" + d.name)).join("")}
       ${opt("self", "Own best corners", s.ref === "self")}
       ${files.map(g => opt("ghost:" + g.id, `My lap file: ${g.name} · ${lapTime(g.lap_time)}`, s.ref === "ghost:" + g.id)).join("")}</select></label></div>`;
+}
+function coCarHtml(v){
+  // what the practice overlay (overlay.py) compares this user with in the car on this track: what's shown here, or something else
+  const o = v.overlay, s = v.sel;
+  if (!o) return "";
+  const card = (text, buttons = "") => `<section class="card cocar"><div><div class="h3">In your car<span class="tag c">trial</span></div>${text}</div>${buttons ? `<div class="do">${buttons}</div>` : ""}</section>`;
+  const account = `<a href="#account">Team and account</a>`, run = opts => `<code>powershell -ExecutionPolicy Bypass -File .\\start-agent.ps1 ${opts}</code>`, folder = "<code>iracing-pitwall</code> folder";
+  if (!o.named) return card(`<div>Fill in your iRacing name under ${account}. Then you can choose here what the practice overlay compares you with in the car.</div>`);
+  const [kind, who] = [o.ref.split(":")[0], o.ref.slice(o.ref.indexOf(":") + 1)], file = kind === "ghost" && v.ghosts.find(g => g.id === who);
+  const others = v.options.find(g => g.track_path === s.track && g.car_path === s.car).drivers.length > 1;
+  const why = o.chosen ? "" : kind === "driver" ? ": your fastest teammate here" : others ? ": no corner stands out against your fastest teammate" : ": nobody else has laps here yet";
+  const seen = o.seen, same = o.ref === s.ref, teamKey = !(seen ? seen.own : o.key), what = kind === "driver" ? esc(who) : file ? `your lap file ${esc(file.name)}` : "your own best corners";
+  let h = file && teamKey ? `<div>You chose <b>${what}</b> for the practice overlay.</div>` : `<div>The practice overlay compares you with <b>${what}</b>${why}.</div>`;
+  if (teamKey && (file || !same && s.ref.startsWith("ghost:")))
+    h += `<div class="sub"><span style="color:var(--warn)">▲</span> Your lap files are only yours, so for that the agent needs a key of your own instead of the team's. Make one under ${account}, then run this once in the ${folder}: ${run("-Setup -Overlay")}</div>`;
+  else if (!seen) h += `<div class="sub">It's a small window over iRacing while you practise: what to change in the three corners that cost you most, with beeps where to brake. To get it, run this once in the ${folder}, and from then on start <b>teamdash agent and overlay</b> from your desktop: ${run("-Overlay -Shortcut")}</div>`;
+  else h += `<div class="sub">${seen.has ? `Your overlay got this at ${esc(atText(seen.has))}.` : seen.soon ? "Your overlay gets this in a few seconds." : "Your overlay gets this as soon as you're in the pits here."}</div>`;
+  return card(h, (!same && o.can ? `<button class="btn" data-car="${esc(s.ref)}">Show this in the car</button>` : "") + (o.chosen ? `<button class="linkbtn" data-car="">Back to automatic</button>` : ""));
+}
+async function coCar(ref, btn){
+  // ref "": no choice, the overlay picks by itself
+  const s = coView.sel;
+  let r;
+  btn.disabled = true;
+  try { r = await api("/api/coach/overlay", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({track: s.track, car: s.car, ref: ref || null})}); }
+  catch (e) { if (offline(e)) { btn.disabled = false; toast("Not changed: no answer from the hub.", "bad"); } return; }
+  if (r.ok) coCarAt = Date.now();
+  else { btn.disabled = false; toast("Not changed: " + ((await r.json().catch(() => ({}))).error || r.status), "bad"); }
+  loadCoach();
 }
 function coMap(a, W, Hmax, only){
   // the track from above, north up (the driver's own GPS line). Whole: every corner numbered, the ones that
@@ -3513,7 +3546,7 @@ async function coAddFiles(files){
   }
   const s = coView && coView.sel, there = last && coView && coView.options.find(g => g.track_path.toLowerCase() === last.track_path && g.car_path.toLowerCase() === last.car_path);
   if (there) coPick({track: there.track_path, car: there.car_path, driver: s.track === there.track_path && s.car === there.car_path ? s.driver : null, ref: "ghost:" + last.id});
-  else { if (last) out.push("There are no .ibt laps in that car on that track yet to compare it with."); loadCoach(); }
+  else { if (last) out.push("There are no .ibt laps in that car on that track yet to compare it with. The practice overlay can already use it in the car, with an agent key of your own."); loadCoach(); }
   coMsg = {text: out.join(" "), bad};
 }
 async function coWrite(){
@@ -3532,6 +3565,8 @@ function bindCoach(root){
     const t = e.target, go = t.closest("[data-go]");
     if (go) { location.hash = "#" + go.dataset.go; return; }
     if (t.closest("#cowrite")) return coWrite();
+    const car = t.closest("[data-car]");
+    if (car) return coCar(car.dataset.car, car);
     const num = t.closest(".comap [data-corner]");
     if (num) {                                       // to its card, else its row in Every corner
       const n = num.dataset.corner, all = document.getElementById("cotab");

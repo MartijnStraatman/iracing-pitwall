@@ -66,7 +66,7 @@ laps, and the fuel at each stop, from the drivers' own laps at the track. In thi
 that cost most. In this example, Bas's laps are copies of a real lap at VIR, and Jim's were made slower
 in three corners.
 
-![Coach: corner 8 costs Jim 0.74 s a lap, a track map with the three costliest corners in yellow, and speed, throttle and brake through each of them against Bas](docs/screenshots/coach.png)
+![Coach: what the practice overlay compares Jim with in the car, corner 8 that costs Jim 0.59 s a lap, a track map with the three costliest corners in yellow, and speed, throttle and brake through each of them against Bas](docs/screenshots/coach.png)
 
 **Compare laps**: two laps from iRacing's telemetry files, which the agents send by themselves. It
 shows where one lap loses time, corner by corner on iRacing's map, and along the lap: gap, speed,
@@ -357,6 +357,30 @@ picture (one that saw the green flag); when that PC goes quiet, it switches to a
   you see your lap files. They have throttle, brake and times, but no steering or driving line, and
   the fuel in that car isn't known. The page works out the speeds from the times, for your laps too,
   so they can be a few km/h off your speedometer.
+
+  **In the car (a trial):** a small window over iRacing that coaches you while you practise, with this
+  page's numbers. In the pits it shows what to work on: at most three corners, one change in each.
+  Before such a corner it says what to do and counts down with beeps: two short ones, then a longer one
+  at the point itself, where to brake or to be back at full throttle. On the next straight it shows how
+  the corner went, with your speed and that pedal against the other driver's. Do it right twice in a row
+  and the next corner gets its turn. The rest of the lap you only see the time difference. It works in
+  practice and testing, and keeps quiet in qualifying, in races and when the track is declared wet.
+
+  To get it, run this once in the repo folder:
+  ```
+  powershell -ExecutionPolicy Bypass -File .\start-agent.ps1 -Overlay -Shortcut
+  ```
+  It puts *teamdash agent and overlay* on the desktop, which starts both. iRacing has to run in borderless
+  window mode. Drag the window where you want it; the mouse wheel changes its size, the right button
+  closes it.
+
+  It compares you with your fastest teammate. To change that, pick someone or something else under
+  *Compare with* and click *Show this in the car*: a teammate, your own best corners, or a lap file of
+  yours. The overlay gets it within about 10 seconds while you're in the pits or the garage, else the next
+  time you're there; *Back to automatic* undoes it. Your choice is only yours, and only for that track and
+  car. For your lap files the agent needs a key of your own (*Team and account* > *New key*, then
+  `-Setup -Overlay` instead of `-Overlay -Shortcut` above): the team's key is everyone's, and your lap
+  files are not.
 - **Compare laps**: your lap against a teammate's,
   from iRacing's telemetry files. Record with **Alt+L** in the car (the files go to
   `Documents\iRacing\telemetry`). Once you're out of the car (in a race: after the flag), the
@@ -492,6 +516,9 @@ spend limit. Optional: `TEAMDASH_AI_MONTHLY` (60 reports per team per month) and
   - the incident limits: whether a hosted race's session info has the penalty steps, what a
     penalty costs, and whether a crew PC sees the team's count (the driving PC's always counts);
   - where we come out of a stop: so far checked against the simulator only.
+- **The practice overlay is a trial.** It has only run next to a pretend iRacing so far (on Windows, with
+  its window, mouse and keyboard), never over the real one: whether the beeps come at the right moment in
+  a headset, for example, is still to be seen.
 - The telemetry files go up only after you leave the car (in a race, after the flag), and only
   when iRacing records them (Alt+L in the car).
 - `hub_data/` keeps every session (the predictions take a few MB per race); delete old files
@@ -514,8 +541,9 @@ as the car comes in against where it came out in the simulated race. For the not
 simulated race once and in order, nothing twice after a restart, who gets what, and web push's
 encryption against the example in its standard (RFC 8291). The dashboard in a real browser (`tests/test_pages.py`, needs
 Playwright: see CONTRIBUTING.md): what every page must show, every screen size, the updates, no data and the review. For the Coach page: drivers with known
-differences, lap files, and Claude's advice against a stand-in for Anthropic's API. The demo is built and tried in a browser for
-every pull request (`tests/test_demo.py`). `CLAUDE.md` has the design notes for working
+differences, lap files, and Claude's advice against a stand-in for Anthropic's API. The practice overlay: what it says and when, on
+laps driven again at 60 frames a second, and on Windows the real window next to a pretend iRacing. The demo is built and tried in a
+browser for every pull request (`tests/test_demo.py`). `CLAUDE.md` has the design notes for working
 on the code with Claude Code.
 
 ## Files
@@ -545,6 +573,8 @@ on the code with Claude Code.
 | `ibtcar.py` | in the agent: the car's setup from a telemetry file |
 | `ibtsync.py` | in the agent: sends each new telemetry file's laps to the hub and the file to S3 |
 | `s3.py` | on the hub: signs the links the agents upload the files with (the S3 key stays on the hub) |
+| `overlay.py` | the practice overlay (a trial): its window, its beeps and iRacing's telemetry; a program of its own next to the agent |
+| `livecoach.py` | in the overlay: what it says about your driving, and when |
 | `dashboard.html` | the dashboard page |
 | `simulate_team.py` | fake team race for testing |
 | `simulate_field.py` | pitpredict's fake multiclass race for testing the predictor |

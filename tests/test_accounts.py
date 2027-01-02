@@ -186,6 +186,37 @@ class AccountsTest(unittest.TestCase):
         with self.assertRaises(LookupError):
             a.push_delete(bas, first)                                   # replaced, then gone over the cap
 
+    def test_what_the_overlay_compares_with(self):
+        jim, bas = (self.acc.create_user(n, "long enough") for n in ("Jim", "Bas"))
+        for uid in (jim, bas):
+            self.acc.add_member(1, uid, "owner")
+        self.assertIsNone(self.acc.in_car(jim, 1, "spa 2024 up", "ferrari296gt3"))
+        self.acc.set_in_car(jim, 1, "spa 2024 up", "ferrari296gt3", "driver:Bas")
+        self.acc.set_in_car(jim, 1, "Spa 2024 Up ", "Ferrari296GT3", "ghost:12")                     # the same track and car
+        self.acc.set_in_car(jim, 1, "monza full", "ferrari296gt3", "ghost:12")
+        self.acc.set_in_car(bas, 1, "monza full", "ferrari296gt3", "ghost:12")
+        mine = lambda uid, track="monza full", tid=1: self.acc.in_car(uid, tid, track, "ferrari296gt3")
+        self.assertEqual((mine(jim, "spa 2024 up"), mine(jim), mine(jim, tid=2), mine(jim, "spa")), ("ghost:12", "ghost:12", None, None))
+        self.acc.forget_in_car(jim, "ghost:12")                         # the file is gone: on every track, and only for its owner
+        self.assertEqual((mine(jim, "spa 2024 up"), mine(jim), mine(bas)), (None, None, "ghost:12"))
+        self.acc.set_in_car(bas, 1, "monza full", "ferrari296gt3")
+        self.assertIsNone(mine(bas))
+        self.acc.set_in_car(bas, 1, "monza full", "ferrari296gt3", "self")
+        self.acc.remove_member(1, bas)
+        self.acc.add_member(1, bas, "member")
+        self.assertIsNone(mine(bas))                                    # who left and came back starts afresh
+
+    def test_who_drives_under_a_name(self):
+        jim, bas = (self.acc.create_user(n, "long enough") for n in ("Jim", "Bas"))
+        self.acc.add_member(1, jim, "owner")
+        who = lambda name: self.acc.member_named(1, name)
+        self.assertEqual((who("Jim"), who(" JIM "), who("Bas"), who(""), who(None)), (jim, jim, None, None, None))      # Bas isn't in the team
+        self.acc.add_member(1, bas, "member")
+        self.acc.set_profile(bas, iracing="Bas  Tester")
+        self.assertEqual((who("bas tester"), who("Bas")), (bas, None))  # the name in iRacing goes before the account's
+        self.acc.set_profile(bas, iracing="Jim")
+        self.assertIsNone(who("Jim"))                                   # two say so: nobody
+
 
 class TeamsTest(unittest.TestCase):
     def test_team_one_keeps_the_data_from_before_teams(self):

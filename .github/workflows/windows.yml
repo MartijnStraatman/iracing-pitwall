@@ -1,0 +1,36 @@
+# The practice overlay on Windows, where it has to run: its window, its beeps, and the agent's starter with both programs,
+# next to a pretend iRacing (tests/fakesim.py). For a pull request that touches one of these, and by hand.
+name: windows
+on:
+  pull_request:
+    paths: [overlay.py, livecoach.py, start-agent.ps1, tests/fakesim.py, "tests/test_overlay*.py", .github/workflows/windows.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  overlay:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.12", "3.15"]
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+      UV_PYTHON_PREFERENCE: only-managed      # uv's own, as on most PCs: with its own Tk
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - name: What it says and when
+        run: uv run python -m unittest discover -s tests -p test_overlay.py -v
+      - name: The starter, the agent and the overlay, for real
+        env:
+          OVERLAY_WINDOWS: 1
+          OVERLAY_SHOTS: shots
+        run: uv run python -m unittest discover -s tests -p test_overlay_windows.py -v
+      - uses: actions/upload-artifact@v7      # the screen as the test saw it
+        if: always()
+        with:
+          name: shots-${{ matrix.python }}
+          path: shots
+          if-no-files-found: ignore

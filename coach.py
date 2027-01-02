@@ -29,8 +29,12 @@ def clean(s):
     return not (s.get("off_s") or 0) > 0.5 and not s.get("incidents")
 
 
+def key(s):
+    return (s or "").strip().lower()
+
+
 def same(a, b):
-    return (a or "").strip().lower() == (b or "").strip().lower()
+    return key(a) == key(b)
 
 
 def pick(index, track, car, driver):
@@ -60,9 +64,29 @@ def options(index):
     return out
 
 
+def option(opts, track, car):
+    """What there is on this track in this car (one of options), None: no laps."""
+    return next((g for g in opts if same(g["track_path"], track) and same(g["car_path"], car)), None)
+
+
 def fits(ghost, g):
     """A lap file for this track and car (another car brakes and turns elsewhere)."""
     return same(ghost.get("track_path"), g.get("track_path")) and same(ghost.get("car_path"), g.get("car_path"))
+
+
+def against(g, driver, want=None, ghosts=()):
+    """Who or what a driver is compared with on one track in one car (g: one of options): `want` (a ref) as far as it's there,
+    else their fastest teammate, else their own best corners. The page's rule and, in the car, the practice overlay's."""
+    others = [d["name"] for d in g["drivers"] if not same(d["name"], driver)]
+    kind, _, val = (want or "").partition(":")
+    mate = next((n for n in others if kind == "driver" and same(n, val)), None)
+    if mate:
+        return "driver:" + mate
+    if kind == "ghost" and any(x["id"] == val and fits(x, g) for x in ghosts):
+        return "ghost:" + val
+    if not others or kind == "self" and len(others) < len(g["drivers"]):       # with laps of their own there
+        return "self"
+    return "driver:" + others[0]
 
 
 def choose(opts, me=None, track=None, car=None, driver=None, ref=None, ghosts=()):
@@ -76,17 +100,7 @@ def choose(opts, me=None, track=None, car=None, driver=None, ref=None, ghosts=()
     names = [d["name"] for d in g["drivers"]]
     find = lambda n: next((x for x in names if n and same(x, n)), None)
     who = find(driver) or find(me) or max(g["drivers"], key=lambda d: d["last"])["name"]
-    others = [n for n in names if n != who]
-    kind, _, val = (ref or "").partition(":")
-    if kind == "driver" and find(val) in others:
-        ref = "driver:" + find(val)
-    elif kind == "ghost" and any(x["id"] == val and fits(x, g) for x in ghosts):
-        ref = "ghost:" + val
-    elif kind == "self" or not others:
-        ref = "self"
-    else:
-        ref = "driver:" + others[0]
-    return {"track": g["track_path"], "car": g["car_path"], "driver": who, "ref": ref}
+    return {"track": g["track_path"], "car": g["car_path"], "driver": who, "ref": against(g, who, ref, ghosts)}
 
 
 # ---- laps on one grid -------------------------------------------------------------------------------
