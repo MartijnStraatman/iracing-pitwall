@@ -52,11 +52,11 @@ DriverInfo:
 """
 
 
-def values(f, lap=1, fuel=50.0):
-    """What iRacing says at a frame of the overlay's (livecoach.Frame) with this PC's driver in car 3."""
+def values(f, lap=1, fuel=50.0, seat=True):
+    """What iRacing says at a frame of the overlay's (livecoach.Frame) with this PC's driver in car 3; seat: in it, not in the garage."""
     every = lambda x, rest: [x if i == 3 else rest for i in range(CARS)]
     surface = 0 if f.off else 1 if f.pit else 3
-    return {"SessionTime": f.t, "SessionNum": 0, "SessionState": 4, "IsOnTrack": True, "LapDist": f.d, "LapDistPct": f.p,
+    return {"SessionTime": f.t, "SessionNum": 0, "SessionState": 4, "IsOnTrack": seat, "LapDist": f.d, "LapDistPct": f.p,
             "Speed": f.v, "Throttle": f.thr, "Brake": f.brk, "OnPitRoad": f.pit, "PlayerTrackSurface": surface,
             "PlayerCarMyIncidentCount": f.inc, "WeatherDeclaredWet": False, "FuelLevel": fuel, "PlayerCarIdx": 3, "SessionFlags": 0,
             "SessionTimeRemain": 3600.0, "SessionLapsRemainEx": 32767, "CarIdxLapCompleted": every(lap - 1, -1),

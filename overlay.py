@@ -423,6 +423,24 @@ class Window:
         self.shown, self.alpha, self.key, self.image = False, None, None, None
         self.box = self.grabbed = None         # (width, height, x, y); where the mouse holds it
         self.held = (None, -1e9)               # the gap on the screen, and since when
+        if os.name == "nt":
+            self._unseen()
+
+    def _unseen(self):
+        """Windows: Tk makes the first window it shows the active one (SetActiveWindow in its tkWinWm.c), which took the keyboard from
+        iRacing as you got in the car. So that happens now, as it starts, invisible, and who had the keyboard gets it back."""
+        import ctypes
+        from ctypes import wintypes
+        user = ctypes.WinDLL("user32")
+        user.GetForegroundWindow.restype, user.SetForegroundWindow.argtypes = wintypes.HWND, (wintypes.HWND,)
+        front = user.GetForegroundWindow()
+        self.root.attributes("-alpha", 0.0)
+        self.root.geometry("1x1+0+0")
+        self.root.deiconify()
+        self.root.update()
+        self.root.withdraw()
+        if front:
+            user.SetForegroundWindow(front)
 
     # ---- where it is and how big
     def px(self, n):

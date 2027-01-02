@@ -1196,6 +1196,7 @@ def tk(size=(1920, 1080)):
     return types.SimpleNamespace(Tk=lambda: Root(size), Canvas=Canvas, PhotoImage=lambda master, data: types.SimpleNamespace(data=data))
 
 
+@mock.patch.object(overlay.Window, "_unseen", lambda self: None)         # Windows' own, as in test_overlay_windows.py
 @mock.patch.object(overlay.Window, "_quiet", lambda self: None)
 class TheWindow(unittest.TestCase):
     def setUp(self):

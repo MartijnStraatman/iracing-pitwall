@@ -22,19 +22,25 @@ from tests.test_coach import CAR, TRACK, drive                # noqa: E402
 
 CTRL_C = ("import ctypes, sys; k = ctypes.WinDLL('kernel32'); k.FreeConsole(); k.AttachConsole(int(sys.argv[1])); "
           "k.SetConsoleCtrlHandler(None, True); k.GenerateConsoleCtrlEvent(0, 0)")
+GAME = "iRacing.com Simulator"            # a borderless window over the whole screen, in front of what's open already
+OPEN_GAME = (f"import tkinter as tk; r = tk.Tk(); r.title({GAME!r}); r.overrideredirect(True); r.configure(bg='#2b3a33'); "
+             "r.geometry(f'{r.winfo_screenwidth()}x{r.winfo_screenheight()}+0+0'); r.attributes('-topmost', True); r.update(); "
+             "r.attributes('-topmost', False); r.mainloop()")
 SHOT = ("Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $s = [Windows.Forms.Screen]::PrimaryScreen.Bounds; "
         "$b = New-Object Drawing.Bitmap $s.Width, $s.Height; [Drawing.Graphics]::FromImage($b).CopyFromScreen($s.Location, "
         "[Drawing.Point]::Empty, $s.Size); $b.Save('{}')")
 
 
 class Driving(threading.Thread):
-    """Jim in the pretend iRacing, 60 frames a second: in the pits until told to drive, then Bas's lap over and over."""
+    """Jim in the pretend iRacing, 60 frames a second: in the garage until he takes the seat, in the pits until told to drive, then
+    Bas's lap over and over."""
 
     def __init__(self, lap):
         super().__init__(daemon=True)
         self.box = Frame(10.0, 60.0, 0.03, 0.0, 0.0, 0.0, True)
-        self.sim = fakesim.FakeSim(fakesim.info(TRACK, CAR, "Jim", 22), fakesim.values(self.box))
-        self.lap, self.go, self.stop, self.now = lap, threading.Event(), threading.Event(), self.box
+        self.sim = fakesim.FakeSim(fakesim.info(TRACK, CAR, "Jim", 22), fakesim.values(self.box, seat=False))
+        self.lap, self.now = lap, self.box
+        self.seat, self.go, self.stop = threading.Event(), threading.Event(), threading.Event()
 
     def run(self):
         t0, k, laps = time.monotonic(), 0, None
@@ -51,7 +57,7 @@ class Driving(threading.Thread):
                 self.now = f._replace(t=f.t + late)
             else:
                 self.now = self.box._replace(t=t)
-            self.sim.frame(fakesim.values(self.now))
+            self.sim.frame(fakesim.values(self.now, seat=self.seat.is_set()))
             time.sleep(max(0.0, t0 + k / HZ - time.monotonic()))
 
 
@@ -63,6 +69,7 @@ class OnWindows(unittest.TestCase):
         self.user = u = ctypes.WinDLL("user32")
         u.FindWindowW.restype, u.FindWindowW.argtypes = wintypes.HWND, (wintypes.LPCWSTR, wintypes.LPCWSTR)
         u.GetForegroundWindow.restype = wintypes.HWND
+        u.GetWindowTextW.argtypes = (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int)
         u.GetWindowLongW.argtypes = (wintypes.HWND, ctypes.c_int)
         u.IsWindowVisible.argtypes = (wintypes.HWND,)
         u.GetWindowRect.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.RECT))
@@ -102,6 +109,18 @@ class OnWindows(unittest.TestCase):
         self.user.GetWindowRect(hwnd, ctypes.byref(r))
         return r.left, r.top, r.right - r.left, r.bottom - r.top
 
+    def front(self):
+        """The title of the window that has the keyboard."""
+        import ctypes
+        title = ctypes.create_unicode_buffer(200)
+        self.user.GetWindowTextW(self.user.GetForegroundWindow(), title, 200)
+        return title.value
+
+    def mouse(self, *what):
+        for x in what:
+            self.user.mouse_event(x, 0, 0, 0, 0)
+            time.sleep(0.2)
+
     def read(self, name):
         try:
             with open(os.path.join(self.conf, name), encoding="utf-8") as f:
@@ -136,8 +155,19 @@ class OnWindows(unittest.TestCase):
                                   "-Overlay", "-Shortcut"], env=env, stdout=out, stderr=subprocess.STDOUT,
                                  creationflags=subprocess.CREATE_NEW_CONSOLE)
         self.addCleanup(p.kill)
-        self.until("the advice", lambda: "overlay: Against Bas: 0:37.45" in self.said(), 120, p)
+        self.until("the overlay", lambda: "overlay: waiting until you're in the car" in self.said(), 120, p)
         self.until("the agent", lambda: "you are DRIVING" in self.said(), 60, p)
+        self.assertIsNone(self.window())
+        game = subprocess.Popen([sys.executable, "-c", OPEN_GAME])
+        self.addCleanup(game.wait)
+        self.addCleanup(game.kill)
+        self.until("the game", lambda: self.user.FindWindowW(None, GAME), 30, game)
+        time.sleep(1.0)
+        self.user.SetCursorPos(500, 600)                                                       # back in the game, as with a click
+        self.mouse(0x0002, 0x0004)
+        self.until("the game in front", lambda: self.front() == GAME, 5)
+        driving.seat.set()
+        self.until("the advice", lambda: "overlay: Against Bas: 0:37.45" in self.said(), 30, p)
         link = next(x.split(": ", 1)[1].strip() for x in self.said().splitlines() if x.startswith("Shortcut on your desktop: "))
         self.addCleanup(os.remove, link)
         self.assertEqual(os.path.basename(link), "teamdash agent and overlay.lnk")
@@ -154,22 +184,21 @@ class OnWindows(unittest.TestCase):
             self.assertTrue(style & bit, f"{name}: {style:#x}")
         big = self.user.GetSystemMetrics(1) / 1080
         self.assertAlmostEqual(w, 600 * big, delta=2)
-        self.assertNotEqual(self.user.GetForegroundWindow(), hwnd)
+        self.assertEqual(self.front(), GAME, "it took the keyboard as it came up")
 
         # the mouse: drag it, make it bigger
         self.user.SetCursorPos(x + 20, y + 20)
-        self.user.mouse_event(0x0002, 0, 0, 0, 0)
-        time.sleep(0.2)
+        self.mouse(0x0002)
         for k in range(1, 11):
             self.user.SetCursorPos(x + 20 - 10 * k, y + 20 + 5 * k)
             time.sleep(0.03)
-        self.user.mouse_event(0x0004, 0, 0, 0, 0)
+        self.mouse(0x0004)
         self.until("dragged", lambda: self.read("overlay.json") and self.window()[:2] == (x - 100, y + 50), 5)
         self.assertEqual({k: v for k, v in json.loads(self.read("overlay.json")).items() if k != "size"}, {"x": x - 100, "y": y + 50})
         self.user.mouse_event(0x0800, 0, 0, 120, 0)
         self.until("bigger", lambda: json.loads(self.read("overlay.json") or "{}").get("size") == 1.05, 5)
         self.until("bigger on the screen", lambda: abs(self.window()[2] - 630 * big) <= 2, 5)
-        self.assertNotEqual(self.user.GetForegroundWindow(), hwnd, "a click took the focus")
+        self.assertEqual(self.front(), GAME, "a click took the keyboard")
 
         # a lap
         driving.go.set()
@@ -187,6 +216,7 @@ class OnWindows(unittest.TestCase):
         self.assertLess(abs(log[1]["gap"]), 0.03)
         self.assertIn('"Jim"', json.dumps(hub.state()), "the agent sent nothing")
         self.assertEqual(self.said().count("!!"), 0, self.said())
+        self.assertEqual(self.front(), GAME, "it took the keyboard on the way")
 
         # Ctrl+C in that window stops both
         subprocess.run([sys.executable, "-c", CTRL_C, str(p.pid)], check=True, creationflags=subprocess.CREATE_NO_WINDOW)
