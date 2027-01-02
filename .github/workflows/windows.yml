@@ -1,9 +1,7 @@
 # The practice overlay on Windows, where it has to run: its window, its beeps, and the agent's starter with both programs,
-# next to a pretend iRacing (tests/fakesim.py). For the branch it's tried on, for a pull request that touches one of these, and by hand.
+# next to a pretend iRacing (tests/fakesim.py). For a pull request that touches one of these, and by hand.
 name: windows
 on:
-  push:
-    branches: [practice-overlay]
   pull_request:
     paths: [overlay.py, livecoach.py, start-agent.ps1, tests/fakesim.py, "tests/test_overlay*.py", .github/workflows/windows.yml]
   workflow_dispatch:
