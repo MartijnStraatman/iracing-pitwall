@@ -428,7 +428,7 @@ class Window:
         self.c.pack(fill="both", expand=True)
         root.bind("<ButtonPress-1>", self._grab)
         root.bind("<B1-Motion>", self._drag)
-        root.bind("<ButtonRelease-1>", lambda e: self._save())
+        root.bind("<ButtonRelease-1>", self._drop)
         root.bind("<MouseWheel>", self._wheel)
         root.bind("<Button-2>" if sys.platform == "darwin" else "<Button-3>", lambda e: root.destroy())
         self.shown, self.alpha, self.key, self.image = False, None, None, None
@@ -463,6 +463,12 @@ class Window:
     def _drag(self, e):
         self.xy = (e.x_root - self.grabbed[0], e.y_root - self.grabbed[1])
         self._place()
+
+    def _drop(self, e):
+        """Let go of: where the mouse is now, as on a busy PC its last move doesn't always come."""
+        if self.grabbed and self.box[2:] != (e.x_root - self.grabbed[0], e.y_root - self.grabbed[1]):
+            self._drag(e)
+        self._save()
 
     def _wheel(self, e):
         x, y = self.box[2] + self.px(self.W) / 2, self.box[3]

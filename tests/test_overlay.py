@@ -1635,9 +1635,13 @@ class TheWindow(unittest.TestCase):
         self.assertEqual((w.root.winfo_x(), w.root.winfo_y()), (660, 54))             # in the middle, near the top
         self.assertFalse(os.path.exists(self.path))
         mouse = lambda x, y, **q: types.SimpleNamespace(x_root=x, y_root=y, **q)
+        w.root.bound["<ButtonRelease-1>"](mouse(700, 60))                              # pressed elsewhere
         w.root.bound["<ButtonPress-1>"](mouse(700, 60))
-        w.root.bound["<B1-Motion>"](mouse(-300, 400))
-        w.root.bound["<ButtonRelease-1>"](mouse(-300, 400))
+        w.root.bound["<ButtonRelease-1>"](mouse(700, 60))                              # only a click
+        self.assertEqual((w.xy, os.path.exists(self.path)), (None, False))
+        w.root.bound["<ButtonPress-1>"](mouse(700, 60))
+        w.root.bound["<B1-Motion>"](mouse(-290, 395))
+        w.root.bound["<ButtonRelease-1>"](mouse(-300, 400))                            # its last move didn't come: Windows skips some when it's busy
         self.assertEqual(w.root.place.split("+", 1)[1], "-340+394")                   # a screen on the left
         again = self.window()
         again.draw({"mode": "pits"}, live)
