@@ -19,10 +19,9 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import simulate_team                                   # noqa: E402
-from pagerace import Browser, LiveRace, open_hub, season_start       # noqa: E402
+from pagerace import Browser, LiveRace, open_hub, season_pdf         # noqa: E402
 from hub import Hub                                    # noqa: E402
 from olapfile import lap_file                          # noqa: E402
-from schedpdf import schedule_pdf                      # noqa: E402
 from test_laps import make_lap                         # noqa: E402
 from test_setups import sto                            # noqa: E402
 
@@ -448,7 +447,7 @@ class Page3NewTeam(Pages):
                 page.goto(f"{url}/#plan")
                 page.wait_for_selector("#pstart")
                 self.assertEqual(page.locator("#season").count(), 0)
-                hub.season.put(schedule_pdf(season_start()))
+                hub.season.put(season_pdf())
                 page.wait_for_selector("#season", timeout=15000)       # by itself, within 10 s
                 self.assertIn("Circuit Paul Ricard", page.inner_text("#season .top2"))
                 page.click("#season summary")
@@ -481,7 +480,7 @@ class Page3NewTeam(Pages):
         """The season's next race on Home, also before anyone drove: a start picked there makes the plan, and then Home has it."""
         with tempfile.TemporaryDirectory() as d:
             hub = Hub("k", d)
-            hub.season.put(schedule_pdf(season_start()))
+            hub.season.put(season_pdf())
             race = hub.season_view()["weeks"][2]
             old = {"track": "monza full", "car": "ferrari296gt3", "start": 1.7e9, "minutes": 180,
                    "drivers": [{"name": n, "dry": {"lap": 115.0, "fpl": 3.4}} for n in ("Jim", "Bas")]}

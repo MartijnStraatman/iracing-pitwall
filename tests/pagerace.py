@@ -30,10 +30,11 @@ def open_hub(hub):
     return srv, f"http://127.0.0.1:{srv.server_address[1]}"
 
 
-def season_start():
-    """The Saturday two weeks before the next one: a season's first week, so week 3 is the next race."""
-    today = dt.datetime.now(dt.timezone.utc).date()
-    return today + dt.timedelta(days=(4 - today.weekday()) % 7 + 1 - 14)
+def season_pdf():
+    """A season's schedule with the next race in week 3, its three starts in two and three days: also when the tests run at a weekend,
+    with the real series' starts on that day half over."""
+    day = dt.datetime.now(dt.timezone.utc).date() + dt.timedelta(days=2)
+    return schedule_pdf(day - dt.timedelta(weeks=2), when=f"Races {day:%A}s 9 and 19 GMT and {day + dt.timedelta(days=1):%A}s 17 GMT")
 
 
 class LiveRace:
@@ -70,7 +71,7 @@ class LiveRace:
             self.hub.laps.add(lap)
         self.hub.shared.add(sto("race"), "high_downforce_endurance.sto", "ferrari296gt3", lap["track_path"], "Race, full tank", "Bas", 2)
         self.hub.shared.add(sto("wet"), "wet_base.sto", "ferrari296gt3", "misano gp", None, "Bas", 2, now=time.time() - 9 * 86400)
-        self.hub.season.put(schedule_pdf(season_start()))
+        self.hub.season.put(season_pdf())
         return self.hub
 
     def _plan(self):
