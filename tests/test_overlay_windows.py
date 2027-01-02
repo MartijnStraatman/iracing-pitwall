@@ -224,7 +224,7 @@ class OnWindows(unittest.TestCase):
         self.until("the overlay stops", lambda: "overlay: stopped" in self.said() and not self.window(), 10)
         with socket.socket() as s:
             s.bind(("127.0.0.1", ONLY_ONE))                                                    # nobody left that holds it
-        print(self.said())
+        print(self.said().encode("ascii", "replace").decode())                                 # a log of Python 3.12 has cp1252
 
 
 if __name__ == "__main__":
