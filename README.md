@@ -66,7 +66,7 @@ laps, and the fuel at each stop, from the drivers' own laps at the track. In thi
 that cost most. In this example, Bas's laps are copies of a real lap at VIR, and Jim's were made slower
 in three corners.
 
-![Coach: corner 8 costs Jim 0.74 s a lap, a track map with the three costliest corners in yellow, and speed, throttle and brake through each of them against Bas](docs/screenshots/coach.png)
+![Coach: what the practice overlay compares Jim with in the car, corner 8 that costs Jim 0.59 s a lap, a track map with the three costliest corners in yellow, and speed, throttle and brake through each of them against Bas](docs/screenshots/coach.png)
 
 **Compare laps**: two laps from iRacing's telemetry files, which the agents send by themselves. It
 shows where one lap loses time, corner by corner on iRacing's map, and along the lap: gap, speed,
