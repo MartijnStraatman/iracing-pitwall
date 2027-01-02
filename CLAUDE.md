@@ -537,7 +537,7 @@ kubectl apply -k .                                  # cluster, see k8s/README.md
 - Practice overlay (2027-01-02, a trial): it hasn't run with iRacing yet. Check the window over iRacing (borderless), that a click on it leaves the
   keyboard with iRacing, the beeps in a headset and whether they come at the right moment (`SOON_S`), Active Reset, a driver swap in a team
   practice, and its results against the Coach page afterwards. Choose a lap on the page and see it get there (the card says so). After some
-  sessions `overlay-log.jsonl` says whether it helps. Once the hub has `overlay` in its answer, `overlay.Hub.plan` can do without its lines for a hub from
+  sessions `overlay-log.jsonl` says whether it helps, and with `hole` lines that the PC couldn't keep up. Once the hub has `overlay` in its answer, `overlay.Hub.plan` can do without its lines for a hub from
   before (`ask("self")`, and its test).
 - Demo (2027-01-01): once it's online, look at it on a phone, and at how a link to it shows on Reddit (`preview.png`, the `og:` tags).
 - Setups (2027-01-01): check on a practice run that the values on the page are the garage's, and on two files with other fuel loads that the
