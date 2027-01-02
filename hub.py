@@ -52,6 +52,7 @@ MAX_LAP_BODY = 4_000_000  # one lap from an .ibt (Compare laps): ~150 KB, a 25 k
 IBT_PUT_S = 1800          # an agent's upload link to the bucket: it starts the upload within this
 IBT_GET_S = 300           # a browser's download link
 RECENT_S = 12 * 3600      # sessions shown on the dashboard: active in the last 12 hours
+OVERLAY_S = 25            # the practice overlay asks every 10 s in the pits and the garage: heard of within this time, it's there now
 AGENT_FILES = ("agent.py", "fieldwatch.py", "pitcore.py", "ibt.py", "ibtcar.py", "ibtsync.py")    # = agent.AGENT_FILES (in the image)
 SESSION_COOKIE = "teamdash_session"
 SESSION_MAX_AGE = 400 * 86400   # a browser stays logged in this long (browsers keep cookies 400 days at most)
@@ -102,6 +103,7 @@ class Hub:
         self.season = season.SeasonStore(data_dir)      # iRacing's schedule of our series, to plan from (season.py)
         self.reports = Reports(data_dir)   # what Claude wrote for the Coach page (advisor.py)
         self.coached = {}                  # the Coach page's latest analyses (coach_view)
+        self.overlays = {}                 # user -> what their practice overlay has now (overlay_has)
         self.agent_version = agent_version()
         self.plan_nums = {}         # what the stint plans calculate with, until a lap or the plan changes
         self.followed = {}          # car key -> the stint plan followed in its race (follow)
@@ -419,6 +421,39 @@ class Hub:
                 self.coached[key] = a
         out["analysis"] = a
         return out
+
+    def for_overlay(self, driver, track, car, chosen=None, ghosts=None, uid=None):
+        """What the practice overlay (overlay.py) gets for a driver on a track in a car: (the Coach page's view, its ref). Against `chosen`
+        as far as it's there; else by itself: their fastest teammate, or their own best corners when no corner stands out against that one;
+        where nobody has laps yet their newest lap file of it. ref None: nothing to compare with."""
+        ask = lambda ref: self.coach_view(None, ghosts, uid, track=track, car=car, driver=driver, ref=ref)
+        view, there = ask(chosen), {"track_path": track, "car_path": car}
+        g = coach.option(view["options"], track, car)
+        if g is None:
+            return view, next(("ghost:" + x["id"] for x in view["ghosts"] if coach.fits(x, there)), None)
+        ref, a = coach.against(g, driver, chosen, view["ghosts"]), view["analysis"]
+        if not coach.same(ref, chosen) and a and a["kind"] == "driver" and not a["worst"] and coach.same(view["sel"]["driver"], driver):
+            return ask("self"), "self"
+        return view, ref
+
+    def overlay_has(self, uid, track, car, ref, own):
+        """A user's practice overlay just got this comparison (own: with a key of their own)."""
+        now, what = time.time(), (coach.key(track), coach.key(car), ref, own)
+        with self.lock:
+            old = self.overlays.get(uid)
+            self.overlays[uid] = {"what": what, "since": old["since"] if old and old["what"] == what else now, "at": now}
+
+    def overlay_state(self, uid, track, car, ref, now=None):
+        """For the Coach page, about the user's practice overlay: has (when it got this comparison; None: it has another one or none),
+        soon (it's here in the pits or the garage and asks for it any moment: it doesn't while they drive), own (it runs with their own
+        key). None: not heard of since the hub started."""
+        with self.lock:
+            o = self.overlays.get(uid)
+        if o is None:
+            return None
+        here = (coach.key(track), coach.key(car))
+        has = round(o["since"]) if o["what"][:3] == (*here, ref) else None
+        return {"has": has, "soon": has is None and o["what"][:2] == here and (now or time.time()) - o["at"] < OVERLAY_S, "own": o["what"][3]}
 
     # ---- setups -------------------------------------------------------------
     def setup_view(self, me=None, track=None, car=None, driver=None, a=None, b=None):
@@ -760,10 +795,11 @@ class Teams:
 @dataclass
 class Who:
     """Whose request it is: the team's Hub, the team ({id, name, role}; role None for an agent key)
-    and the user (None: an agent key)."""
+    and the user (None: an agent key; key_user is then the id of the member who made that key, None for a team's)."""
     hub: Hub
     team: dict
     user: dict | None
+    key_user: int | None = None
 
 
 def make_handler(teams: Teams):
@@ -813,7 +849,7 @@ def make_handler(teams: Teams):
                 if k is None:
                     self._json(401, {"error": "wrong or missing team key"})
                     return None
-                return Who(teams.hub(k["team"]), {"id": k["team"], "role": None}, None)
+                return Who(teams.hub(k["team"]), {"id": k["team"], "role": None}, None, k["user"])
             user, _ = self._me()
             if user is None:
                 self._json(401, {"error": "not logged in", "setup": acc.needs_setup()})
@@ -1059,9 +1095,17 @@ def make_handler(teams: Teams):
                 if lap is None:
                     return self._send(404, '{"error": "no such lap"}')
                 return self._cached(f'"lap-{lap["id"]}-{(lap.get("rig") or {}).get("v", 0)}"', lambda: lap, gz=True)
-            if path == "/api/coach":                # Coach page: this user's laps against another's
+            if path == "/api/coach":                # Coach page: this user's laps against another's; the practice overlay
                 view, _ = self._coach(who, q)
                 return self._view("coach", view)
+            if path.startswith("/api/coach/ghosts/"):       # the overlay: its driver's own lap file, whole
+                uid = who.user["id"] if who.user else who.key_user
+                if uid is None:
+                    return self._json(403, {"error": "A lap file needs its owner's own agent key, not the team's."})
+                g = teams.ghosts.get(uid, path[len("/api/coach/ghosts/"):])
+                if g is None:
+                    return self._send(404, '{"error": "no such lap file"}')
+                return self._cached(f'"ghost-{g["id"]}"', lambda: g, gz=True)
             if path == "/api/setup":                # Setups page: what each lap was driven on, and two side by side
                 me = acc.profile(who.user["id"])["iracing"] or who.user["name"] if who.user else None
                 view = hub.setup_view(me, **{k: q.get(k) or None for k in ("track", "car", "driver", "a", "b")})
@@ -1110,7 +1154,7 @@ def make_handler(teams: Teams):
                 return None if self._not_a_page() else self._login(path)
             if path == "/api/ibt" or (path.startswith("/api/ibt/") and path.endswith("/done")):
                 return self._ibt_post(path)
-            if path in ("/api/coach/ghosts", "/api/coach/advice"):
+            if path in ("/api/coach/ghosts", "/api/coach/advice", "/api/coach/overlay"):
                 return self._coach_post(path)
             if path == "/api/setup/files":
                 return self._setup_file()
@@ -1224,14 +1268,45 @@ def make_handler(teams: Teams):
             return view
 
         def _coach(self, who, q):
-            """(what the Coach page shows, what Claude would write from or None). An agent key has no
-            user, so no lap files and no written advice."""
-            uid = who.user["id"] if who.user else None
-            view = who.hub.coach_view(acc.profile(uid)["iracing"] or who.user["name"] if who.user else None, teams.ghosts, uid,
-                                      **{k: (q.get(k) or None) for k in ("track", "car", "driver", "ref")})
+            """(what the Coach page shows, what Claude would write from or None). overlay: the practice overlay, unless a teammate's laps
+            are shown while this user has laps there too: what it compares this user with here (ref; chosen on this page or by itself),
+            whether it can have what's shown now, and what's known of it (Hub.overlay_state)."""
+            want = {k: (q.get(k) or None) for k in ("track", "car", "driver", "ref")}
+            if who.user is None:
+                return self._for_overlay(who, want), None
+            uid, tid = who.user["id"], who.team["id"]
+            iracing = acc.profile(uid)["iracing"]
+            me = iracing or who.user["name"]
+            view = who.hub.coach_view(me, teams.ghosts, uid, **want)
             f = facts(view["analysis"]) if view["analysis"] else None
-            view["advice"] = self._reports(who).status(uid, view["sel"], basis(f)) if f and uid is not None else None
+            view["advice"], view["overlay"] = self._reports(who).status(uid, view["sel"], basis(f)) if f else None, None
+            if view["sel"]:
+                s = view["sel"]
+                g, chosen = coach.option(view["options"], s["track"], s["car"]), acc.in_car(uid, tid, s["track"], s["car"])
+                if view["mine"] or not any(coach.same(d["name"], me) for d in g["drivers"]):
+                    ref = who.hub.for_overlay(me, s["track"], s["car"], chosen, teams.ghosts, uid)[1]
+                    view["overlay"] = {"ref": ref, "chosen": coach.same(ref, chosen), "can": coach.against(g, me, s["ref"], view["ghosts"]) == s["ref"],
+                                       "named": bool(iracing) or view["known"], "key": any(k["user"] == uid for k in acc.keys(tid)),
+                                       "seen": who.hub.overlay_state(uid, s["track"], s["car"], ref)}
             return view, f
+
+        def _for_overlay(self, who, want):
+            """The practice overlay asks, with the agent's key: against what its driver chose on the Coach page for this track and car
+            (Hub.for_overlay), or against ?ref=. The member whose key it is, or with a team's key the one who drives under that name; their
+            lap files only with their own key, as the whole team has the other. Never the written advice."""
+            own, tid = who.key_user is not None, who.team["id"]
+            files = (teams.ghosts, who.key_user) if own else (None, None)
+            if want["ref"]:
+                return {**who.hub.coach_view(None, *files, **want), "advice": None, "overlay": None}
+            driver, track, car = (want[k] or "" for k in ("driver", "track", "car"))
+            uid, note = who.key_user if own else acc.member_named(tid, driver), None
+            chosen = acc.in_car(uid, tid, track, car) if uid is not None else None
+            if chosen and chosen.startswith("ghost:") and not own:
+                chosen, note = None, "Your lap file needs your own agent key, not the team's: see the Coach page."
+            view, ref = who.hub.for_overlay(driver, track, car, chosen, *files)
+            if ref and uid is not None:
+                who.hub.overlay_has(uid, track, car, ref, own)
+            return {**view, "advice": None, "overlay": {"ref": ref, "chosen": bool(ref) and coach.same(ref, chosen), "note": note}}
 
         def _reports(self, who):
             rep = who.hub.reports
@@ -1239,11 +1314,24 @@ def make_handler(teams: Teams):
             return rep
 
         def _coach_post(self, path):
-            """The user's own lap file (its bytes, ?name=), or have Claude write its advice."""
+            """The user's own lap file (its bytes, ?name=), what the practice overlay compares them with in the car ({track, car, ref}; ref
+            null: it chooses itself), or have Claude write its advice."""
             who = self._who(login=True, write=True)
             if who is None:
                 return None
             uid = who.user["id"]
+            if path == "/api/coach/overlay":
+                args = self._args()
+                if args is None:
+                    return None
+                track, car, ref = (args.get(k) for k in ("track", "car", "ref"))
+                if not isinstance(track, str) or not isinstance(car, str) or not isinstance(ref, (str, type(None))):
+                    return self._json(400, {"error": "send {track, car, ref}"})
+                me, g = acc.profile(uid)["iracing"] or who.user["name"], coach.option(coach.options(who.hub.laps.list()), track, car)
+                if g is None or ref and not coach.same(coach.against(g, me, ref, teams.ghosts.list(uid)), ref):
+                    return self._json(400, {"error": "That isn't on the hub any more: choose another one."})
+                acc.set_in_car(uid, who.team["id"], track, car, ref)
+                return self._json(200, {"ok": True})
             if path == "/api/coach/ghosts":
                 n = int(self.headers.get("Content-Length") or 0)
                 if not 0 < n <= MAX_GHOST:
@@ -1383,8 +1471,10 @@ def make_handler(teams: Teams):
                 who = self._who(login=True, write=True)
                 if who is None:
                     return
-                if not teams.ghosts.delete(who.user["id"], path[len("/api/coach/ghosts/"):]):
+                gid = path[len("/api/coach/ghosts/"):]
+                if not teams.ghosts.delete(who.user["id"], gid):
                     return self._send(404, '{"error": "no such lap file"}')
+                acc.forget_in_car(who.user["id"], "ghost:" + gid)
                 return self._json(200, {"ok": True})
             if path.startswith("/api/setup/files/"):        # by who shared it, or an owner
                 who = self._who(login=True, write=True)

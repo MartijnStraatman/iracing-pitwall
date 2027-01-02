@@ -5,6 +5,7 @@ import copy
 import errno
 import io
 import json
+import math
 import os
 import random
 import re
@@ -12,8 +13,10 @@ import struct
 import sys
 import tempfile
 import threading
+import time
 import types
 import unittest
+import urllib.parse
 import urllib.request
 import wave
 import zlib
@@ -26,13 +29,16 @@ import irsdk                                 # noqa: E402
 import coach                                 # noqa: E402
 import ibt                                   # noqa: E402
 import livecoach                             # noqa: E402
+import olap                                  # noqa: E402
 import overlay                               # noqa: E402
-from hub import Hub, serve                   # noqa: E402
+from hub import OVERLAY_S, Hub, Teams, serve # noqa: E402
 from laps import STEP                        # noqa: E402
-from livecoach import BRAKE, THROTTLE, Frame, LiveCoach, Plan, tip      # noqa: E402
+from livecoach import BRAKE, FILE, THROTTLE, Frame, LiveCoach, Plan, tip      # noqa: E402
 from overlay import play                     # noqa: E402
 from tests import fakesim, ibtfile           # noqa: E402
+from tests.olapfile import lap_file          # noqa: E402
 from tests.test_coach import CAR, TRACK, drive              # noqa: E402
+from tests.test_hub import Browser           # noqa: E402
 from tests.test_laps import make_lap                        # noqa: E402
 
 FRAME = 1 / 60
@@ -512,7 +518,7 @@ class Kinds(unittest.TestCase):
         self.assertEqual([x for _, x in beeps(events)][:8], ["tick", "tick", "tick", "tick", "brake", "tick", "tick", "brake"])      # Jim is early
         self.assertIn(("Corner 1", "Brake 80 %, down to 100 km/h"), texts(views))
         self.assertIn(("Corner 2", "Brake 70 %, down to 120 km/h"), texts(views))
-        for r, n, want in zip(results(events), (1, 2, 1), ("Braked 12 m before Bas", "Braked with Bas", "Braked with Bas")):
+        for r, n, want in zip(results(events), (1, 2, 1), ("Braked 12 m before Bas", "Braked where Bas does", "Braked where Bas does")):
             self.assertTrue(r["corner"] == n and about(r["text"], want), r)
         self.assertEqual(len(live.focus), 2)                                          # nothing is ever done: there's no usual yet
         self.assertNotIn("usually", results(events)[0]["over"])
@@ -532,7 +538,7 @@ class Kinds(unittest.TestCase):
 
     def test_only_the_gap(self):
         live = LiveCoach(Plan("gap", None, BAS[0], "Bas Tester"))
-        self.assertEqual(live.todo(), ("Bas's best: 0:37.45", [("", "Nothing to work on yet: only the gap.", "")]))
+        self.assertEqual(live.todo(), ("Bas's best here: 0:37.45", [("", "Nothing to work on yet: only the gap.", "")]))
         events, views = follow(live, play([BAS[0], JIM[0]], T0))
         self.assertEqual([e[2] for e in events], ["lap"] if len(events) else [])
         self.assertEqual(texts(views), [])
@@ -599,6 +605,71 @@ class FromAFile(unittest.TestCase):
             for k in ("v", "thr", "brk"):
                 off = [i for i, (x, y) in enumerate(zip(tape.ch[k], lap["ch"][k])) if x != y]
                 self.assertLessEqual(len(off), 3, (k, off[:10]))                      # a tie, once in a while
+
+
+class AgainstALapFile(unittest.TestCase):
+    """One of the driver's own lap files (a VRS datapack's) has no speedometer: its speeds are metres of track over time, and ours are
+    turned into that, as the Coach page does."""
+
+    @staticmethod
+    def file(lap, onto=None):
+        """The lap as a file, read again and laid on our own laps' metres (overlay.Hub.plan)."""
+        g, onto = olap.read(lap_file(lap, driver="Pro")), onto or lap
+        return {**g, "id": "file", "ch": coach._fit(g, len(onto["ch"]["t"]), onto["track_len_m"]), "track_len_m": onto["track_len_m"]}
+
+    def test_the_corners_are_the_coach_pages(self):
+        rows, _ = ibtfile.drive(laps=3, pace={3: 1.02, 4: 0.99})
+        for r in rows:                                                                # on the inside of each corner: fewer metres, so a lower speed
+            r["Speed"] *= 1 - 0.05 * math.sin(r["LapDist"] / 40) ** 2
+        with tempfile.TemporaryDirectory() as tmp:
+            _, laps = ibt.read(ibtfile.write(os.path.join(tmp, "a.ibt"), rows))
+        laps = sorted(({**x, "id": str(x["lap"])} for x in laps), key=lambda x: x["lap_time"])
+        file = self.file({**laps[0], "lap_time": laps[0]["lap_time"] - 1, "ch": {**laps[0]["ch"], "t": [
+            t * (1 - 1 / laps[0]["lap_time"]) for t in laps[0]["ch"]["t"]]}})
+        a = coach.analyze(laps, [file], "ghost")
+        live = LiveCoach(Plan("advice", a, file, FILE))
+        live.focus = list(live.spots)                                                 # say something about every corner, and go on doing so
+        live._judge = lambda s, r: None
+        got = results(follow(live, [Frame(r["SessionTime"], r["LapDist"], r["LapDistPct"], r["Speed"], r["Throttle"], r["Brake"], r["OnPitRoad"])
+                                    for r in rows])[0])
+        self.assertEqual(len(got), 3 * len(a["corners"]))
+        for c in a["corners"]:
+            here, m = [x for x in got if x["corner"] == c["n"]], c["mine"]
+            self.assertAlmostEqual(sum(x["lost"] for x in here) / 3, c["loss"], delta=0.003)
+            self.assertAlmostEqual(sorted(x["apex_v"] for x in here)[1], m["apex_v"], delta=0.11)       # the page's is the three laps' middle one
+            self.assertEqual([sorted(x[k] for x in here)[1] for k in ("brake_d", "peak", "full_d")], [m["brake_d"], m["peak"], m["full_d"]])
+            for x in here:
+                self.assertTrue(x["graph"] is None or abs(min(x["graph"]["v"][0]) - x["apex_v"]) < 0.11)      # and drawn as it's said
+        meter = sorted(min(x["ch"]["v"][live.spots[0].w0:live.spots[0].w1]) for x in laps)[1]
+        self.assertGreater(abs(meter - a["corners"][0]["mine"]["apex_v"]), 1)         # the car's own meter says something else there
+
+    def test_the_cue_is_where_the_file_brakes_whatever_the_meter_says(self):
+        file, lap = self.file(BAS[0]), copy.deepcopy(BAS[0])
+        for meter in (0.95, 1.05):
+            fast = {**lap, "ch": {**lap["ch"], "v": [v * meter for v in lap["ch"]["v"]]}}                 # the same lap in time, another line
+            live = LiveCoach(Plan("learn", coach.analyze([file], [file]), file, FILE))
+            events, _ = follow(live, play([fast, fast], T0))
+            at = [d for _, d, what, x in events if what == "beep" and x == "brake"]
+            for d, c in zip(at, [400, 1400, 400, 1400]):
+                self.assertTrue(c - 12 <= d <= c + 1, (meter, d))                     # SOON_S before it: 5 m at this speed
+            self.assertEqual(len(at), 4)
+
+    def test_what_it_says(self):
+        file = self.file(BAS[0])
+        live = LiveCoach(Plan("advice", coach.analyze(JIM, [file], "ghost"), file, FILE))
+        title, lines = live.todo()
+        self.assertEqual(title, "Against the lap file: 0:37.45, you 0:38.13")
+        self.assertEqual(lines[0], ("Corner 1", "Full throttle 20 m sooner", "0.48 s"))
+        events, _ = follow(live, play(JIM[:2], T0))
+        self.assertIn("usually", results(events)[0]["over"])
+        live = LiveCoach(Plan("learn", coach.analyze([file], [file]), file, FILE, "A word to the driver."))
+        self.assertEqual(live.todo(), ("The lap file: 0:37.45", [("", "You have no laps here yet.", ""), (
+            "", "It counts down to where the lap file brakes, at every corner.", ""), ("", "A word to the driver.", "")]))
+        events, _ = follow(live, play([JIM[0], BAS[0]], T0))
+        said = [x["text"] for x in results(events)]
+        self.assertTrue(about(said[0], "Braked 12 m before the lap file"), said)
+        self.assertEqual(said[-1], "Braked where the lap file does")
+        self.assertEqual(LiveCoach(Plan("gap", None, file, FILE)).todo()[0], "The lap file: 0:37.45")
 
 
 def quietly(run, *args, **q):
@@ -721,6 +792,236 @@ class FromTheHub(unittest.TestCase):
         for name in (None, "Piet"):
             with self.assertRaisesRegex(ValueError, "--driver with one of these names: Bas Tester, Jim"):
                 overlay.who_am_i(self.client, None, name)
+
+
+class ChosenOnTheCoachPage(unittest.TestCase):
+    """What the page's *Show this in the car* does: the page in a browser on one side, the overlay with an agent's key on the other."""
+    KEES = drive("Kees", True, 3, seed=9)
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(self.tmp.cleanup)
+        self.start()
+        self.addCleanup(lambda: self.stop())
+        self.jim = Browser(self.url)
+        self.assertEqual(self.jim("/api/setup", {"key": "team", "name": "Jim", "password": "jim-secret"})[0], 200)
+        self.bas = Browser(self.url)
+        self.assertEqual(self.bas("/api/link", {"token": self.jim("/api/team/invites", {})[1]["token"], "name": "Bas", "password": "bas-secret"})[0], 200)
+        self.assertEqual(self.bas("/api/notify", {"iracing": "Bas Tester"})[0], 200)
+        self.key = {who: b("/api/team/keys", {"label": "pc"})[1]["token"] for who, b in (("jim", self.jim), ("bas", self.bas))}
+        self.add(*JIM, *BAS, *self.KEES)
+
+    def start(self):
+        self.teams = Teams(self.tmp.name, "team", first=Hub("team", self.tmp.name))
+        self.srv = serve(self.teams, "127.0.0.1", 0)
+        threading.Thread(target=self.srv.serve_forever, args=(0.02,), daemon=True).start()
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}"
+
+    def stop(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        self.teams.close()
+
+    def add(self, *laps, **other):
+        for x in laps:
+            self.teams.hub(1).laps.add({**x, "driver_id": sum(map(ord, x["driver"])), **other})
+
+    def page(self, who=None, **q):
+        """What the Coach page knows of the overlay."""
+        code, v = (who or self.jim)("/api/coach?" + urllib.parse.urlencode({"track": TRACK, "car": CAR, **q}))
+        self.assertEqual(code, 200)
+        return v["overlay"]
+
+    def choose(self, ref, who=None, track=TRACK, car=CAR):
+        return (who or self.jim)("/api/coach/overlay", {"track": track, "car": car, "ref": ref})
+
+    def car(self, key="team", driver="Jim", track=TRACK, car=CAR, against=None):
+        """The overlay's plan."""
+        return overlay.Hub(self.url, self.key.get(key, key)).plan(track, car, driver, against)
+
+    def file(self, who=None, lap=BAS[0], name="pro.blap", **q):
+        """A lap file of this user's on the hub; its ref."""
+        who = who or self.jim
+        req = urllib.request.Request(self.url + "/api/coach/ghosts?name=" + name, data=lap_file(lap, track="testring\\full", driver="Pro", **q),
+                                     headers={"Cookie": who.cookie, "X-Teamdash": "1"})
+        with urllib.request.urlopen(req, timeout=5) as r:
+            return "ghost:" + json.loads(r.read())["ghost"]["id"]
+
+    def test_a_teammate_or_your_own_best_corners(self):
+        self.assertEqual(self.page(), {"ref": "driver:Bas Tester", "chosen": False, "can": True, "named": True, "key": True, "seen": None})
+        self.assertEqual(self.car()[0].other, "Bas Tester")                           # the fastest one by itself
+        seen = self.page()["seen"]
+        self.assertEqual((seen["soon"], seen["own"]), (False, False))
+        self.assertAlmostEqual(seen["has"], time.time(), delta=5)
+
+        self.assertEqual(self.choose("driver:kees"), (200, {"ok": True}))             # capitals don't matter
+        o = self.page(ref="driver:Kees")
+        self.assertEqual((o["ref"], o["chosen"], o["seen"]), ("driver:Kees", True, {"has": None, "soon": True, "own": False}))
+        plan, _ = self.car()
+        self.assertEqual((plan.other, plan.lap["driver"], plan.analysis["ref"]["driver"]), ("Kees", "Kees", "Kees"))
+        self.assertIsNotNone(self.page()["seen"]["has"])
+
+        self.choose("self")
+        plan, _ = self.car("jim")
+        self.assertEqual((plan.other, plan.analysis["kind"], plan.lap["driver"]), (None, "self", "Jim"))
+        self.assertTrue(self.page()["seen"]["own"])                                   # with a key of Jim's own now
+        self.assertEqual(self.car(against="kees")[0].other, "Kees")                   # --against goes first
+        self.assertEqual(self.page()["ref"], "self")                                  # and changes nothing here
+
+        self.assertEqual(self.choose(None)[0], 200)                                   # Back to automatic
+        self.assertEqual((self.page()["ref"], self.page()["chosen"], self.car()[0].other), ("driver:Bas Tester", False, "Bas Tester"))
+
+    def test_only_yours_and_only_there(self):
+        other = {"track_path": "elsewhere", "track": "Elsewhere", "sub": 901}
+        self.add(*JIM, *BAS, *self.KEES, **other)
+        self.choose("driver:Kees")
+        self.assertEqual(self.page(track="elsewhere")["ref"], "driver:Bas Tester")
+        self.assertEqual(self.car(track="elsewhere")[0].other, "Bas Tester")
+        self.assertFalse(self.page(self.bas)["chosen"])
+        self.assertEqual(self.car("bas", "Bas Tester")[0].other, None)                # nothing to gain from a slower one: Bas's own best corners
+        self.assertEqual(self.car("bas", "Jim")[0].other, "Bas Tester")               # Bas's key isn't Jim's, whatever name drives
+        self.assertEqual(self.car("jim", "Jim Tester2")[0].other, "Kees")             # as iRacing may number a name: the key says who it is
+        self.assertEqual(self.car("team", "Jim Tester2")[0].other, "Bas Tester")      # the team's key doesn't
+        self.assertEqual(self.car("team", "JIM")[0].other, "Kees")
+        self.choose("self", track="elsewhere")
+        self.assertEqual((self.page()["ref"], self.page(track="elsewhere")["ref"]), ("driver:Kees", "self"))
+
+    def test_it_survives_a_restart(self):
+        self.choose("driver:Kees")
+        self.car()
+        self.stop()
+        self.start()
+        self.jim.base = self.url
+        o = self.page()
+        self.assertEqual((o["ref"], o["chosen"], o["seen"]), ("driver:Kees", True, None))
+        self.assertEqual(self.car()[0].other, "Kees")
+
+    def test_your_lap_file_needs_your_own_key(self):
+        ref = self.file()
+        self.assertEqual(self.choose(ref)[0], 200)
+        note = "Your lap file needs your own agent key, not the team's: see the Coach page."
+        plan, _ = self.car("team")
+        self.assertEqual((plan.other, plan.note), ("Bas Tester", note))
+        self.assertIn(("", note, ""), LiveCoach(plan).todo()[1])
+        self.assertEqual(self.page()["seen"], {"has": None, "soon": True, "own": False})
+        plan, _ = self.car("jim")
+        self.assertEqual((plan.kind, plan.other, plan.note, plan.analysis["kind"]), ("advice", FILE, None, "ghost"))
+        self.assertEqual(LiveCoach(plan).todo()[1][0][:2], ("Corner 1", "Full throttle 20 m sooner"))
+        o = self.page(ref=ref)
+        self.assertEqual((o["ref"], o["chosen"], o["can"], o["seen"]["own"], o["seen"]["soon"]), (ref, True, True, True, False))
+
+        gid = ref.partition(":")[2]                                                   # the file itself: only for its owner
+        for key, code in (("jim", 200), ("team", 403), ("bas", 404)):
+            self.assertEqual(Browser(self.url)("/api/coach/ghosts/" + gid, key=self.key.get(key, key))[0], code, key)
+        self.assertEqual([b("/api/coach/ghosts/" + gid)[0] for b in (self.jim, self.bas, Browser(self.url))], [200, 404, 401])
+        self.assertEqual(self.choose(ref, self.bas)[0], 400)
+        self.assertEqual(self.car("bas", "Jim")[0].other, "Bas Tester")
+
+        self.assertEqual(self.jim("/api/coach/ghosts/" + gid, method="DELETE")[0], 200)
+        self.assertEqual((self.page()["ref"], self.page()["chosen"], self.car("jim")[0].other), ("driver:Bas Tester", False, "Bas Tester"))
+        self.file()                                                                   # the same file again has the same id: not chosen any more
+        self.assertFalse(self.page()["chosen"])
+
+    def test_a_lap_file_on_a_slightly_other_length_or_another_layout(self):
+        """iRacing's file has the track's own length, our laps the session info's."""
+        lap = copy.deepcopy(BAS[0])
+        lap["track_len_m"] = 2005.0
+        self.choose(self.file(lap=lap))
+        plan, why = self.car("jim")
+        self.assertEqual((plan.other, why, plan.lap["track_len_m"], len(plan.lap["ch"]["t"])), (FILE, None, 2000.0, len(JIM[0]["ch"]["t"])))
+        lap["track_len_m"] = 2400.0
+        self.choose(self.file(lap=lap, name="long.blap"))
+        self.assertEqual(self.car("jim"), (None, "This lap is on another layout of the track."))
+
+    def test_before_you_have_laps_there(self):
+        new = {"track_path": "new track", "track": "New Track", "sub": 902}
+        self.add(*BAS, *self.KEES, **new)
+        o = self.page(track="new track")                                              # Jim has none: the page shows someone else's
+        self.assertEqual((o["ref"], o["chosen"], o["can"]), ("driver:Bas Tester", False, True))
+        self.assertEqual(self.choose("self", track="new track")[0], 400)              # Jim's own best corners: there are none
+        self.choose("driver:Kees", track="new track")
+        plan, _ = self.car(track="new track")
+        self.assertEqual((plan.kind, plan.other, plan.lap["driver"]), ("learn", "Kees", "Kees"))
+        self.assertEqual(self.car(track="nowhere"), (None, "Nobody on the team has a clean lap here in this car yet."))
+
+    def test_a_lap_file_of_a_track_where_nobody_drove_yet(self):
+        self.teams.ghosts.add(self.teams.accounts.login("Jim", "jim-secret"), lap_file(BAS[0], track="far\\away"), "pro.blap")
+        plan, _ = self.car("jim", track="far away")
+        self.assertEqual((plan.kind, plan.other), ("learn", FILE))
+        self.assertIsNone(self.car("jim", track="far away", car="anothercar")[0])
+        self.assertIsNone(self.car("team", track="far away")[0])
+        self.assertIsNone(self.car("bas", track="far away")[0])
+
+    def test_what_cant_be_chosen(self):
+        for ref in ("driver:Jim", "driver:Nobody", "driver:", "ghost:0123456789abcdef", "ghost:", "nonsense", "self:x"):
+            self.assertEqual(self.choose(ref), (400, {"error": "That isn't on the hub any more: choose another one."}), ref)
+        self.assertEqual(self.choose("self", car="anothercar")[0], 400)
+        for body in ({}, {"track": TRACK}, {"track": TRACK, "car": CAR, "ref": 3}, {"track": [], "car": CAR, "ref": None}, []):
+            self.assertEqual(self.jim("/api/coach/overlay", body)[0], 400, body)
+        body = {"track": TRACK, "car": CAR, "ref": "self"}
+        self.assertEqual(self.jim("/api/coach/overlay", body, page=False)[0], 403)
+        self.assertEqual(Browser(self.url)("/api/coach/overlay", body)[0], 401)
+        self.assertEqual(Browser(self.url)("/api/coach/overlay", body, key="team")[0], 403)
+        self.assertFalse(self.page()["chosen"])
+
+    def test_the_page_about_someone_else(self):
+        self.assertIsNone(self.page(driver="Kees"))                                   # Kees's laps, while Jim has laps here too
+        self.jim("/api/notify", {"iracing": ""})
+        self.assertTrue(self.page()["named"])                                         # the account's name is a driver's
+        self.assertFalse(self.page(self.bas)["named"] is False)
+        self.bas("/api/notify", {"iracing": ""})
+        self.assertFalse(self.page(self.bas)["named"])                                # "Bas" isn't: whose laps are Bas's?
+        self.bas("/api/notify", {"iracing": "Bas T."})
+        self.assertTrue(self.page(self.bas)["named"])                                 # filled in by Bas: no laps yet
+
+    def test_nothing_to_gain_from_the_fastest_teammate(self):
+        """By itself it goes on with your own best corners; a teammate you chose stays."""
+        quick = [{**x, "driver": "Jim", "t_start": x["t_start"] + 9000, "lap": x["lap"] + 60} for x in drive("Jim", False, 4, seed=5)]
+        self.add(*quick)
+        for x in self.teams.hub(1).laps.list():
+            if x["driver"] == "Bas Tester":
+                self.teams.hub(1).laps.delete(x["id"])
+        self.assertEqual((self.page()["ref"], self.page()["chosen"]), ("self", False))
+        plan, _ = self.car()
+        self.assertEqual((plan.other, plan.analysis["kind"], plan.lap["driver"]), (None, "self", "Jim"))
+        self.assertIsNotNone(self.page()["seen"]["has"])
+        self.choose("driver:Kees")
+        self.assertEqual((self.page()["ref"], self.page()["chosen"], self.car()[0].other), ("driver:Kees", True, "Kees"))
+
+    def test_when_it_was_heard_of(self):
+        hub = self.teams.hub(1)
+        self.car("jim")
+        state = lambda ref, track=TRACK, s=0: hub.overlay_state(1, track, CAR, ref, time.time() + s)
+        first = state("driver:Bas Tester")["has"]
+        self.assertEqual(state("driver:Bas Tester", TRACK.upper())["has"], first)
+        hub.overlays[1]["since"] -= 100
+        self.car("jim")                                                               # the same again: since then
+        self.assertEqual(state("driver:Bas Tester")["has"], first - 100)
+        self.assertEqual(state("self"), {"has": None, "soon": True, "own": True})
+        self.assertFalse(state("self", s=OVERLAY_S + 1)["soon"])                      # on the track by now
+        self.assertFalse(state("self", "elsewhere")["soon"])                          # practising on another track
+        self.assertIsNone(hub.overlay_state(2, TRACK, CAR, "self"))
+
+    def test_who_leaves_the_team(self):
+        self.choose("driver:Kees", self.bas)
+        uid = self.bas("/api/me")[1]["user"]["id"]
+        self.assertEqual(self.jim(f"/api/team/members/{uid}", method="DELETE")[0], 200)
+        self.assertIsNone(self.teams.accounts.in_car(uid, 1, TRACK, CAR))
+        self.assertIsNone(self.teams.accounts.member_named(1, "Bas Tester"))
+
+    def test_a_hub_from_before(self):
+        """Until the hub has this too, the overlay chooses by itself, as it did."""
+        self.add(*[{**x, "driver": "Bas Tester", "lap": x["lap"] + 50, "t_start": x["t_start"] + 5000} for x in drive("Bas Tester", True, 3, seed=5)])
+        real = overlay.Hub.get
+
+        def old(hub, path, **q):
+            out = real(hub, path, **q)
+            return {k: x for k, x in out.items() if k != "overlay"} if path == "/api/coach" else out
+        with mock.patch.object(overlay.Hub, "get", old):
+            self.assertEqual(self.car()[0].other, "Bas Tester")
+            plan, _ = self.car(driver="Bas Tester")
+            self.assertEqual((plan.other, plan.analysis["kind"]), (None, "self"))
+            self.assertEqual(self.car(driver="Piet")[0].kind, "learn")
 
 
 class Clock:
@@ -988,6 +1289,9 @@ class Together(unittest.TestCase):
         live = self.o.live
         self.drive([BAS[0]], lambda f: f._replace(pit=True) if f.t < T0 + 1 else f)
         self.assertIs(self.o.live, live)
+        self.fetcher.got = (self.HERE, second._replace(note="A word to the driver."), None)       # the same with something to say about it
+        self.assertIn("overlay:   A word to the driver.\n", self.go(("car", Frame(1.0, 0.0, 0.0, 0.0, 0.0, 0.0, True))))
+        self.assertIn(("", "A word to the driver.", ""), self.o.live.todo()[1])
 
     def test_another_track_or_car_is_another_plan(self):
         self.fetcher.got = (self.HERE, against_bas(BRAKE_LATER), None)
@@ -1368,6 +1672,21 @@ class Starting(unittest.TestCase):
                 mock.patch.object(sys, "argv", ["overlay.py", "--hub", "http://h", "--key", "k"]):
             self.assertIsNone(overlay.main())
         start.assert_called_once()
+
+    def test_against_someone_whatever_the_page_says(self):
+        """Who gave --against and then chooses on the Coach page would wait for it in vain, so it says so as it starts."""
+        said = {}
+        for who in (None, "Bas", "self"):
+            with mock.patch.multiple(overlay, **dict.fromkeys(("iracing", "Fetcher", "Overlay", "Window"), mock.DEFAULT)) as m, \
+                    mock.patch.object(overlay.signal, "signal"), mock.patch.object(overlay, "ONLY_ONE", 0), \
+                    mock.patch.object(sys, "argv", ["overlay.py", "--hub", "http://h", "--key", "k", *(["--against", who] if who else [])]):
+                why_not, said[who] = quietly(overlay.main)
+            self.assertIsNone(why_not)
+            self.assertEqual(m["Fetcher"].call_args.args[1], who)
+            self.assertTrue(said[who].endswith("overlay: stopped\n"))
+        self.assertNotIn("Coach page", said[None])
+        self.assertIn("overlay: it compares you with Bas (--against), whatever you choose on the Coach page\n", said["Bas"])
+        self.assertIn("with your own best corners (--against)", said["self"])
 
     def test_the_agents_settings_as_windows_powershell_writes_them(self):
         with tempfile.TemporaryDirectory() as tmp:

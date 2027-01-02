@@ -36,6 +36,7 @@ JUMP_M = 15.0                 # so much further (or less far) than the speed say
 OFF_S = 0.5                   # off the track for longer than this: the corner doesn't count (as coach.clean)
 MOVING = 10.0                 # m/s: put on the track faster than this is iRacing's Active Reset
 BRAKE, THROTTLE = "brake", "throttle"
+FILE = "the lap file"         # who we drive against, when it's one of the driver's own lap files (a VRS datapack's)
 
 
 class Frame(NamedTuple):
@@ -58,7 +59,8 @@ class Plan(NamedTuple):
     kind: str
     analysis: dict | None
     lap: dict                 # the lap the gap and the graph are against, as the hub has it
-    other: str | None
+    other: str | None         # whose it is; FILE for a lap file
+    note: str | None = None   # something to say about it in the pits
 
 
 class Tip(NamedTuple):
@@ -141,7 +143,7 @@ def first_look(c, name):
         if f["brake"] is None:
             return "Didn't brake"
         d = _metres(f["brake"]) - r["brake_d"]
-        return f"Braked with {name}" if abs(d) < 5 else f"Braked {abs(d)} m {'after' if d > 0 else 'before'} {name}"
+        return f"Braked where {name} does" if abs(d) < 5 else f"Braked {abs(d)} m {'after' if d > 0 else 'before'} {name}"
     return Tip(f"Brake {r['peak']} %, down to {r['apex_v']:.0f} km/h", "brk", BRAKE, r["brake_d"], r["brake_d"], did)
 
 
@@ -220,7 +222,8 @@ class LiveCoach:
     def __init__(self, plan):
         self.plan, self.ref = plan, RefLap(plan.lap)
         self.n, self.length = self.ref.n, plan.lap["track_len_m"]
-        self.name = plan.other.split()[0] if plan.other else None
+        self.file = plan.other == FILE
+        self.name = FILE if self.file else plan.other.split()[0] if plan.other else None
         a = plan.analysis
         corners = a["corners"] if a else []
         learn = plan.kind == "learn"
@@ -306,7 +309,7 @@ class LiveCoach:
             self.view = {"mode": "out"}
             return out
         out += self._corners(f.t)
-        self._look(f, out)
+        self._look(f._replace(v=self._speed(f)) if self.file and self.tape else f, out)
         return out
 
     def _forget(self, f=None):
@@ -362,7 +365,8 @@ class LiveCoach:
         w0 = max(s.w0, self.tape.first)
         if w0 > s.w0 and w0 > s.z["start"] - 10:
             return None                        # a reset right before the braking, or after it
-        f = coach._through(self.tape.ch, end, w0, s.w1, s.z, self.n, s.top_end)
+        ch = self._measured()
+        f = coach._through(ch, end, w0, s.w1, s.z, self.n, s.top_end)
         t = self.ref.ch["t"]
         other = s.ref["time"] - (t[w0] - t[s.w0])          # after a reset: only from there on
         lost = f["time"] - other
@@ -375,8 +379,22 @@ class LiveCoach:
             return {**r, "counts": False, "over": f"Corner {s.n}", "text": "Off the track: doesn't count", "graph": None}
         won = f"Corner {s.n}: {abs(lost):.2f} s {'won' if lost <= -0.005 else 'lost'}"
         r["over"] = won if s.usual is None else f"{won}, usually {abs(s.usual):.2f}{'' if lost > -0.005 else ' lost'}"
-        r["graph"] = self._graph(s, f, w0) if s.tip else None
+        r["graph"] = self._graph(s, f, w0, ch) if s.tip else None
         return r
+
+    def _measured(self):
+        """Our lap so far, its speeds measured as the other's. A lap file has no speedometer: its speed is metres of track over time. The
+        car's own counts the metres driven, up to 5 km/h more or less in a corner, so against a file ours is turned into that (as in
+        coach.analyze)."""
+        ch, a = self.tape.ch, self.tape.first
+        return {**ch, "v": ch["v"][:a] + coach._along({k: ch[k][a:] for k in "tv"})} if self.file else ch
+
+    def _speed(self, f):
+        """Our speed right now, m/s, likewise: over the last 40 m."""
+        t, v = self.tape.ch["t"], self.tape.ch["v"]
+        a = max(self.tape.first, len(t) - 21)
+        driven = sum((v[i - 1] + v[i]) / 7.2 * (t[i] - t[i - 1]) for i in range(a + 1, len(t)))
+        return f.v * (len(t) - 1 - a) * STEP / driven if driven > 0 else f.v
 
     def _judge(self, s, r):
         """Twice good in a row: the next corner's turn."""
@@ -397,14 +415,14 @@ class LiveCoach:
         elif not self.focus:
             r["text"] = "Done, and that was the last one"
 
-    def _graph(self, s, f, w0):
+    def _graph(self, s, f, w0, ch):
         """Our speed and pedal against the other's through the corner, from before the braking until full throttle."""
         idx = lambda d: None if d is None else d / STEP
         a = min(x for x in (idx(s.ref["brake_d"]), f["brake"], s.z["apex"] - 30) if x is not None) - 30
         b = max(x for x in (idx(s.ref["full_d"]), f["full"], s.z["apex"]) if x is not None) + 30
         a, b = max(w0, int(a)), min(s.w1, self.n, len(self.tape), int(b) + 1)
         k = s.tip.pedal
-        return {"pedal": k, **{x: (self.tape.ch[x][a:b], self.ref.ch[x][a:b]) for x in ("v", k)}}
+        return {"pedal": k, **{x: (ch[x][a:b], self.ref.ch[x][a:b]) for x in ("v", k)}}
 
     # ---- what to show ----------------------------------------------------------------------------------------------------
     def _look(self, f, out):
@@ -466,13 +484,15 @@ class LiveCoach:
     # ---- in the pits -----------------------------------------------------------------------------------------------------
     def todo(self):
         """What this stint is about: (title, [(corner, what to do, what it costs)])."""
-        a, best = self.plan.analysis, _clock(self.ref.time)
+        a, lap = self.plan.analysis, _clock(self.ref.time)
+        note = [("", self.plan.note, "")] if self.plan.note else []
+        best = f"The lap file: {lap}" if self.file else f"{self.name}'s best here: {lap}" if self.name else f"Your best here: {lap}"
         if self.plan.kind == "learn":
-            return f"{self.name}'s best here: {best}", [("", "You have no laps here yet.", ""),
-                                                        ("", f"It counts down to where {self.name} brakes, at every corner.", "")]
+            return best, [("", "You have no laps here yet.", ""),
+                          ("", f"It counts down to where {self.name} brakes, at every corner.", "")] + note
         if not self.focus and not self.done:
-            return f"{self.name}'s best: {best}" if self.name else f"Your best here: {best}", [("", "Nothing to work on yet: only the gap.", "")]
+            return best, [("", "Nothing to work on yet: only the gap.", "")] + note
         title = (f"Against {self.name}: {_clock(a['ref']['best'])}, you {_clock(a['mine']['best'])}" if self.name else
                  f"Against your own best corners: {_clock(a['ref']['best'])}")
         return title, [(f"Corner {s.n}", "Done" if s.done else s.tip.text, "" if s.done else f"{s.usual:.2f} s")
-                       for s in sorted(self.focus + self.done, key=lambda s: s.n)]
+                       for s in sorted(self.focus + self.done, key=lambda s: s.n)] + note

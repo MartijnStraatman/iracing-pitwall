@@ -52,6 +52,9 @@ CREATE TABLE IF NOT EXISTS profiles(
 CREATE TABLE IF NOT EXISTS subs(
   user INTEGER NOT NULL, team INTEGER NOT NULL, event TEXT NOT NULL, channel TEXT NOT NULL,
   PRIMARY KEY(user, team, event, channel));
+CREATE TABLE IF NOT EXISTS in_car(
+  user INTEGER NOT NULL, team INTEGER NOT NULL, track TEXT NOT NULL, car TEXT NOT NULL, ref TEXT NOT NULL,
+  PRIMARY KEY(user, team, track, car));
 CREATE TABLE IF NOT EXISTS push_subs(
   id INTEGER PRIMARY KEY, user INTEGER NOT NULL, endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL,
   auth TEXT NOT NULL, label TEXT NOT NULL, created REAL NOT NULL, used REAL);
@@ -341,6 +344,7 @@ class Accounts:
             db.execute("DELETE FROM members WHERE team = ? AND user = ?", (tid, uid))
             db.execute("DELETE FROM agent_keys WHERE team = ? AND user = ?", (tid, uid))
             db.execute("DELETE FROM subs WHERE team = ? AND user = ?", (tid, uid))
+            db.execute("DELETE FROM in_car WHERE team = ? AND user = ?", (tid, uid))
 
     # ---- agent keys -------------------------------------------------------------
     def new_key(self, tid, uid=None, label=""):
@@ -534,3 +538,32 @@ class Accounts:
     def push_used(self, pid):
         with self._tx() as db:
             db.execute("UPDATE push_subs SET used = ? WHERE id = ?", (self.clock(), pid))
+
+    # ---- the practice overlay: what it compares a user with in the car, chosen on the Coach page --------
+    def in_car(self, uid, tid, track, car):
+        """The comparison (a `ref` of coach.py) this user chose for a track and car; None: none, the overlay chooses."""
+        r = self._one("SELECT ref FROM in_car WHERE user = ? AND team = ? AND track = ? AND car = ?",
+                      (uid, tid, str(track).strip().lower(), str(car).strip().lower()))
+        return r["ref"] if r else None
+
+    def set_in_car(self, uid, tid, track, car, ref=None):
+        """ref None: no choice any more."""
+        where = (uid, tid, str(track).strip().lower(), str(car).strip().lower())
+        with self._tx() as db:
+            db.execute("DELETE FROM in_car WHERE user = ? AND team = ? AND track = ? AND car = ?", where)
+            if ref:
+                db.execute("INSERT INTO in_car(user, team, track, car, ref) VALUES (?, ?, ?, ?, ?)", (*where, ref))
+
+    def forget_in_car(self, uid, ref):
+        """This comparison isn't there any more (the user deleted the lap file)."""
+        with self._tx() as db:
+            db.execute("DELETE FROM in_car WHERE user = ? AND ref = ?", (uid, ref))
+
+    def member_named(self, tid, name):
+        """The member who drives under this name in iRacing (the one they filled in, else their account's); None when nobody does,
+        or more than one."""
+        key = lambda s: " ".join(str(s or "").split()).casefold()
+        found = [m["id"] for m in self._all("SELECT u.id, u.name, p.iracing FROM members m JOIN users u ON u.id = m.user "
+                                            "LEFT JOIN profiles p ON p.user = u.id WHERE m.team = ?", (tid,))
+                 if key(name) and key(m["iracing"] or m["name"]) == key(name)]
+        return found[0] if len(found) == 1 else None

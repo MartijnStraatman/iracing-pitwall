@@ -5,8 +5,9 @@ r"""The practice overlay (a trial): the Coach page's advice in a small window ov
     uv run overlay.py --try               # without iRacing: your best lap on the hub, driven again
 
 At the three corners that cost you the most it says what to change, counts down with beeps to where the other driver
-brakes (or is back at full throttle), and on the next straight how it went. It compares you with your fastest teammate
-on the track you're at, as the Coach page does. Only in practice; iRacing has to run in borderless window mode.
+brakes (or is back at full throttle), and on the next straight how it went. It compares you with what you chose on the
+Coach page for that track and car (Show this in the car), else with your fastest teammate there. Only in practice;
+iRacing has to run in borderless window mode.
 
 Drag the window where you want it, the mouse wheel makes it bigger or smaller, the right button closes it.
 
@@ -41,10 +42,10 @@ import zlib
 import coach
 from ibtsync import config_dir
 from laps import STEP
-from livecoach import COUNT_S, TICKS, Frame, LiveCoach, Plan
+from livecoach import COUNT_S, FILE, TICKS, Frame, LiveCoach, Plan
 
 HZ = 60
-FETCH_S = 20.0                # the hub is asked again this often, only while you're not driving
+FETCH_S = 10.0                # the hub is asked again this often, only while you're not driving
 RETRY_S = 5.0                 # and this soon after it didn't answer
 ONLY_ONE = 47813              # a port on this PC: who has it is the overlay that runs
 PRACTICE = ("practice", "offline testing")
@@ -94,33 +95,43 @@ class Hub:
         return out
 
     def plan(self, track, car, driver, against=None):
-        """(Plan or None, why not): this driver against `against` (a teammate's name or "self"), else what the Coach page
-        starts with, their fastest teammate there; who loses nothing to that one, against their own best corners."""
+        """(Plan or None, why not): this driver against `against` (a teammate's name or "self"), else what they chose on the Coach
+        page for here, else their fastest teammate there; who loses nothing to that one, against their own best corners."""
         ask = lambda ref: self.get("/api/coach", track=track, car=car, driver=driver, ref=ref)
         lap = lambda i: self.get("/api/laps/" + i)
         best = lambda who: lap(coach.pick(self.get("/api/laps")["laps"], track, car, who)[0]["id"])
         v = ask(None if not against else "self" if against == "self" else f"driver:{against}")
-        sel, a = v["sel"], v["analysis"]
-        if not sel or not coach.same(sel["track"], track) or not coach.same(sel["car"], car):
+        sel, a, car_has = v["sel"], v["analysis"], v.get("overlay") or {}         # none with `against`, or from a hub of before
+        kind, _, val = (car_has.get("ref") or "").partition(":")
+        file, note = self.get("/api/coach/ghosts/" + val) if kind == "ghost" else None, car_has.get("note")
+        here = coach.option(v["options"], track, car)
+        if not here and not file:
             return None, "Nobody on the team has a clean lap here in this car yet."
-        if not coach.same(sel["driver"], driver):              # no laps of this driver here: the quickest one's best lap
-            here = next(g for g in v["options"] if coach.same(g["track_path"], track) and coach.same(g["car_path"], car))
-            names = [d["name"] for d in here["drivers"]]
-            other = next((n for n in names if coach.same(n, against)), names[0])
-            theirs = best(other)
+        if not here or not coach.same(sel["driver"], driver):       # no laps of this driver here: that one's best lap
+            names = [d["name"] for d in here["drivers"]] if here else []
+            other = FILE if file else next((n for n in names if coach.same(n, against or val)), names[0])
+            theirs = file or best(other)
             try:
-                return Plan("learn", coach.analyze([theirs], [theirs]), theirs, other), None
-            except ValueError:                                # a track where nobody brakes: only the gap
-                return Plan("gap", None, theirs, other), None
-        if a is None:                                         # the same, or one lap so far and nobody else's
+                return Plan("learn", coach.analyze([theirs], [theirs]), theirs, other, note), None
+            except ValueError:                                      # a track where nobody brakes: only the gap
+                return Plan("gap", None, theirs, other, note), None
+        if file:                                                    # onto our own laps' metres, as the Coach does it
+            mine = best(driver)
+            length = mine["track_len_m"]
+            try:
+                file = {**file, "ch": coach._fit(file, len(mine["ch"]["t"]), length), "track_len_m": length}
+            except ValueError as e:                                 # another layout of the track
+                return None, str(e)
+            return Plan("advice" if a else "gap", a, file, FILE, note), None
+        if a is None:                                               # nobody brakes, or one lap so far and nobody else's
             other = sel["ref"].partition(":")[2] or None
-            return Plan("gap", None, best(other or driver), other), None
-        if a["kind"] == "driver" and not a["worst"] and not against:
+            return Plan("gap", None, best(other or driver), other, note), None
+        if a["kind"] == "driver" and not a["worst"] and not against and not car_has.get("chosen"):
             own = ask("self")["analysis"]
             a = own if own and own["worst"] else a
         if a["kind"] == "self":
-            return Plan("advice", a, lap(a["mine"]["best_id"]), None), None
-        return Plan("advice", a, lap(a["ref"]["best_id"]), a["ref"]["driver"]), None
+            return Plan("advice", a, lap(a["mine"]["best_id"]), None, note), None
+        return Plan("advice", a, lap(a["ref"]["best_id"]), a["ref"]["driver"], note), None
 
 
 class Fetcher(threading.Thread):
@@ -561,7 +572,7 @@ class Window:
     def _drive(self, v, live):
         x = self.PAD + self.GAP_W
         self.gap = self._text(self.PAD, 9, "", 30, INK, "bold")
-        self._text(self.PAD, 46, f"s to {live.name}" if live.name else "s to your best", 14, INK2, room=self.GAP_W - 8)
+        self._text(self.PAD, 46, f"s to {live.name or 'your best'}", 14, INK2, room=self.GAP_W - 8)
         self.dist = self.bar = None
         if not v["text"]:
             return 72
@@ -586,7 +597,7 @@ class Window:
             q = self.PAD
             q = self._key(q, y, "Speed and brake" if v["graph"]["pedal"] == "brk" else "Speed and throttle", None)
             q = self._key(q, y, "You", YOU)
-            self._key(q, y, live.name or "Your best", OTHER)
+            self._key(q, y, live.name[0].upper() + live.name[1:] if live.name else "Your best", OTHER)
             self.c.create_image(self.px(self.PAD), self.px(y + 22), image=self.image, anchor="nw")
             y += 22 + self.GRAPH_H + 12
         return y
@@ -656,7 +667,7 @@ class Overlay:
 
     def _take(self, plan, where):
         """Another plan; the same one again keeps what's done by now."""
-        known = lambda p: p and (p.kind, p.analysis, p.lap["id"])
+        known = lambda p: p and (p.kind, p.analysis, p.lap["id"], p.note)
         if known(plan) != known(self.plan) or where != self.where:
             self.live = LiveCoach(plan) if plan else None
             if plan:
@@ -730,7 +741,7 @@ def main():
     ap.add_argument("--hub", default=saved.get("hub"), help="the hub's address (default: the agent's)")
     ap.add_argument("--key", default=os.environ.get("TEAMDASH_KEY") or saved.get("key"), help="the agent key (default: the agent's)")
     ap.add_argument("--against", metavar="NAME", help="a teammate's name as on the Coach page, or self: your own best corners "
-                                                      "(default: your fastest teammate there)")
+                                                      "(default: what you chose on the Coach page, else your fastest teammate)")
     ap.add_argument("--no-beeps", action="store_true", help="only the window")
     ap.add_argument("--volume", type=float, default=0.6, help="of the beeps, 0 to 1 (default %(default)s)")
     ap.add_argument("--no-graph", action="store_true", help="only words after a corner")
@@ -775,6 +786,9 @@ def start(args, saved):
     window = Window(os.path.join(config_dir(), "overlay.json"), not args.no_graph, args.size)
     say("it runs, and shows up once you're in the car. Drag it where you want it; the mouse wheel changes its size, the right "
         "button stops it")
+    if args.against:
+        say(f"it compares you with {'your own best corners' if args.against == 'self' else args.against} (--against), whatever you choose "
+            "on the Coach page")
     stop = threading.Event()                   # Ctrl+C: Tk would only report it and leave the window as it is
     signal.signal(signal.SIGINT, lambda *_: stop.set())
     fetcher.start()

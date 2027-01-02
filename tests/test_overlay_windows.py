@@ -19,6 +19,7 @@ from livecoach import Frame                   # noqa: E402
 from overlay import HZ, ONLY_ONE, play        # noqa: E402
 from tests import fakesim                     # noqa: E402
 from tests.test_coach import CAR, TRACK, drive                # noqa: E402
+from tests.test_hub import Browser            # noqa: E402
 
 CTRL_C = ("import ctypes, sys; k = ctypes.WinDLL('kernel32'); k.FreeConsole(); k.AttachConsole(int(sys.argv[1])); "
           "k.SetConsoleCtrlHandler(None, True); k.GenerateConsoleCtrlEvent(0, 0)")
@@ -32,7 +33,7 @@ SHOT = ("Add-Type -AssemblyName System.Windows.Forms, System.Drawing; $s = [Wind
 
 
 class Driving(threading.Thread):
-    """Jim in the pretend iRacing, 60 frames a second: in the garage until he takes the seat, in the pits until told to drive, then
+    """Jim in the pretend iRacing, 60 frames a second: in the garage until told to take the seat, in the pits until told to drive, then
     Bas's lap over and over."""
 
     def __init__(self, lap):
@@ -200,15 +201,29 @@ class OnWindows(unittest.TestCase):
         self.until("bigger on the screen", lambda: abs(self.window()[2] - 630 * big) <= 2, 5)
         self.assertEqual(self.front(), GAME, "a click took the keyboard")
 
+        # another comparison chosen on the Coach page, while Jim is in the pits, and back
+        acc, page = srv.teams.accounts, Browser(f"http://127.0.0.1:{srv.server_address[1]}")
+        acc.add_member(1, acc.create_user("Jim", "jim-secret"), "owner")
+        self.assertEqual(page("/api/login", {"name": "Jim", "password": "jim-secret"})[0], 200)
+        choose = lambda ref: self.assertEqual(page("/api/coach/overlay", {"track": TRACK, "car": CAR, "ref": ref}), (200, {"ok": True}))
+        choose("self")
+        self.until("the choice", lambda: "overlay: Your best here: 0:38.13" in self.said(), 20, p)
+        time.sleep(0.5)
+        self.shot("2 chosen")
+        self.assertIsNotNone(page("/api/coach")[1]["overlay"]["seen"]["has"])
+        choose(None)
+        self.until("the fastest teammate again", lambda: self.said().count("overlay: Against Bas: 0:37.45") == 2, 20, p)
+        self.assertEqual(self.front(), GAME, "new advice took the keyboard")
+
         # a lap
         driving.go.set()
         self.until("the out lap", lambda: self.window() and self.window()[3] < 60 * big, 10)
         self.until("counting down", lambda: 300 < driving.now.d < 395 and self.window() and self.window()[2] > 500 * big, 30)
-        self.shot("2 countdown")
+        self.shot("3 countdown")
         self.until("how it went", lambda: '"what": "result"' in self.read("overlay-log.jsonl"), 30)
-        self.shot("3 result")
+        self.shot("4 result")
         self.until("only the gap", lambda: self.window()[2] < 150 * big, 10)
-        self.shot("4 gap")
+        self.shot("5 gap")
         self.until("a lap", lambda: '"what": "lap"' in self.read("overlay-log.jsonl"), 45)
         log = [json.loads(x) for x in self.read("overlay-log.jsonl").splitlines()]
         self.assertEqual((log[0]["corner"], log[0]["good"], log[0]["against"]), (1, True, "Bas Tester"))

@@ -34,8 +34,9 @@
     Ctrl+C stops both. With -Shortcut: a second shortcut, for both; the agent's own stays as it is.
 
 .PARAMETER OverlayArgs
-    More options for overlay.py, as with AgentArgs, e.g. -OverlayArgs '--against=self' (your own
-    best corners) or '--against=Name of a teammate','--no-beeps'.
+    More options for overlay.py, as with AgentArgs, e.g. -OverlayArgs '--no-beeps'. It compares you
+    with what you choose on the Coach page; '--against=Name of a teammate' or '--against=self' (your
+    own best corners) goes before that.
 
 .EXAMPLE
     .\start-agent.ps1

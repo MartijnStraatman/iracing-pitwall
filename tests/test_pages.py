@@ -11,10 +11,13 @@ purpose, and does the owner agree (CONTRIBUTING.md)? Then change the list here t
 request. A new part goes on the list, so it can't get lost either."""
 import contextlib
 import io
+import json
 import os
 import sys
 import tempfile
 import unittest
+import urllib.parse
+import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -73,7 +76,8 @@ WORDS = {
     "field": ["time left", "leader finishes after lap", "fill rate", "No fuel data for", "download the events"],
     "report": ["predictions", "predicted stop lap", "actual stop"],
     "plan": ["next in the season · week 3 of 6", "Pick a start to plan it", "iRacing's schedule", "no message for", "now"],
-    "coach": ["Work on this first", "Corner 1: ", "Grades", "Habits", "It costs", "Get to full throttle", "Brake 12 m later", "Speed (km/h)", "Throttle (%)", "Brake (%)"],
+    "coach": ["In your car", "The practice overlay compares you with Bas: your fastest teammate here.", "a small window over iRacing while you practise",
+              "-File .\\start-agent.ps1 -Overlay -Shortcut", "Work on this first", "Corner 1: ", "Grades", "Habits", "It costs", "Get to full throttle", "Brake 12 m later", "Speed (km/h)", "Throttle (%)", "Brake (%)"],
     "setups": [EXPERIMENTAL["setups"], "high_downforce_endurance (2)", "changed since saved", "clean laps, best", "ARB setting", "Camber deg", "Rear Wing setting degrees",
                "Gears and differential", "Follows from the rest", "Corner weight N", "49.5", "Traction control", "Typical lap", "Fuel at the line", "Track temperature",
                "doesn't prove a better setup", "Download its file", "share its file under Setup files"],
@@ -348,6 +352,76 @@ class Page1DuringTheRace(Pages):
         page.click("[data-ghostdel]")
         page.wait_for_selector("#cofiles [data-ghostdel]", state="detached")
         self.assertEqual(page.locator("#coref option:checked").inner_text()[:3], "Bas")                                  # back to the teammate
+
+    def test_what_the_practice_overlay_compares_with(self):
+        """*Show this in the car* on the Coach page, and what the overlay then gets; what it says when it can't."""
+        page = self.open(race.url, "coach")
+        acc = race.srv.teams.accounts
+        uid, keys = acc.login("demo", "demodemo"), {"team": acc.new_key(1)}
+        self.addCleanup(lambda: [acc.delete_key(1, acc.key(k)["id"]) for k in keys.values()])      # the other tests find it as it was
+        self.addCleanup(race.hub.overlays.clear)
+        sel = page.evaluate("coView.sel")
+
+        def asks(whose):
+            """The overlay, in the pits."""
+            q = urllib.parse.urlencode({"track": sel["track"], "car": sel["car"], "driver": "Jim"})
+            with urllib.request.urlopen(urllib.request.Request(f"{race.url}/api/coach?{q}", headers={"X-Team-Key": keys[whose]})) as r:
+                return json.loads(r.read())["overlay"]["ref"]
+
+        def says(*words):
+            for x in words:
+                page.wait_for_selector(f".cocar:has-text({json.dumps(x)})")
+        show, auto = page.locator(".cocar .btn"), page.locator(".cocar .linkbtn")
+        self.assertEqual((show.count(), auto.count()), (0, 0))                        # it has what's shown already
+        page.select_option("#coref", "self")
+        says("compares you with Bas: your fastest teammate here")
+        show.click()
+        says("compares you with your own best corners.", "start-agent.ps1 -Overlay -Shortcut")
+        self.assertEqual((show.count(), auto.count(), asks("team")), (0, 1, "self"))
+        page.evaluate("loadCoach()")
+        says("Your overlay got this at ")
+        page.select_option("#coref", "driver:Bas")
+        show.click()
+        says("compares you with Bas.", "Your overlay gets this in a few seconds.")
+        self.assertEqual(asks("team"), "driver:Bas")
+        says("Your overlay got this at ")                                             # by itself: the page asks again every 3 s
+
+        page.click("#cofiles summary")
+        page.set_input_files("#cofile", [{"name": "pro.blap", "mimeType": "application/octet-stream", "buffer": lap_file(make_lap(), track="testring\\full", driver="Pro")}])
+        says("compares you with Bas.", "the agent needs a key of your own instead of the team's", "start-agent.ps1 -Setup -Overlay")
+        show.click()
+        says("You chose your lap file pro.blap for the practice overlay.")
+        self.assertEqual(asks("team"), "driver:Bas")                                  # not with the team's key
+        keys["own"] = acc.new_key(1, uid, "PC")
+        self.assertTrue(asks("own").startswith("ghost:"))
+        page.evaluate("loadCoach()")
+        says("compares you with your lap file pro.blap.", "Your overlay got this at ")
+
+        page.select_option("#coref", "self")
+        page.route("**/api/coach/overlay", lambda r: r.abort())
+        show.click()
+        page.wait_for_selector(".toast.show:has-text('Not changed: no answer from the hub.')")
+        page.unroute("**/api/coach/overlay")
+        page.once("dialog", lambda x: x.accept())
+        page.click("[data-ghostdel]")                                                 # the file it was compared with
+        says("compares you with Bas: your fastest teammate here")
+        page.select_option("#coref", "driver:Bas")
+        page.wait_for_function("() => !document.querySelector('.cocar button')")
+        page.select_option("#coref", "self")
+        show.click()
+        auto.click()
+        says("compares you with Bas: your fastest teammate here")
+        self.assertIsNone(acc.in_car(uid, 1, sel["track"], sel["car"]))
+
+        page.select_option("#codriver", "Bas")                                        # Bas's laps: nothing about our car
+        page.wait_for_selector("#coach .sub:has-text(\"These are Bas's laps\")")
+        self.assertEqual(page.locator(".cocar").count(), 0)
+        page.select_option("#codriver", "Jim")
+        acc.set_profile(uid, iracing="")                                              # who is demo in iRacing?
+        self.addCleanup(acc.set_profile, uid, iracing="Jim")
+        page.evaluate("loadCoach()")
+        says("Fill in your iRacing name under Team and account.")
+        self.assertEqual(page.locator(".cocar button").count(), 0)
 
     def test_the_menu_on_a_phone(self):
         page = self.open(race.url, "home", width=390, height=844)
