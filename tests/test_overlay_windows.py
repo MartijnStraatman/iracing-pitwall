@@ -75,12 +75,14 @@ class OnWindows(unittest.TestCase):
         with open(self.out, encoding="utf-8", errors="replace") as f:
             return f.read()
 
-    def until(self, what, ok, secs):
+    def until(self, what, ok, secs, runs=None):
+        """Waits for it; not any longer once the program it comes from (runs) has ended."""
         end = time.monotonic() + secs
         while not (got := ok()):
-            if time.monotonic() > end:
+            over = runs is not None and runs.poll() is not None
+            if over or time.monotonic() > end:
                 self.shot("failed")
-                self.fail(f"not in {secs} s: {what}\n{self.said()}")
+                self.fail(f"{'it ended' if over else f'not in {secs} s'}: {what}\n{self.said()}")
             time.sleep(0.1)
         return got
 
@@ -124,7 +126,8 @@ class OnWindows(unittest.TestCase):
         with open(os.path.join(tools, "git.cmd"), "w") as f:                                   # no git pull in here
             f.write("@echo Already up to date.\n")
         env = {**os.environ, "PATH": tools + os.pathsep + os.environ["PATH"], "APPDATA": self.tmp.name, "PYTHONUNBUFFERED": "1",
-               "UV_PYTHON_INSTALL_DIR": os.path.join(os.environ["APPDATA"], "uv", "python")}
+               # the Python this test runs on, though APPDATA is another folder now: with another one uv makes .venv anew
+               "UV_PYTHON_INSTALL_DIR": os.environ.get("UV_PYTHON_INSTALL_DIR") or os.path.join(os.environ["APPDATA"], "uv", "python")}
         driving = Driving(bas[0])
         driving.start()
         self.addCleanup(driving.stop.set)
@@ -133,8 +136,8 @@ class OnWindows(unittest.TestCase):
                                   "-Overlay", "-Shortcut"], env=env, stdout=out, stderr=subprocess.STDOUT,
                                  creationflags=subprocess.CREATE_NEW_CONSOLE)
         self.addCleanup(p.kill)
-        self.until("the advice", lambda: "overlay: Against Bas: 0:37.45" in self.said(), 120)
-        self.until("the agent", lambda: "you are DRIVING" in self.said(), 60)
+        self.until("the advice", lambda: "overlay: Against Bas: 0:37.45" in self.said(), 120, p)
+        self.until("the agent", lambda: "you are DRIVING" in self.said(), 60, p)
         link = next(x.split(": ", 1)[1].strip() for x in self.said().splitlines() if x.startswith("Shortcut on your desktop: "))
         self.addCleanup(os.remove, link)
         self.assertEqual(os.path.basename(link), "teamdash agent and overlay.lnk")
